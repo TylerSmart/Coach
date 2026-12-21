@@ -38,6 +38,10 @@
   --app-warning: light-dark(#9a6700, #ffb74d);
   --app-warning-container: light-dark(#fff3e0, #4a2c0a);
   --app-on-warning-container: light-dark(#8a3b00, #ffd9b0);
+  --app-chart-1: light-dark(#1d4ed8, #60a5fa);
+  --app-chart-2: light-dark(#7c3aed, #c084fc);
+  --app-chart-3: light-dark(#0f766e, #2dd4bf);
+  --app-chart-4: light-dark(#db2777, #f472b6);
   --app-page-gutter: clamp(1rem, 2.5vw, 2rem);
   --app-content-width: 1280px;
   --app-top-bar-height: 60px;
@@ -86,7 +90,6 @@ html {
     (
       color: (
         primary: mat.$azure-palette,
-        tertiary: mat.$magenta-palette,
       ),
       typography: Roboto,
       density: 0,
@@ -492,21 +495,24 @@ textarea,
   line-height: 1.3;
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
 
   &.role-owner {
+    background-color: var(--mat-sys-primary);
+    color: var(--mat-sys-on-primary);
+  }
+  &.role-admin {
     background-color: var(--mat-sys-primary-container);
     color: var(--mat-sys-on-primary-container);
   }
-  &.role-admin {
-    background-color: var(--mat-sys-secondary-container);
-    color: var(--mat-sys-on-secondary-container);
-  }
   &.role-editor {
-    background-color: var(--mat-sys-tertiary-container);
-    color: var(--mat-sys-on-tertiary-container);
+    background-color: transparent;
+    color: var(--mat-sys-primary);
+    border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 45%, transparent);
   }
   &.role-viewer {
-    background-color: var(--mat-sys-surface-variant);
+    background-color: var(--mat-sys-surface-container-highest);
     color: var(--mat-sys-on-surface-variant);
   }
 }
@@ -881,6 +887,17 @@ textarea,
   border-radius: 0.75rem;
   background-color: var(--mat-sys-error-container);
   color: var(--mat-sys-on-error-container);
+}
+
+.mat-mdc-menu-panel.notification-feed-menu {
+  width: min(380px, calc(100vw - 1.5rem));
+  max-width: min(380px, calc(100vw - 1.5rem));
+  border-radius: 16px;
+  overflow: hidden;
+
+  .mat-mdc-menu-content {
+    padding: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

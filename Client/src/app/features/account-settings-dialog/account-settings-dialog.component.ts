@@ -37,6 +37,7 @@ import { AccountDto } from '../../core/models/account.models';
 import { AccountService, AccountSettingsTab } from '../../core/services/account/account.service';
 import { AuthService } from '../../core/services/auth/auth.service';
 import { PersonalAccessTokensPanelComponent } from '../mcp-tokens/personal-access-tokens-panel/personal-access-tokens-panel.component';
+import { NotificationPreferencesPanelComponent } from '../notifications/notification-preferences-panel/notification-preferences-panel.component';
 import { PushNotificationsPanelComponent } from '../push-notifications/push-notifications-panel/push-notifications-panel.component';
 import { UsersManagementPanelComponent } from '../users-management/users-management-panel/users-management-panel.component';
 
@@ -78,6 +79,7 @@ class ConfirmPasswordErrorStateMatcher implements ErrorStateMatcher {
     MatTabsModule,
     MatProgressSpinnerModule,
     PersonalAccessTokensPanelComponent,
+    NotificationPreferencesPanelComponent,
     PushNotificationsPanelComponent,
     UsersManagementPanelComponent,
   ],

@@ -7,6 +7,7 @@ import { AccountDto } from '../../core/models/account.models';
 import { AuthResponse } from '../../core/models/auth.models';
 import { AccountService } from '../../core/services/account/account.service';
 import { AuthService } from '../../core/services/auth/auth.service';
+import { NotificationService } from '../../core/services/notification/notification.service';
 import { PersonalAccessTokenService } from '../../core/services/personal-access-token/personal-access-token.service';
 import { PushNotificationService } from '../../core/services/push-notification/push-notification.service';
 import { PwaService } from '../../core/services/pwa/pwa.service';
@@ -129,6 +130,24 @@ describe('AccountSettingsDialogComponent', () => {
         provideAnimationsAsync(),
         { provide: AccountService, useValue: mockAccountService },
         { provide: AuthService, useValue: mockAuthService },
+        {
+          provide: NotificationService,
+          useValue: {
+            getPreferences: vi.fn(() =>
+              of({
+                notifyOnGeneral: true,
+                notifyOnSystem: true,
+                notifyOnTaskActivity: true,
+                notifyOnSecurity: true,
+                enableWebPush: true,
+                quietHoursStartUtc: null,
+                quietHoursEndUtc: null,
+                timeZoneId: 'UTC',
+              }),
+            ),
+            updatePreferences: vi.fn((req) => of(req)),
+          },
+        },
         { provide: PersonalAccessTokenService, useValue: mockTokenService },
         {
           provide: PushNotificationService,

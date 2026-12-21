@@ -1,5 +1,6 @@
 using App.Core.Account;
 using App.Core.Authentication;
+using App.Core.Notifications;
 using App.Core.Push;
 using App.Core.Todos;
 using App.Data.Auditing;
@@ -59,6 +60,7 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IUserInviteService, UserInviteService>();
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IPushNotificationService, PushNotificationService>();
+        services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ITodoService, TodoService>();
 
         if (

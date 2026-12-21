@@ -6,6 +6,7 @@ import { Subject } from 'rxjs';
 import { APP_BRAND_ICON, APP_BRAND_MARK_SRC, APP_NAME } from '../../../app.branding';
 import { AccountService } from '../../../core/services/account/account.service';
 import { AuthService } from '../../../core/services/auth/auth.service';
+import { NotificationService } from '../../../core/services/notification/notification.service';
 import { PwaService } from '../../../core/services/pwa/pwa.service';
 import { ThemeService } from '../../../core/services/theme/theme.service';
 import { AppShellComponent } from './app-shell.component';
@@ -19,6 +20,7 @@ describe('AppShellComponent', () => {
   const mockIsRetryingConnection = signal<boolean>(false);
   const mockBackendRecovered$ = new Subject<boolean>();
   const mockAuthService = {
+    isAuthenticated: () => true,
     currentUser: () => ({ id: '1', username: 'alice', email: 'alice@example.com' }),
     isBackendUnreachable: mockIsBackendUnreachable.asReadonly(),
     isRetryingConnection: mockIsRetryingConnection.asReadonly(),
@@ -78,6 +80,17 @@ describe('AppShellComponent', () => {
         { provide: AccountService, useValue: mockAccountService },
         { provide: ThemeService, useValue: mockThemeService },
         { provide: PwaService, useValue: mockPwaService },
+        {
+          provide: NotificationService,
+          useValue: {
+            unreadCount: signal(0).asReadonly(),
+            refreshUnreadCountSafe: vi.fn(),
+            syncBrowserTimeZoneSafe: vi.fn(),
+            getFeed: vi.fn(),
+            markRead: vi.fn(),
+            markAllRead: vi.fn(),
+          },
+        },
         { provide: MatDialog, useValue: mockDialog },
       ],
     }).compileComponents();

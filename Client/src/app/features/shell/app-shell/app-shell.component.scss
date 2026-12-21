@@ -21,6 +21,9 @@
   border-radius: 0.5rem;
   background: var(--mat-sys-primary);
   color: var(--mat-sys-on-primary);
+  font-weight: 600;
+  font-size: 0.875rem;
+  text-decoration: none;
   transform: translateY(-200%);
 
   &:focus {
@@ -32,6 +35,9 @@
   display: flex;
   align-items: center;
   gap: 1rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: var(--app-top-bar-height, 60px);
   padding: calc(0.55rem + env(safe-area-inset-top))
     max(var(--app-page-gutter), env(safe-area-inset-right)) 0.55rem
@@ -47,6 +53,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
+  min-width: 0;
   flex-shrink: 0;
   text-decoration: none;
   color: var(--mat-sys-on-surface);
@@ -113,13 +120,15 @@
   font-size: 1.18rem;
   font-weight: 750;
   letter-spacing: -0.025em;
+  white-space: nowrap;
 }
 
 .desktop-nav {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 0.25rem;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 
   .nav-link {
@@ -334,8 +343,13 @@
 }
 
 @media (max-width: 480px) {
-  .top-actions button[mat-icon-button],
-  .top-actions a[mat-icon-button] {
+  .top-actions {
+    gap: 0;
+  }
+
+  .top-bar button[mat-icon-button],
+  .top-bar a[mat-icon-button],
+  .top-actions ::ng-deep .mat-mdc-icon-button.mat-mdc-button-base {
     --mat-icon-button-state-layer-size: 36px;
     --mdc-icon-button-state-layer-size: 36px;
     width: 36px;

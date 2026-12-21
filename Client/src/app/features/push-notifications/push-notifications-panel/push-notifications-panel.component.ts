@@ -17,6 +17,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { APP_NAME, APP_PUSH_DESCRIPTION } from '../../../app.branding';
 import { PushSubscriptionDto } from '../../../core/models/push.models';
+import { NotificationService } from '../../../core/services/notification/notification.service';
 import {
   PushNotificationService,
   detectDefaultDeviceName,
@@ -44,6 +45,7 @@ export class PushNotificationsPanelComponent implements OnInit {
   private readonly snackBar = inject(MatSnackBar);
   protected readonly pushService = inject(PushNotificationService);
   protected readonly pwaService = inject(PwaService);
+  private readonly notificationService = inject(NotificationService, { optional: true });
 
   protected readonly appName = APP_NAME;
   protected readonly pushDescription = APP_PUSH_DESCRIPTION;
@@ -104,6 +106,7 @@ export class PushNotificationsPanelComponent implements OnInit {
     }
 
     if (result.successCount > 0) {
+      this.notificationService?.refreshUnreadCountSafe();
       this.snackBar.open(`Sent test push to ${result.successCount} device(s).`, 'Close', {
         duration: 3500,
       });

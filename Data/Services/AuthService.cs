@@ -1,5 +1,6 @@
 using App.Core.Authentication;
 using App.Core.Exceptions;
+using App.Core.Notifications;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -14,7 +15,8 @@ public sealed class AuthService(
     IOptions<JwtOptions> jwtOptions,
     IOptions<RegistrationOptions> registrationOptions,
     TimeProvider? timeProvider = null,
-    IRoleCatalog? roleCatalog = null
+    IRoleCatalog? roleCatalog = null,
+    INotificationService? notificationService = null
 ) : IAuthService
 {
     private readonly JwtOptions _jwtOptions = jwtOptions.Value;
@@ -225,6 +227,22 @@ public sealed class AuthService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (notificationService is not null)
+        {
+            await notificationService.NotifyAsync(
+                new CreateNotificationInput(
+                    user.Id,
+                    NotificationType.System,
+                    "Welcome!",
+                    "Your account is ready. Manage tasks or configure notification alerts in Account Settings.",
+                    ActionUrl: "/dashboard",
+                    DeduplicationKey: $"welcome:{user.Id}",
+                    BridgeToWebPush: false
+                ),
+                cancellationToken
+            );
+        }
 
         var role = ResolveEffectiveRole(user);
         var userSummary = new UserSummary(
