@@ -21,6 +21,8 @@ import { AuthService } from '../../../core/services/auth/auth.service';
 import { PwaService } from '../../../core/services/pwa/pwa.service';
 import { ThemeMode, ThemeService } from '../../../core/services/theme/theme.service';
 
+import { GlobalSearchDialogComponent } from '../global-search-dialog/global-search-dialog.component';
+
 const THEME_ICONS: Record<ThemeMode, string> = {
   light: 'light_mode',
   dark: 'dark_mode',
@@ -58,6 +60,9 @@ function hasFullWidthData(route: ActivatedRouteSnapshot): boolean {
   selector: 'app-shell',
   templateUrl: './app-shell.component.html',
   styleUrl: './app-shell.component.scss',
+  host: {
+    '(window:keydown)': 'onGlobalKeydown($event)',
+  },
 })
 export class AppShellComponent {
   protected readonly appName = APP_NAME;
@@ -103,6 +108,31 @@ export class AppShellComponent {
 
   protected readonly themeIcon = computed(() => THEME_ICONS[this.themeService.mode()]);
   protected readonly themeLabel = computed(() => THEME_LABELS[this.themeService.mode()]);
+
+  onGlobalKeydown(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      this.openGlobalSearch();
+    }
+  }
+
+  openGlobalSearch(): void {
+    const existing = this.dialog.openDialogs?.find(
+      (ref) => ref.componentInstance instanceof GlobalSearchDialogComponent,
+    );
+    if (existing) {
+      existing.close();
+      return;
+    }
+
+    this.dialog.open(GlobalSearchDialogComponent, {
+      width: '620px',
+      maxWidth: '95vw',
+      position: { top: 'min(8vh, 64px)' },
+      panelClass: 'search-dialog-panel',
+      autoFocus: false,
+    });
+  }
 
   onLogout(): void {
     this.authService.logout();

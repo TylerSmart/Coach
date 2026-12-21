@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, Subject } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
 import {
   CreateTodoItemRequest,
@@ -11,6 +11,12 @@ import {
 @Service()
 export class TodoService {
   private readonly http = inject(HttpClient);
+  private readonly todosChangedSubject = new Subject<void>();
+  readonly todosChanged$ = this.todosChangedSubject.asObservable();
+
+  notifyTodosChanged(): void {
+    this.todosChangedSubject.next();
+  }
 
   getTodos(): Observable<TodoItemDto[]> {
     return this.http.get<TodoItemDto[]>(apiUrl('/todos'));

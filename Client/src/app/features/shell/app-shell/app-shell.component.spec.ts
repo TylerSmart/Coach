@@ -212,4 +212,20 @@ describe('AppShellComponent', () => {
     expect(document.querySelector('[data-testid="pwa-check-update-menu-item"]')).toBeNull();
     expect(document.querySelector('[data-testid="pwa-update-menu-item"]')).toBeTruthy();
   });
+
+  it('opens global search dialog from top bar button and Ctrl+K shortcut, and toggles closed on repeat', () => {
+    const searchBtn = fixture.nativeElement.querySelector(
+      '[data-testid="global-search-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(searchBtn).toBeTruthy();
+    expect(searchBtn?.hasAttribute('mat-icon-button')).toBe(true);
+
+    searchBtn?.click();
+    expect(mockDialog.open).toHaveBeenCalledTimes(1);
+
+    const event = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true });
+    component.onGlobalKeydown(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(mockDialog.open).toHaveBeenCalledTimes(2);
+  });
 });

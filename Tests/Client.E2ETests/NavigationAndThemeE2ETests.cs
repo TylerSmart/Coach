@@ -97,6 +97,21 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         await Page.SetViewportSizeAsync(360, 800);
         await Page.WaitForTimeoutAsync(150);
 
+        // Verify circular global search button opens Spotlight dialog cleanly at 360px
+        var searchBtn = Page.GetByTestId("global-search-btn");
+        await AssertButtonCircularAndCenteredAsync(searchBtn, 360, "mobile search button");
+        await searchBtn.ClickAsync();
+        var searchDialog = Page.GetByTestId("global-search-dialog");
+        await Expect(searchDialog).ToBeVisibleAsync();
+        var searchBox = await searchDialog.BoundingBoxAsync();
+        Assert.IsNotNull(searchBox);
+        Assert.IsTrue(
+            searchBox.X >= -0.5f && searchBox.X + searchBox.Width <= 360.5f,
+            $"Global search dialog overflowed 360px viewport ({searchBox.X}..{searchBox.X + searchBox.Width})."
+        );
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(searchDialog).Not.ToBeVisibleAsync();
+
         await Page.Locator("button", new() { HasText = "New Task" }).ClickAsync();
         var todoDialog = Page.Locator("app-todo-dialog");
         await Expect(todoDialog).ToBeVisibleAsync();
@@ -121,6 +136,40 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         await AssertDialogMobileHeaderAndBoundsAsync(themeDialog, 360, "theme dialog");
         await themeDialog.Locator("button.close-btn").ClickAsync();
         await Expect(themeDialog).Not.ToBeVisibleAsync();
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task GlobalSearchDialog_CtrlKToggleAndTaskSearch_WorksEndToEnd()
+    {
+        await RegisterAndLoginAsync();
+
+        // Create a task so search finds it
+        var taskTitle = $"Searchable Task {Guid.NewGuid():N}"[..24];
+        await Page.Locator("button", new() { HasText = "Create Task" }).ClickAsync();
+        var todoDialog = Page.Locator("app-todo-dialog");
+        await Expect(todoDialog).ToBeVisibleAsync();
+        await todoDialog.Locator("input[formcontrolname='title']").FillAsync(taskTitle);
+        await todoDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(todoDialog).Not.ToBeVisibleAsync();
+
+        // Toggle open via Ctrl+K, search for task, verify quick actions filter out
+        await Page.Locator("main h1").First.ClickAsync();
+        await Page.Keyboard.PressAsync("Control+k");
+        var searchDialog = Page.GetByTestId("global-search-dialog");
+        await Expect(searchDialog).ToBeVisibleAsync();
+        await Expect(searchDialog.GetByTestId("global-search-quick-action").First)
+            .ToBeVisibleAsync();
+
+        await searchDialog.GetByTestId("global-search-input").FillAsync(taskTitle);
+        var hit = searchDialog.GetByTestId("global-search-hit");
+        await Expect(hit).ToHaveCountAsync(1);
+        await Expect(hit.First).ToContainTextAsync(taskTitle);
+        await Expect(searchDialog.GetByTestId("global-search-quick-action")).ToHaveCountAsync(0);
+
+        // Ctrl+K while already open toggles it closed cleanly
+        await Page.Keyboard.PressAsync("Control+k");
+        await Expect(searchDialog).Not.ToBeVisibleAsync();
     }
 
     private async Task AssertNoHorizontalOverflowAsync(string context)

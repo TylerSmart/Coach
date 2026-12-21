@@ -26,6 +26,19 @@
     </nav>
 
     <div class="top-actions">
+      <!-- Quick Search Trigger -->
+      <button
+        mat-icon-button
+        type="button"
+        class="search-trigger-btn"
+        data-testid="global-search-btn"
+        (click)="openGlobalSearch()"
+        aria-label="Quick search (Ctrl+K)"
+        matTooltip="Search (Ctrl+K)"
+      >
+        <mat-icon>search</mat-icon>
+      </button>
+
       <!-- Theme Switcher -->
       <button
         mat-icon-button
