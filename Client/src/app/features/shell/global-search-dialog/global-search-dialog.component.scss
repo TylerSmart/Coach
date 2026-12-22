@@ -51,7 +51,15 @@
 
   .clear-query-btn,
   .close-btn {
+    --compact-btn-size: 36px;
     color: var(--mat-sys-on-surface-variant);
+    flex-shrink: 0;
+  }
+
+  .search-action-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--mat-sys-outline-variant);
     flex-shrink: 0;
   }
 
@@ -257,6 +265,10 @@
     .dialog-search-input {
       font-size: 1rem;
     }
+  }
+
+  .results-list {
+    padding: 8px 8px 14px;
   }
 
   .result-item {

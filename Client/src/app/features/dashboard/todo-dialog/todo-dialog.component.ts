@@ -1,3 +1,4 @@
+import { A11yModule } from '@angular/cdk/a11y';
 import { Component, inject } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -24,6 +25,7 @@ export interface TodoDialogResult {
 
 @Component({
   imports: [
+    A11yModule,
     ReactiveFormsModule,
     MatDialogTitle,
     MatDialogContent,

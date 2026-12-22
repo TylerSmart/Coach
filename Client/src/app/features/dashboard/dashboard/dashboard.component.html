@@ -15,7 +15,11 @@
     </div>
 
     <div class="header-actions header-controls">
-      <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+      <mat-form-field
+        appearance="outline"
+        class="search-field compact-mat-field"
+        subscriptSizing="dynamic"
+      >
         <mat-icon matPrefix aria-hidden="true">search</mat-icon>
         <mat-label>Search tasks</mat-label>
         <input
@@ -25,6 +29,18 @@
           (input)="onSearchChange($event)"
           placeholder="Filter by title..."
         />
+        @if (searchQuery()) {
+          <button
+            mat-icon-button
+            matSuffix
+            type="button"
+            class="compact-icon-btn"
+            aria-label="Clear search"
+            (click)="clearSearch()"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        }
       </mat-form-field>
 
       <button mat-flat-button color="primary" (click)="openCreateTodoDialog()">
@@ -61,6 +77,7 @@
         @if (searchQuery()) {
           <h2>No matching tasks</h2>
           <p>No tasks match your search query "{{ searchQuery() }}".</p>
+          <button mat-stroked-button type="button" (click)="clearSearch()">Clear Search</button>
         } @else {
           <h2>No tasks yet</h2>
           <p>Create your first task to test out the full-stack CRUD workflow.</p>

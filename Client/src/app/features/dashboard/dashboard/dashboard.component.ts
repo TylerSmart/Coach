@@ -93,6 +93,10 @@ export class DashboardComponent implements OnInit {
     this.searchQuery.set(target.value);
   }
 
+  clearSearch(): void {
+    this.searchQuery.set('');
+  }
+
   openCreateTodoDialog(): void {
     const dialogRef = this.dialog.open<TodoDialogComponent, TodoDialogData, TodoDialogResult>(
       TodoDialogComponent,

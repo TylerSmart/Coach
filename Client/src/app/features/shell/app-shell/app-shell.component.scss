@@ -333,12 +333,14 @@
     font-size: 1.05rem;
   }
 
-  .desktop-nav {
-    display: none;
-  }
-
   .top-actions {
     gap: 0.1rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .desktop-nav {
+    display: none;
   }
 }
 
