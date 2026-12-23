@@ -38,8 +38,14 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await goalDialog
             .Locator("input[formcontrolname='title']")
             .FillAsync("Run Half Marathon Comfortably");
+        await goalDialog.GetByTestId("goal-toggle-all-help-btn").ClickAsync();
+        await Page.WaitForTimeoutAsync(250);
+        await CaptureVisualQaAsync("01b-goal-dialog-desktop-light", fullPage: false);
+
+        await goalDialog.Locator(".mat-step-header", new() { HasText = "Target" }).ClickAsync();
         await goalDialog.Locator("input[formcontrolname='targetValue']").FillAsync("100");
         await goalDialog.Locator("input[formcontrolname='targetUnit']").FillAsync("miles");
+        await goalDialog.Locator(".mat-step-header", new() { HasText = "Purpose" }).ClickAsync();
         await goalDialog
             .Locator("textarea[formcontrolname='whyStatement']")
             .FillAsync("Stay energized for long days and weekends");
@@ -310,5 +316,19 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         );
         Assert.IsFalse(mobileOverflowGoals, "Goals workspace overflowed horizontally at 360x800.");
         await CaptureVisualQaAsync("10-goals-mobile-360-light");
+
+        await Page.GetByTestId("create-goal-btn").ClickAsync();
+        var mobileGoalDialog = Page.Locator("app-goal-dialog");
+        await Expect(mobileGoalDialog).ToBeVisibleAsync();
+        await Page.WaitForTimeoutAsync(200);
+        var mobileGoalBox = await mobileGoalDialog.BoundingBoxAsync();
+        Assert.IsNotNull(mobileGoalBox, "Mobile goal dialog bounding box was null.");
+        Assert.IsTrue(
+            mobileGoalBox.X >= -1 && mobileGoalBox.X + mobileGoalBox.Width <= 361,
+            $"Goal dialog overflowed 360px viewport ({mobileGoalBox.X}..{mobileGoalBox.X + mobileGoalBox.Width})."
+        );
+        await CaptureVisualQaAsync("01c-goal-dialog-mobile-360", fullPage: false);
+        await mobileGoalDialog.Locator("button.close-btn").ClickAsync();
+        await Expect(mobileGoalDialog).Not.ToBeVisibleAsync();
     }
 }

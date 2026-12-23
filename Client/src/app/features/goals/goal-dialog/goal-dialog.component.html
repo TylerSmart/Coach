@@ -6,7 +6,9 @@
       </div>
       <div class="dialog-title-group">
         <h2 mat-dialog-title class="dialog-title">{{ isEdit ? 'Edit Goal' : 'New Goal' }}</h2>
-        <p class="dialog-subtitle">Connect long-term outcomes to milestones and daily habits.</p>
+        <p class="dialog-subtitle">
+          Define your goal step by step, or save as soon as it has a title.
+        </p>
       </div>
     </div>
     <button
@@ -21,96 +23,302 @@
   </div>
 
   <form [formGroup]="form" (ngSubmit)="submit()">
-    <mat-dialog-content class="dialog-content">
-      <div class="form-stack">
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>Goal title</mat-label>
-          <input
-            matInput
-            formControlName="title"
-            placeholder="e.g. Run a 10K without burning out"
-          />
-          @if (form.controls.title.hasError('required')) {
-            <mat-error>Title is required</mat-error>
-          }
-        </mat-form-field>
-
-        <div class="two-col">
-          <mat-form-field appearance="outline">
-            <mat-label>Life Area</mat-label>
-            <mat-select formControlName="lifeAreaId">
-              <mat-option [value]="null">None</mat-option>
-              @for (area of data.lifeAreas; track area.id) {
-                <mat-option [value]="area.id">{{ area.name }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Status</mat-label>
-            <mat-select formControlName="status">
-              @for (s of statuses; track s) {
-                <mat-option [value]="s">{{ s }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-        </div>
-
-        <div class="two-col">
-          <mat-form-field appearance="outline">
-            <mat-label>Target date (optional)</mat-label>
-            <input matInput [matDatepicker]="targetDatePicker" formControlName="targetDate" />
-            <mat-datepicker-toggle matIconSuffix [for]="targetDatePicker" />
-            <mat-datepicker #targetDatePicker />
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Unit (optional, e.g. books, km, hours)</mat-label>
-            <input matInput formControlName="targetUnit" />
-          </mat-form-field>
-        </div>
-
-        <div class="two-col">
-          <mat-form-field appearance="outline">
-            <mat-label>Target value</mat-label>
-            <input matInput type="number" step="0.1" formControlName="targetValue" />
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Current value</mat-label>
-            <input matInput type="number" step="0.1" formControlName="currentValue" />
-          </mat-form-field>
-        </div>
-
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>Why this matters (shown during SOS rescue)</mat-label>
-          <textarea
-            matInput
-            cdkTextareaAutosize
-            cdkAutosizeMinRows="2"
-            cdkAutosizeMaxRows="4"
-            formControlName="whyStatement"
-          ></textarea>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>Description (optional)</mat-label>
-          <textarea
-            matInput
-            cdkTextareaAutosize
-            cdkAutosizeMinRows="2"
-            cdkAutosizeMaxRows="5"
-            formControlName="description"
-          ></textarea>
-        </mat-form-field>
+    <mat-dialog-content #dialogContent class="dialog-content">
+      <div class="all-tips-bar">
+        <span class="step-progress-text">Step {{ activeStepIndex() + 1 }} of {{ totalSteps }}</span>
+        <button
+          type="button"
+          class="tips-toggle-pill"
+          [class.active]="showAllHelp()"
+          [attr.aria-pressed]="showAllHelp()"
+          data-testid="goal-toggle-all-help-btn"
+          (click)="toggleAllHelp()"
+        >
+          <mat-icon aria-hidden="true">{{
+            showAllHelp() ? 'visibility_off' : 'help_outline'
+          }}</mat-icon>
+          <span>{{ showAllHelp() ? 'Hide explanations' : 'Show explanations' }}</span>
+        </button>
       </div>
+
+      <mat-stepper
+        #goalStepper
+        [linear]="false"
+        labelPosition="bottom"
+        (selectionChange)="onStepChange($event.selectedIndex)"
+        class="goal-stepper"
+        data-testid="goal-stepper"
+      >
+        <!-- Step 1: Basics -->
+        <mat-step label="Basics">
+          <div class="step-panel">
+            <p class="step-intro">
+              Name the outcome you want to work toward and choose how to organize it.
+            </p>
+
+            <div class="field-group">
+              <div class="field-label-row">
+                <span class="field-group-label">Goal title</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('title')"
+                  [attr.aria-expanded]="isHelpVisible('title')"
+                  aria-label="Explain goal title"
+                  data-testid="goal-help-btn-title"
+                  (click)="toggleHelp('title')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('title')) {
+                <div class="help-callout" role="note" data-testid="goal-help-box-title">
+                  <p class="help-body">{{ helpContent.title.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.title.example }}</p>
+                </div>
+              }
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Goal title</mat-label>
+                <input
+                  matInput
+                  formControlName="title"
+                  placeholder="e.g. Run a 10K without burning out"
+                />
+                @if (form.controls.title.hasError('required')) {
+                  <mat-error>Title is required</mat-error>
+                }
+              </mat-form-field>
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Organization</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('organization')"
+                  [attr.aria-expanded]="isHelpVisible('organization')"
+                  aria-label="Explain life area and status"
+                  data-testid="goal-help-btn-organization"
+                  (click)="toggleHelp('organization')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('organization')) {
+                <div class="help-callout" role="note" data-testid="goal-help-box-organization">
+                  <p class="help-body">{{ helpContent.organization.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.organization.example }}</p>
+                </div>
+              }
+              <div class="two-col">
+                <mat-form-field appearance="outline">
+                  <mat-label>Life Area</mat-label>
+                  <mat-select formControlName="lifeAreaId">
+                    <mat-option [value]="null">None</mat-option>
+                    @for (area of data.lifeAreas; track area.id) {
+                      <mat-option [value]="area.id">{{ area.name }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline">
+                  <mat-label>Status</mat-label>
+                  <mat-select formControlName="status">
+                    @for (s of statuses; track s) {
+                      <mat-option [value]="s">{{ s }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              </div>
+            </div>
+          </div>
+        </mat-step>
+
+        <!-- Step 2: Target -->
+        <mat-step label="Target" [optional]="true">
+          <div class="step-panel">
+            <p class="step-intro">Optionally add a target date and numeric progress measure.</p>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Target date (optional)</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('targetDate')"
+                  [attr.aria-expanded]="isHelpVisible('targetDate')"
+                  aria-label="Explain target date"
+                  data-testid="goal-help-btn-targetDate"
+                  (click)="toggleHelp('targetDate')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('targetDate')) {
+                <div class="help-callout" role="note" data-testid="goal-help-box-targetDate">
+                  <p class="help-body">{{ helpContent.targetDate.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.targetDate.example }}</p>
+                </div>
+              }
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Target date (optional)</mat-label>
+                <input matInput [matDatepicker]="targetDatePicker" formControlName="targetDate" />
+                <mat-datepicker-toggle matIconSuffix [for]="targetDatePicker" />
+                <mat-datepicker #targetDatePicker />
+              </mat-form-field>
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Progress metrics (optional)</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('metrics')"
+                  [attr.aria-expanded]="isHelpVisible('metrics')"
+                  aria-label="Explain progress metrics"
+                  data-testid="goal-help-btn-metrics"
+                  (click)="toggleHelp('metrics')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('metrics')) {
+                <div class="help-callout" role="note" data-testid="goal-help-box-metrics">
+                  <p class="help-body">{{ helpContent.metrics.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.metrics.example }}</p>
+                </div>
+              }
+              <div class="two-col">
+                <mat-form-field appearance="outline">
+                  <mat-label>Target value</mat-label>
+                  <input matInput type="number" step="0.1" formControlName="targetValue" />
+                </mat-form-field>
+
+                <mat-form-field appearance="outline">
+                  <mat-label>Current value</mat-label>
+                  <input matInput type="number" step="0.1" formControlName="currentValue" />
+                </mat-form-field>
+              </div>
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Unit (optional, e.g. books, km, hours)</mat-label>
+                <input matInput formControlName="targetUnit" />
+              </mat-form-field>
+            </div>
+          </div>
+        </mat-step>
+
+        <!-- Step 3: Purpose -->
+        <mat-step label="Purpose" [optional]="true">
+          <div class="step-panel">
+            <p class="step-intro">
+              Capture why this matters and any context that keeps you grounded.
+            </p>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Why this matters</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('why')"
+                  [attr.aria-expanded]="isHelpVisible('why')"
+                  aria-label="Explain why this matters"
+                  data-testid="goal-help-btn-why"
+                  (click)="toggleHelp('why')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('why')) {
+                <div class="help-callout" role="note" data-testid="goal-help-box-why">
+                  <p class="help-body">{{ helpContent.why.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.why.example }}</p>
+                </div>
+              }
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Why this matters (shown during SOS rescue)</mat-label>
+                <textarea
+                  matInput
+                  cdkTextareaAutosize
+                  cdkAutosizeMinRows="2"
+                  cdkAutosizeMaxRows="4"
+                  formControlName="whyStatement"
+                ></textarea>
+              </mat-form-field>
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Description (optional)</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('description')"
+                  [attr.aria-expanded]="isHelpVisible('description')"
+                  aria-label="Explain description"
+                  data-testid="goal-help-btn-description"
+                  (click)="toggleHelp('description')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('description')) {
+                <div class="help-callout" role="note" data-testid="goal-help-box-description">
+                  <p class="help-body">{{ helpContent.description.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.description.example }}</p>
+                </div>
+              }
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Description (optional)</mat-label>
+                <textarea
+                  matInput
+                  cdkTextareaAutosize
+                  cdkAutosizeMinRows="2"
+                  cdkAutosizeMaxRows="5"
+                  formControlName="description"
+                ></textarea>
+              </mat-form-field>
+            </div>
+          </div>
+        </mat-step>
+      </mat-stepper>
     </mat-dialog-content>
 
-    <mat-dialog-actions class="dialog-actions" align="end">
-      <button mat-button type="button" (click)="close()">Cancel</button>
-      <button mat-flat-button color="primary" type="submit">
-        {{ isEdit ? 'Save Goal' : 'Create Goal' }}
-      </button>
+    <mat-dialog-actions class="dialog-actions stepper-footer">
+      <div class="footer-left">
+        @if (activeStepIndex() > 0) {
+          <button
+            mat-button
+            type="button"
+            data-testid="goal-step-back-btn"
+            (click)="previousStep()"
+          >
+            <mat-icon aria-hidden="true">arrow_back</mat-icon>
+            <span>Back</span>
+          </button>
+        } @else {
+          <button mat-button type="button" (click)="close()">Cancel</button>
+        }
+      </div>
+
+      <div class="footer-right">
+        @if (activeStepIndex() < totalSteps - 1) {
+          <button
+            mat-stroked-button
+            type="button"
+            data-testid="goal-step-next-btn"
+            (click)="nextStep()"
+          >
+            <span>Next</span>
+            <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+          </button>
+        }
+        <button mat-flat-button color="primary" type="submit" data-testid="goal-submit-btn">
+          {{ isEdit ? 'Save Goal' : 'Create Goal' }}
+        </button>
+      </div>
     </mat-dialog-actions>
   </form>
 </div>

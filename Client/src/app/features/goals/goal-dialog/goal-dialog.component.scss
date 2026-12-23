@@ -1,12 +1,166 @@
+:host {
+  display: block;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 .goal-dialog-container {
   display: flex;
   flex-direction: column;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
-.form-stack {
+.all-tips-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0 0 0.5rem;
+}
+
+.step-progress-text {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.tips-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 32px;
+  padding: 0.25rem 0.7rem;
+  border-radius: 9999px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+  color: var(--mat-sys-on-surface-variant);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+  }
+
+  &.active {
+    background: var(--mat-sys-primary-container);
+    color: var(--mat-sys-on-primary-container);
+    border-color: var(--mat-sys-primary);
+  }
+}
+
+.goal-stepper {
+  background: transparent;
+}
+
+:host ::ng-deep .goal-stepper {
+  .mat-horizontal-stepper-header-container {
+    margin-bottom: 0.5rem;
+  }
+
+  .mat-horizontal-content-container {
+    padding: 0;
+  }
+
+  .mat-horizontal-stepper-header {
+    padding: 0.5rem 0.4rem;
+    height: auto;
+    min-height: 58px;
+  }
+}
+
+.step-panel {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.75rem;
+  padding: 0.2rem 0 0.4rem;
+}
+
+.step-intro {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.field-group-label {
+  font-size: 0.78rem;
+  font-weight: 750;
+  color: var(--mat-sys-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.help-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mat-sys-on-surface-variant);
+  cursor: pointer;
+  padding: 0;
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+
+  &:hover,
+  &.expanded {
+    background: var(--mat-sys-primary-container);
+    color: var(--mat-sys-on-primary-container);
+    border-color: var(--mat-sys-outline-variant);
+  }
+}
+
+.help-callout {
+  margin-bottom: 0.2rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.6rem;
+  border-left: 3px solid var(--mat-sys-primary);
+  background: var(--mat-sys-surface-container);
+  color: var(--mat-sys-on-surface);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.help-body,
+.help-example {
+  margin: 0;
+}
+
+.help-example {
+  font-size: 0.78rem;
+  font-style: italic;
+  color: var(--mat-sys-on-surface-variant);
 }
 
 .full-width {
@@ -19,15 +173,58 @@
   gap: 0.65rem;
 }
 
-.three-col {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.65rem;
+.section-box {
+  padding: 0.75rem 0.85rem;
+  border-radius: 0.85rem;
+  background: var(--mat-sys-surface-container-low);
+  border: 1px solid var(--mat-sys-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.stepper-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.footer-left,
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 560px) {
-  .two-col,
-  .three-col {
+  .two-col {
     grid-template-columns: 1fr;
+  }
+
+  :host ::ng-deep .goal-stepper {
+    .mat-horizontal-stepper-header {
+      padding: 0.35rem 0.15rem;
+      min-width: 0;
+    }
+
+    .mat-stepper-horizontal-line {
+      min-width: 8px;
+      margin: 0 -2px;
+    }
+
+    .mat-step-text-label {
+      font-size: 0.72rem;
+    }
+
+    .mat-step-optional {
+      display: none;
+    }
+  }
+
+  .section-box {
+    padding: 0.65rem 0.7rem;
   }
 }
