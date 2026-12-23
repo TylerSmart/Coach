@@ -35,6 +35,11 @@ public static class InfrastructureServiceCollectionExtensions
         services.Configure<GoogleCalendarOptions>(
             configuration.GetSection(GoogleCalendarOptions.SectionName)
         );
+        services.PostConfigure<GoogleCalendarOptions>(options =>
+        {
+            var oidc = configuration.GetSection(OidcOptions.SectionName).Get<OidcOptions>();
+            options.ApplyGoogleOidcFallback(oidc);
+        });
         services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>();
         services
             .AddHttpClient<IIcsFeedClient, IcsFeedClient>(client =>

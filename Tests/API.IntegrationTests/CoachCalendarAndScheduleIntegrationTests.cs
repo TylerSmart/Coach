@@ -324,6 +324,33 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         );
     }
 
+    [TestMethod]
+    public async Task GoogleCalendarOAuth_AutomaticallyReusesGoogleOidcClientCredentials_WhenCalendarOverridesOmitted()
+    {
+        using var factory = new OidcReuseCalendarWebApplicationFactory();
+        using var client = factory.CreateClient();
+        await RegisterAndAuthorizeAsync(client, "oidccal@example.com", "oidccaluser");
+
+        var status = await client.GetFromJsonAsync<CalendarConnectionDto>("/api/calendar/status");
+        Assert.IsNotNull(status);
+        Assert.IsTrue(status.IsConfiguredOnServer);
+
+        var startResp = await client.PostAsync("/api/calendar/google/start", null);
+        Assert.AreEqual(HttpStatusCode.OK, startResp.StatusCode);
+        var started = await startResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>();
+        Assert.IsNotNull(started);
+        Assert.IsTrue(started.IsConfigured);
+        Assert.IsNotNull(started.AuthorizationUrl);
+        StringAssert.Contains(
+            started.AuthorizationUrl,
+            "client_id=oidc-reused.apps.googleusercontent.com"
+        );
+        StringAssert.Contains(
+            Uri.UnescapeDataString(started.AuthorizationUrl),
+            "/api/calendar/google/callback"
+        );
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,
@@ -363,6 +390,23 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
             auth.Token
         );
         return auth;
+    }
+
+    private sealed class OidcReuseCalendarWebApplicationFactory : AppWebApplicationFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("GoogleCalendar:ClientId", "");
+            builder.UseSetting("GoogleCalendar:ClientSecret", "");
+            builder.UseSetting("Authentication:Oidc:Enabled", "true");
+            builder.UseSetting("Authentication:Oidc:Authority", "https://accounts.google.com");
+            builder.UseSetting(
+                "Authentication:Oidc:ClientId",
+                "oidc-reused.apps.googleusercontent.com"
+            );
+            builder.UseSetting("Authentication:Oidc:ClientSecret", "oidc-reused-secret");
+        }
     }
 
     private sealed class CalendarTestWebApplicationFactory : AppWebApplicationFactory

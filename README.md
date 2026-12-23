@@ -59,10 +59,12 @@ services:
       ASPNETCORE_HTTP_PORTS: 8080
       ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Coach;User Id=sa;Password=YourStrongPassword123!_MustIncludeCaps;TrustServerCertificate=True;"
       Authentication__Jwt__Secret: "ReplaceWithAStrongSecretKeyAtLeast32CharactersLong!"
-      # Optional: Google Calendar OAuth2 app credentials (for two-way sync to a dedicated "Coach" calendar)
+      # Optional: Google Calendar two-way sync automatically reuses Google OIDC credentials when configured
+      # (just enable Google Calendar API and add /api/calendar/google/callback in Google Cloud Console).
+      # Set GoogleCalendar__ClientId / ClientSecret explicitly only if using a separate client or non-Google OIDC:
       # GoogleCalendar__ClientId: "your-client-id.apps.googleusercontent.com"
       # GoogleCalendar__ClientSecret: "your-client-secret"
-      # GoogleCalendar__RedirectUri: "https://coach.yourdomain.com/api/calendar/google/callback"
+      # GoogleCalendar__PublicBaseUrl: "https://coach.yourdomain.com"
       # Optional: Seed defaults for your LAN Ollama / OpenAI-compatible host (editable in Admin UI)
       # Llm__Provider: "Ollama"
       # Llm__BaseUrl: "http://ollama.lan:11434"

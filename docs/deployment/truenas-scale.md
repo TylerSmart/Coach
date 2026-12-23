@@ -108,6 +108,8 @@ services:
       Authentication__Registration__Mode: "FirstUserOnly"
 
       # Optional: External OIDC / SSO (Google, Authentik, Keycloak, Entra ID)
+      # When configured with Google, Coach automatically reuses this Client ID & Secret for two-way Google Calendar sync
+      # (enable Google Calendar API in GCP and add https://coach.yourdomain.com/api/calendar/google/callback to Authorized redirect URIs).
       # Authentication__Oidc__Enabled: "true"
       # Authentication__Oidc__ProviderName: "Google"
       # Authentication__Oidc__Authority: "https://accounts.google.com"

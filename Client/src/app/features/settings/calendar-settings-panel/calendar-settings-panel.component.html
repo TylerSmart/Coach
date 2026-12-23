@@ -31,9 +31,15 @@
           <div class="setup-hint">
             <mat-icon aria-hidden="true">info</mat-icon>
             <span>
-              Server OAuth credentials (<code>GoogleCalendar__ClientId</code> &amp;
-              <code>GoogleCalendar__ClientSecret</code>) are not configured yet. Private read-only
-              <code>.ics</code> feeds below work out of the box without Google Cloud setup.
+              Google Calendar reuses your Google OIDC credentials (<code
+                >Authentication__Oidc__ClientId</code
+              >
+              &amp; <code>Authentication__Oidc__ClientSecret</code>) when configured, or you can set
+              <code>GoogleCalendar__ClientId</code> &amp; <code>GoogleCalendar__ClientSecret</code>
+              explicitly. Be sure to enable Google Calendar API and add
+              <code>/api/calendar/google/callback</code> to your OAuth client&rsquo;s authorized
+              redirect URIs. Private read-only <code>.ics</code> feeds below work out of the box
+              without Google Cloud setup.
             </span>
           </div>
         }

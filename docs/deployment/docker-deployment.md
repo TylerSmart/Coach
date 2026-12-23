@@ -259,9 +259,9 @@ The following environment variables can be customized in `.env` or passed direct
 | `Authentication__Oidc__AuthorizationEndpoint` | (Auto-derived)        | Custom authorization endpoint URL (optional).                                |
 | `Authentication__Oidc__TokenEndpoint`         | (Auto-derived)        | Custom token exchange URL (optional).                                        |
 | `Authentication__Oidc__UserInfoEndpoint`      | (Auto-derived)        | Custom user info endpoint URL (optional).                                    |
-| `GoogleCalendar__ClientId`                    | -                     | Optional Google Cloud OAuth 2.0 Web Client ID for two-way `"Coach"` calendar sync. |
-| `GoogleCalendar__ClientSecret`                | -                     | Optional Google Cloud OAuth 2.0 Client Secret paired with `GoogleCalendar__ClientId`. |
-| `GoogleCalendar__PublicBaseUrl`               | (Request Host)        | Optional external base URL (e.g. `https://coach.example.com`) for Google OAuth callbacks. |
+| `GoogleCalendar__ClientId`                    | (Google OIDC ClientId) | Optional Google Cloud OAuth 2.0 Web Client ID for two-way `"Coach"` calendar sync. Automatically reuses `Authentication__Oidc__ClientId` when OIDC is configured for Google (`accounts.google.com`); only set separately if using a non-Google OIDC provider or a separate GCP client. |
+| `GoogleCalendar__ClientSecret`                | (Google OIDC Secret)   | Optional Google Cloud OAuth 2.0 Client Secret paired with `GoogleCalendar__ClientId`. Automatically reuses `Authentication__Oidc__ClientSecret` when OIDC is configured for Google. |
+| `GoogleCalendar__PublicBaseUrl`               | (Request Host)         | Optional external base URL (e.g. `https://coach.example.com`) for Google OAuth callbacks (`/api/calendar/google/callback`). |
 | `Lenser__Endpoint`                            | -                     | Optional Lenser server base URL to enable telemetry shipping.                |
 | `Lenser__IngestionKey`                        | -                     | Optional Lenser application ingestion key (`lns_in_...`).                    |
 

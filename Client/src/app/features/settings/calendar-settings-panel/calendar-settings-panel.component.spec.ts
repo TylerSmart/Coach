@@ -54,6 +54,7 @@ describe('CalendarSettingsPanelComponent', () => {
   it('displays server OAuth hint and surfaces SSRF error when adding blocked ICS URL', () => {
     expect(component).toBeTruthy();
     expect(fixture.nativeElement.textContent).toContain('sub-calendar');
+    expect(fixture.nativeElement.textContent).toContain('Authentication__Oidc__ClientId');
     expect(fixture.nativeElement.textContent).toContain('GoogleCalendar__ClientId');
 
     mockCalendarService.createIcsSubscription.mockReturnValue(
