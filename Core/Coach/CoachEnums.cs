@@ -1,0 +1,107 @@
+using System.Text.Json.Serialization;
+
+namespace App.Core.Coach;
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CoachPersonaPreset
+{
+    SupportivePragmatic = 0,
+    DirectToughLove = 1,
+    AnalyticalDataDriven = 2,
+    WarmAccountability = 3,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum EnergyPeakWindow
+{
+    Morning = 0,
+    Midday = 1,
+    Afternoon = 2,
+    Evening = 3,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum GoalStatus
+{
+    Active = 0,
+    Paused = 1,
+    Completed = 2,
+    Archived = 3,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum HabitKind
+{
+    Build = 0,
+    QuitAvoid = 1,
+    Quantitative = 2,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum HabitCadenceType
+{
+    Daily = 0,
+    SpecificWeekdays = 1,
+    TimesPerWeek = 2,
+    EveryNDays = 3,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum HabitLogStatus
+{
+    Full = 0,
+    MinimumViable = 1,
+    PlannedSkip = 2,
+    Slipped = 3,
+    Missed = 4,
+}
+
+public static class CoachSlipReasonTags
+{
+    public const string TooTired = "TooTired";
+    public const string CalendarConflict = "CalendarConflict";
+    public const string Forgot = "Forgot";
+    public const string LowMotivation = "LowMotivation";
+    public const string Travel = "Travel";
+    public const string Sick = "Sick";
+    public const string Overcommitted = "Overcommitted";
+
+    public static readonly IReadOnlyList<string> BuiltIn =
+    [
+        TooTired,
+        CalendarConflict,
+        Forgot,
+        LowMotivation,
+        Travel,
+        Sick,
+        Overcommitted,
+    ];
+}
+
+public static class CoachWeekdayMask
+{
+    public const int Monday = 1 << 0;
+    public const int Tuesday = 1 << 1;
+    public const int Wednesday = 1 << 2;
+    public const int Thursday = 1 << 3;
+    public const int Friday = 1 << 4;
+    public const int Saturday = 1 << 5;
+    public const int Sunday = 1 << 6;
+    public const int AllDays = Monday | Tuesday | Wednesday | Thursday | Friday | Saturday | Sunday;
+    public const int Weekdays = Monday | Tuesday | Wednesday | Thursday | Friday;
+
+    public static int BitFor(DayOfWeek dayOfWeek) =>
+        dayOfWeek switch
+        {
+            DayOfWeek.Monday => Monday,
+            DayOfWeek.Tuesday => Tuesday,
+            DayOfWeek.Wednesday => Wednesday,
+            DayOfWeek.Thursday => Thursday,
+            DayOfWeek.Friday => Friday,
+            DayOfWeek.Saturday => Saturday,
+            DayOfWeek.Sunday => Sunday,
+            _ => Monday,
+        };
+
+    public static bool Contains(int mask, DayOfWeek dayOfWeek) => (mask & BitFor(dayOfWeek)) != 0;
+}

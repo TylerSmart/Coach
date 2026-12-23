@@ -1,9 +1,11 @@
 using App.API.Authentication;
 using App.API.Hosting;
 using App.API.Http;
+using App.API.Hubs;
 using App.API.Mcp;
 using App.Core;
 using App.Core.Authentication;
+using App.Core.Coach;
 using App.Data;
 using App.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
@@ -29,6 +31,8 @@ builder.Host.UseSerilog(
 builder.Services.AddProblemDetails();
 
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<ICoachRealtimeNotifier, SignalRCoachRealtimeNotifier>();
 
 var allowedCorsOrigins = builder
     .Configuration.GetSection("Cors:AllowedOrigins")
@@ -319,6 +323,7 @@ app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapGroup("/api").MapControllers();
+app.MapHub<CoachHub>("/api/hubs/coach");
 
 app.MapGet("/version", () => Results.Ok(ApiBuildVersion.Info))
     .AllowAnonymous()

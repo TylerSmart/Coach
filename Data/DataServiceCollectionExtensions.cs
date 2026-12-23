@@ -1,5 +1,6 @@
 using App.Core.Account;
 using App.Core.Authentication;
+using App.Core.Coach;
 using App.Core.Notifications;
 using App.Core.Push;
 using App.Core.Todos;
@@ -62,6 +63,12 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IPushNotificationService, PushNotificationService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ITodoService, TodoService>();
+        services.AddScoped<ICoachPreferencesService, CoachPreferencesService>();
+        services.AddScoped<ILifeAreaService, LifeAreaService>();
+        services.AddScoped<IGoalService, GoalService>();
+        services.AddScoped<IRoutineStackService, RoutineStackService>();
+        services.AddScoped<IHabitService, HabitService>();
+        services.AddScoped<ITodayService, TodayService>();
 
         if (
             string.Equals(

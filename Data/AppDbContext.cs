@@ -29,6 +29,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<TodoItem> TodoItems => Set<TodoItem>();
 
+    public DbSet<UserCoachPreferences> UserCoachPreferences => Set<UserCoachPreferences>();
+
+    public DbSet<LifeArea> LifeAreas => Set<LifeArea>();
+
+    public DbSet<Goal> Goals => Set<Goal>();
+
+    public DbSet<GoalMilestone> GoalMilestones => Set<GoalMilestone>();
+
+    public DbSet<RoutineStack> RoutineStacks => Set<RoutineStack>();
+
+    public DbSet<Habit> Habits => Set<Habit>();
+
+    public DbSet<HabitLog> HabitLogs => Set<HabitLog>();
+
+    public DbSet<VacationPass> VacationPasses => Set<VacationPass>();
+
+    public DbSet<VacationPassHabit> VacationPassHabits => Set<VacationPassHabit>();
+
+    public DbSet<DailyCheckIn> DailyCheckIns => Set<DailyCheckIn>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

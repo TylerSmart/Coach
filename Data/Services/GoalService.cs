@@ -1,0 +1,592 @@
+using App.Core.Coach;
+using App.Core.Exceptions;
+using App.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace App.Data.Services;
+
+public sealed class GoalService(
+    AppDbContext dbContext,
+    ICoachPreferencesService preferencesService,
+    ICoachRealtimeNotifier realtimeNotifier
+) : IGoalService
+{
+    public async Task<IReadOnlyList<GoalDto>> GetGoalsAsync(
+        Guid userId,
+        GoalStatus? status = null,
+        Guid? lifeAreaId = null,
+        bool includeArchived = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var query = dbContext
+            .Goals.AsNoTracking()
+            .Include(g => g.LifeArea)
+            .Include(g => g.Milestones.OrderBy(m => m.SortOrder).ThenBy(m => m.DueDate))
+            .Where(g => g.UserId == userId);
+
+        if (status.HasValue)
+        {
+            query = query.Where(g => g.Status == status.Value);
+        }
+        else if (!includeArchived)
+        {
+            query = query.Where(g => g.Status != GoalStatus.Archived);
+        }
+
+        if (lifeAreaId.HasValue)
+        {
+            query = query.Where(g => g.LifeAreaId == lifeAreaId.Value);
+        }
+
+        var goals = await query
+            .OrderBy(g => g.Status)
+            .ThenBy(g => g.SortOrder)
+            .ThenByDescending(g => g.ModifiedAt)
+            .ToListAsync(cancellationToken);
+
+        return await MapGoalsAsync(userId, goals, cancellationToken);
+    }
+
+    public async Task<GoalDto?> GetGoalByIdAsync(
+        Guid userId,
+        Guid goalId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var goal = await dbContext
+            .Goals.AsNoTracking()
+            .Include(g => g.LifeArea)
+            .Include(g => g.Milestones.OrderBy(m => m.SortOrder).ThenBy(m => m.DueDate))
+            .FirstOrDefaultAsync(g => g.Id == goalId, cancellationToken);
+
+        if (goal is null)
+        {
+            return null;
+        }
+
+        if (goal.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to access this goal.");
+        }
+
+        var mapped = await MapGoalsAsync(userId, [goal], cancellationToken);
+        return mapped[0];
+    }
+
+    public async Task<GoalDto> CreateGoalAsync(
+        Guid userId,
+        UpsertGoalRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var title = request.Title.Trim();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new DomainValidationException("Goal title is required.", "Invalid goal");
+        }
+
+        await ValidateLifeAreaOwnershipAsync(userId, request.LifeAreaId, cancellationToken);
+
+        var entity = new Goal
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            LifeAreaId = request.LifeAreaId,
+            Title = title,
+            Description = TrimOrNull(request.Description),
+            WhyStatement = TrimOrNull(request.WhyStatement),
+            Status = request.Status,
+            TargetDate = request.TargetDate,
+            TargetValue = request.TargetValue,
+            TargetUnit = TrimOrNull(request.TargetUnit),
+            CurrentValue = request.CurrentValue ?? (request.TargetValue.HasValue ? 0m : null),
+            SortOrder = request.SortOrder,
+        };
+
+        dbContext.Goals.Add(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.GoalChanged,
+            new { entity.Id },
+            cancellationToken
+        );
+
+        return (await GetGoalByIdAsync(userId, entity.Id, cancellationToken))!;
+    }
+
+    public async Task<GoalDto?> UpdateGoalAsync(
+        Guid userId,
+        Guid goalId,
+        UpsertGoalRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var entity = await dbContext.Goals.FirstOrDefaultAsync(
+            g => g.Id == goalId,
+            cancellationToken
+        );
+        if (entity is null)
+        {
+            return null;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to update this goal.");
+        }
+
+        var title = request.Title.Trim();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new DomainValidationException("Goal title is required.", "Invalid goal");
+        }
+
+        await ValidateLifeAreaOwnershipAsync(userId, request.LifeAreaId, cancellationToken);
+
+        entity.LifeAreaId = request.LifeAreaId;
+        entity.Title = title;
+        entity.Description = TrimOrNull(request.Description);
+        entity.WhyStatement = TrimOrNull(request.WhyStatement);
+        entity.Status = request.Status;
+        entity.TargetDate = request.TargetDate;
+        entity.TargetValue = request.TargetValue;
+        entity.TargetUnit = TrimOrNull(request.TargetUnit);
+        entity.CurrentValue = request.CurrentValue;
+        entity.SortOrder = request.SortOrder;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.GoalChanged,
+            new { entity.Id },
+            cancellationToken
+        );
+
+        return await GetGoalByIdAsync(userId, entity.Id, cancellationToken);
+    }
+
+    public async Task<bool> DeleteGoalAsync(
+        Guid userId,
+        Guid goalId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var entity = await dbContext.Goals.FirstOrDefaultAsync(
+            g => g.Id == goalId,
+            cancellationToken
+        );
+        if (entity is null)
+        {
+            return false;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to delete this goal.");
+        }
+
+        var linkedHabits = await dbContext
+            .Habits.Where(h => h.GoalId == goalId)
+            .ToListAsync(cancellationToken);
+        foreach (var habit in linkedHabits)
+        {
+            habit.GoalId = null;
+        }
+
+        dbContext.Goals.Remove(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.GoalChanged,
+            new { Id = goalId },
+            cancellationToken
+        );
+
+        return true;
+    }
+
+    public async Task<GoalMilestoneDto> CreateMilestoneAsync(
+        Guid userId,
+        Guid goalId,
+        UpsertGoalMilestoneRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var goal =
+            await dbContext.Goals.FirstOrDefaultAsync(g => g.Id == goalId, cancellationToken)
+            ?? throw new NotFoundException($"Goal '{goalId}' was not found.");
+
+        if (goal.UserId != userId)
+        {
+            throw new ForbiddenException(
+                "You do not have permission to add milestones to this goal."
+            );
+        }
+
+        var title = request.Title.Trim();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new DomainValidationException(
+                "Milestone title is required.",
+                "Invalid milestone"
+            );
+        }
+
+        var milestone = new GoalMilestone
+        {
+            Id = Guid.NewGuid(),
+            GoalId = goalId,
+            Title = title,
+            Notes = TrimOrNull(request.Notes),
+            DueDate = request.DueDate,
+            EstimatedMinutes = request.EstimatedMinutes,
+            SortOrder = request.SortOrder,
+            IsCompleted = request.IsCompleted,
+            CompletedAtUtc = request.IsCompleted ? DateTimeOffset.UtcNow : null,
+        };
+
+        dbContext.GoalMilestones.Add(milestone);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.GoalChanged,
+            new { Id = goalId },
+            cancellationToken
+        );
+
+        return MapMilestoneDto(milestone);
+    }
+
+    public async Task<GoalMilestoneDto?> UpdateMilestoneAsync(
+        Guid userId,
+        Guid goalId,
+        Guid milestoneId,
+        UpsertGoalMilestoneRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var milestone = await dbContext
+            .GoalMilestones.Include(m => m.Goal)
+            .FirstOrDefaultAsync(m => m.Id == milestoneId && m.GoalId == goalId, cancellationToken);
+
+        if (milestone is null)
+        {
+            return null;
+        }
+
+        if (milestone.Goal.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to update this milestone.");
+        }
+
+        var title = request.Title.Trim();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new DomainValidationException(
+                "Milestone title is required.",
+                "Invalid milestone"
+            );
+        }
+
+        milestone.Title = title;
+        milestone.Notes = TrimOrNull(request.Notes);
+        milestone.DueDate = request.DueDate;
+        milestone.EstimatedMinutes = request.EstimatedMinutes;
+        milestone.SortOrder = request.SortOrder;
+
+        if (milestone.IsCompleted != request.IsCompleted)
+        {
+            milestone.IsCompleted = request.IsCompleted;
+            milestone.CompletedAtUtc = request.IsCompleted ? DateTimeOffset.UtcNow : null;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.GoalChanged,
+            new { Id = goalId },
+            cancellationToken
+        );
+
+        return MapMilestoneDto(milestone);
+    }
+
+    public async Task<GoalMilestoneDto?> ToggleMilestoneAsync(
+        Guid userId,
+        Guid milestoneId,
+        bool? isCompleted = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var milestone = await dbContext
+            .GoalMilestones.Include(m => m.Goal)
+            .FirstOrDefaultAsync(m => m.Id == milestoneId, cancellationToken);
+
+        if (milestone is null)
+        {
+            return null;
+        }
+
+        if (milestone.Goal.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to update this milestone.");
+        }
+
+        var next = isCompleted ?? !milestone.IsCompleted;
+        milestone.IsCompleted = next;
+        milestone.CompletedAtUtc = next ? DateTimeOffset.UtcNow : null;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.GoalChanged,
+            new { Id = milestone.GoalId },
+            cancellationToken
+        );
+
+        return MapMilestoneDto(milestone);
+    }
+
+    public async Task<bool> DeleteMilestoneAsync(
+        Guid userId,
+        Guid goalId,
+        Guid milestoneId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var milestone = await dbContext
+            .GoalMilestones.Include(m => m.Goal)
+            .FirstOrDefaultAsync(m => m.Id == milestoneId && m.GoalId == goalId, cancellationToken);
+
+        if (milestone is null)
+        {
+            return false;
+        }
+
+        if (milestone.Goal.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to delete this milestone.");
+        }
+
+        dbContext.GoalMilestones.Remove(milestone);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.GoalChanged,
+            new { Id = goalId },
+            cancellationToken
+        );
+
+        return true;
+    }
+
+    private async Task ValidateLifeAreaOwnershipAsync(
+        Guid userId,
+        Guid? lifeAreaId,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!lifeAreaId.HasValue)
+        {
+            return;
+        }
+
+        var area = await dbContext
+            .LifeAreas.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == lifeAreaId.Value, cancellationToken);
+
+        if (area is null)
+        {
+            throw new DomainValidationException(
+                "Selected life area was not found.",
+                "Invalid life area"
+            );
+        }
+
+        if (area.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to use this life area.");
+        }
+    }
+
+    private async Task<IReadOnlyList<GoalDto>> MapGoalsAsync(
+        Guid userId,
+        IReadOnlyList<Goal> goals,
+        CancellationToken cancellationToken
+    )
+    {
+        if (goals.Count == 0)
+        {
+            return [];
+        }
+
+        var goalIds = goals.Select(g => g.Id).ToList();
+        var today = await preferencesService.GetUserLocalDateAsync(
+            userId,
+            cancellationToken: cancellationToken
+        );
+        var minLogDate = today.AddDays(-365);
+
+        var habits = await dbContext
+            .Habits.AsNoTracking()
+            .Where(h =>
+                h.UserId == userId
+                && h.GoalId != null
+                && goalIds.Contains(h.GoalId.Value)
+                && !h.IsArchived
+            )
+            .OrderBy(h => h.Title)
+            .ToListAsync(cancellationToken);
+
+        var habitIds = habits.Select(h => h.Id).ToList();
+        var logs =
+            habitIds.Count == 0
+                ? []
+                : await dbContext
+                    .HabitLogs.AsNoTracking()
+                    .Where(l => habitIds.Contains(l.HabitId) && l.LocalDate >= minLogDate)
+                    .ToListAsync(cancellationToken);
+
+        var passes =
+            habitIds.Count == 0
+                ? []
+                : await dbContext
+                    .VacationPasses.AsNoTracking()
+                    .Include(v => v.Habits)
+                    .Where(v => v.UserId == userId)
+                    .ToListAsync(cancellationToken);
+
+        var logsByHabit = logs.GroupBy(l => l.HabitId).ToDictionary(g => g.Key, g => g.ToList());
+        var habitsByGoal = new Dictionary<Guid, List<GoalLinkedHabitSummaryDto>>();
+
+        foreach (var h in habits)
+        {
+            var hLogs = logsByHabit.GetValueOrDefault(h.Id) ?? [];
+            var snap = CoachServiceHelpers.EvaluateHabitSnapshot(h, hLogs, passes, today);
+            var gid = h.GoalId!.Value;
+            if (!habitsByGoal.TryGetValue(gid, out var list))
+            {
+                list = [];
+                habitsByGoal[gid] = list;
+            }
+
+            list.Add(
+                new GoalLinkedHabitSummaryDto(
+                    h.Id,
+                    h.Title,
+                    h.Kind,
+                    snap.Rolling30DayConsistency,
+                    snap.HabitStrength,
+                    snap.CurrentStreak
+                )
+            );
+        }
+
+        return goals
+            .Select(g =>
+            {
+                var milestones = g
+                    .Milestones.OrderBy(m => m.SortOrder)
+                    .ThenBy(m => m.DueDate)
+                    .Select(MapMilestoneDto)
+                    .ToList();
+                var linkedHabits = habitsByGoal.GetValueOrDefault(g.Id) ?? [];
+                var completedMilestones = milestones.Count(m => m.IsCompleted);
+                var progress = ComputeGoalProgressPercent(g, milestones, linkedHabits);
+
+                return new GoalDto(
+                    g.Id,
+                    g.LifeAreaId,
+                    g.LifeArea?.Name,
+                    g.LifeArea?.IconName,
+                    g.LifeArea?.ColorToken,
+                    g.Title,
+                    g.Description,
+                    g.WhyStatement,
+                    g.Status,
+                    g.TargetDate,
+                    g.TargetValue,
+                    g.TargetUnit,
+                    g.CurrentValue,
+                    g.SortOrder,
+                    milestones.Count,
+                    completedMilestones,
+                    progress,
+                    milestones,
+                    linkedHabits,
+                    g.CreatedAt,
+                    g.ModifiedAt
+                );
+            })
+            .ToList();
+    }
+
+    private static double ComputeGoalProgressPercent(
+        Goal goal,
+        IReadOnlyList<GoalMilestoneDto> milestones,
+        IReadOnlyList<GoalLinkedHabitSummaryDto> linkedHabits
+    )
+    {
+        if (goal.Status == GoalStatus.Completed)
+        {
+            return 100.0;
+        }
+
+        if (goal.TargetValue.HasValue && goal.TargetValue.Value > 0m)
+        {
+            var current = goal.CurrentValue ?? 0m;
+            return Math.Round(
+                Math.Clamp((double)(current / goal.TargetValue.Value) * 100.0, 0, 100),
+                1
+            );
+        }
+
+        if (milestones.Count > 0)
+        {
+            var completed = milestones.Count(m => m.IsCompleted);
+            return Math.Round((double)completed / milestones.Count * 100.0, 1);
+        }
+
+        if (linkedHabits.Count > 0)
+        {
+            return Math.Round(linkedHabits.Average(h => h.Consistency30Day), 1);
+        }
+
+        return 0.0;
+    }
+
+    private static GoalMilestoneDto MapMilestoneDto(GoalMilestone m) =>
+        new(
+            m.Id,
+            m.GoalId,
+            m.Title,
+            m.Notes,
+            m.DueDate,
+            m.EstimatedMinutes,
+            m.SortOrder,
+            m.IsCompleted,
+            m.CompletedAtUtc,
+            m.CreatedAt,
+            m.ModifiedAt
+        );
+
+    private static string? TrimOrNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

@@ -1,0 +1,174 @@
+using System.Globalization;
+using App.Core.Coach;
+using App.Core.Exceptions;
+using App.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace App.Data.Services;
+
+public sealed class CoachPreferencesService(AppDbContext dbContext) : ICoachPreferencesService
+{
+    public async Task<UserCoachPreferencesDto> GetAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var prefs = await EnsureCreatedAsync(userId, cancellationToken);
+        return MapDto(prefs);
+    }
+
+    public async Task<UserCoachPreferencesDto> UpdateAsync(
+        Guid userId,
+        UpdateCoachPreferencesRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var tz = CoachServiceHelpers.ValidateTimeZone(request.TimeZoneId);
+        var activeStart = CoachServiceHelpers.ParseRequiredTime(
+            request.ActiveDayStartLocal,
+            nameof(request.ActiveDayStartLocal)
+        );
+        var activeEnd = CoachServiceHelpers.ParseRequiredTime(
+            request.ActiveDayEndLocal,
+            nameof(request.ActiveDayEndLocal)
+        );
+        if (activeEnd <= activeStart)
+        {
+            throw new DomainValidationException(
+                "Active day end time must be after active day start time.",
+                "Invalid active day window"
+            );
+        }
+
+        var quietStart = CoachServiceHelpers.NormalizeOptionalTime(
+            request.QuietHoursStartLocal,
+            nameof(request.QuietHoursStartLocal)
+        );
+        var quietEnd = CoachServiceHelpers.NormalizeOptionalTime(
+            request.QuietHoursEndLocal,
+            nameof(request.QuietHoursEndLocal)
+        );
+        if ((quietStart is null) != (quietEnd is null))
+        {
+            throw new DomainValidationException(
+                "Quiet hours start and end times must both be set or both cleared.",
+                "Invalid quiet hours"
+            );
+        }
+
+        var morningTime = CoachServiceHelpers.ParseRequiredTime(
+            request.MorningRitualTimeLocal,
+            nameof(request.MorningRitualTimeLocal)
+        );
+        var eveningTime = CoachServiceHelpers.ParseRequiredTime(
+            request.EveningRitualTimeLocal,
+            nameof(request.EveningRitualTimeLocal)
+        );
+
+        var prefs = await EnsureCreatedAsync(userId, cancellationToken);
+        prefs.TimeZoneId = tz;
+        prefs.ActiveDayStartLocal = activeStart.ToString("HH:mm", CultureInfo.InvariantCulture);
+        prefs.ActiveDayEndLocal = activeEnd.ToString("HH:mm", CultureInfo.InvariantCulture);
+        prefs.QuietHoursStartLocal = quietStart;
+        prefs.QuietHoursEndLocal = quietEnd;
+        prefs.EnergyPeakWindow = request.EnergyPeakWindow;
+        prefs.AiEnabled = request.AiEnabled;
+        prefs.PersonaPreset = request.PersonaPreset;
+        prefs.PersonalContextNote = string.IsNullOrWhiteSpace(request.PersonalContextNote)
+            ? null
+            : request.PersonalContextNote.Trim();
+        prefs.MorningRitualTimeLocal = morningTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+        prefs.EveningRitualTimeLocal = eveningTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+        prefs.EnableMorningPush = request.EnableMorningPush;
+        prefs.EnableEveningPush = request.EnableEveningPush;
+        prefs.EnableAtRiskNudgePush = request.EnableAtRiskNudgePush;
+        prefs.EnableCalendarConflictPush = request.EnableCalendarConflictPush;
+        prefs.EnableWeeklyBriefPush = request.EnableWeeklyBriefPush;
+        prefs.DefaultBufferMinutes = request.DefaultBufferMinutes;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return MapDto(prefs);
+    }
+
+    public async Task<DateOnly> GetUserLocalDateAsync(
+        Guid userId,
+        DateTimeOffset? utcNow = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var tz = await dbContext
+            .UserCoachPreferences.AsNoTracking()
+            .Where(p => p.UserId == userId)
+            .Select(p => p.TimeZoneId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return CoachServiceHelpers.ResolveUserLocalDate(tz ?? "UTC", utcNow);
+    }
+
+    private async Task<UserCoachPreferences> EnsureCreatedAsync(
+        Guid userId,
+        CancellationToken cancellationToken
+    )
+    {
+        var existing = await dbContext.UserCoachPreferences.FirstOrDefaultAsync(
+            p => p.UserId == userId,
+            cancellationToken
+        );
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var userExists = await dbContext
+            .Users.AsNoTracking()
+            .AnyAsync(u => u.Id == userId, cancellationToken);
+        if (!userExists)
+        {
+            throw new NotFoundException($"User '{userId}' was not found.");
+        }
+
+        var notifTz = await dbContext
+            .UserNotificationPreferences.AsNoTracking()
+            .Where(n => n.UserId == userId)
+            .Select(n => n.TimeZoneId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var created = new UserCoachPreferences
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            TimeZoneId =
+                !string.IsNullOrWhiteSpace(notifTz)
+                && TimeZoneInfo.TryFindSystemTimeZoneById(notifTz, out _)
+                    ? notifTz
+                    : "UTC",
+        };
+        dbContext.UserCoachPreferences.Add(created);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return created;
+    }
+
+    private static UserCoachPreferencesDto MapDto(UserCoachPreferences p) =>
+        new(
+            p.TimeZoneId,
+            p.ActiveDayStartLocal,
+            p.ActiveDayEndLocal,
+            p.QuietHoursStartLocal,
+            p.QuietHoursEndLocal,
+            p.EnergyPeakWindow,
+            p.AiEnabled,
+            p.PersonaPreset,
+            p.PersonalContextNote,
+            p.MorningRitualTimeLocal,
+            p.EveningRitualTimeLocal,
+            p.EnableMorningPush,
+            p.EnableEveningPush,
+            p.EnableAtRiskNudgePush,
+            p.EnableCalendarConflictPush,
+            p.EnableWeeklyBriefPush,
+            p.DefaultBufferMinutes,
+            p.ModifiedAt
+        );
+}

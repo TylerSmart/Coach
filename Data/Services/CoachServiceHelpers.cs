@@ -1,0 +1,218 @@
+using System.Globalization;
+using System.Text.Json;
+using App.Core.Coach;
+using App.Core.Exceptions;
+using App.Data.Entities;
+
+namespace App.Data.Services;
+
+internal static class CoachServiceHelpers
+{
+    internal static string ValidateTimeZone(string timeZoneId)
+    {
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            throw new DomainValidationException("Time zone ID is required.", "Invalid time zone");
+        }
+
+        var trimmed = timeZoneId.Trim();
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(trimmed, out _))
+        {
+            throw new DomainValidationException(
+                $"Time zone '{trimmed}' is not recognized.",
+                "Invalid time zone"
+            );
+        }
+
+        return trimmed;
+    }
+
+    internal static TimeOnly ParseRequiredTime(string value, string fieldName)
+    {
+        if (
+            string.IsNullOrWhiteSpace(value)
+            || !TimeOnly.TryParseExact(
+                value.Trim(),
+                "HH:mm",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var parsed
+            )
+        )
+        {
+            throw new DomainValidationException(
+                $"{fieldName} must use 24-hour HH:mm format (e.g. 07:30).",
+                "Invalid time format"
+            );
+        }
+
+        return parsed;
+    }
+
+    internal static string? NormalizeOptionalTime(string? value, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var parsed = ParseRequiredTime(value, fieldName);
+        return parsed.ToString("HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    internal static DateOnly ResolveUserLocalDate(string timeZoneId, DateTimeOffset? utcNow = null)
+    {
+        var now = utcNow ?? DateTimeOffset.UtcNow;
+        if (TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var tz))
+        {
+            var local = TimeZoneInfo.ConvertTime(now, tz);
+            return DateOnly.FromDateTime(local.DateTime);
+        }
+
+        return DateOnly.FromDateTime(now.UtcDateTime);
+    }
+
+    internal static IReadOnlyList<string> DeserializeTags(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    internal static string? SerializeTags(IReadOnlyList<string>? tags)
+    {
+        if (tags is null || tags.Count == 0)
+        {
+            return null;
+        }
+
+        var cleaned = tags.Where(t => !string.IsNullOrWhiteSpace(t))
+            .Select(t => t.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(12)
+            .ToList();
+
+        return cleaned.Count == 0 ? null : JsonSerializer.Serialize(cleaned);
+    }
+
+    internal static HabitLogDto MapLogDto(HabitLog log) =>
+        new(
+            log.Id,
+            log.HabitId,
+            log.LocalDate,
+            log.Status,
+            log.LoggedValue,
+            log.DurationSeconds,
+            DeserializeTags(log.SlipReasonTagsJson),
+            log.Note,
+            log.CompletedAtUtc,
+            log.ClientMutationId,
+            log.ModifiedAt
+        );
+
+    internal static HabitAdherenceSnapshotDto EvaluateHabitSnapshot(
+        Habit habit,
+        IReadOnlyList<HabitLog> logs,
+        IReadOnlyList<VacationPass> passes,
+        DateOnly referenceDate
+    )
+    {
+        var spec = ToScheduleSpec(habit);
+        var points = logs.Select(l => new HabitLogPoint(l.LocalDate, l.Status, l.LoggedValue))
+            .ToList();
+        var vacations = passes
+            .Where(p => p.AppliesToAllHabits || p.Habits.Any(vh => vh.HabitId == habit.Id))
+            .Select(p => new VacationWindow(p.StartDate, p.EndDate))
+            .ToList();
+
+        var todayLogEntity = logs.FirstOrDefault(l => l.LocalDate == referenceDate);
+        var todayLogDto = todayLogEntity is null ? null : MapLogDto(todayLogEntity);
+
+        return AdherenceCalculator.EvaluateHabit(
+            spec,
+            points,
+            vacations,
+            referenceDate,
+            todayLogDto
+        );
+    }
+
+    internal static HabitScheduleSpec ToScheduleSpec(Habit h) =>
+        new(
+            h.Id,
+            h.Kind,
+            h.CadenceType,
+            h.WeekdaysMask,
+            h.TimesPerWeekTarget,
+            h.EveryNDaysInterval,
+            h.StartDate,
+            h.TargetValue,
+            h.MaxAllowedValue,
+            h.AutoCleanMode
+        );
+
+    internal static HabitDto MapHabitDto(
+        Habit habit,
+        IReadOnlyList<HabitLog> logs,
+        IReadOnlyList<VacationPass> passes,
+        DateOnly referenceDate
+    )
+    {
+        var adherence = EvaluateHabitSnapshot(habit, logs, passes, referenceDate);
+        return new HabitDto(
+            habit.Id,
+            habit.GoalId,
+            habit.Goal?.Title,
+            habit.LifeAreaId,
+            habit.LifeArea?.Name,
+            habit.LifeArea?.IconName,
+            habit.LifeArea?.ColorToken,
+            habit.RoutineStackId,
+            habit.RoutineStack?.Name,
+            habit.RoutineOrder,
+            habit.Title,
+            habit.Description,
+            habit.Kind,
+            habit.CadenceType,
+            habit.WeekdaysMask,
+            habit.TimesPerWeekTarget,
+            habit.EveryNDaysInterval,
+            habit.StartDate,
+            habit.TargetValue,
+            habit.TargetUnit,
+            habit.MinimumViableTitle,
+            habit.MinimumViableTarget,
+            habit.MaxAllowedValue,
+            habit.AutoCleanMode,
+            habit.CueText,
+            habit.StackedAfterHabitId,
+            habit.StackedAfterHabit?.Title,
+            habit.IfThenPlan,
+            habit.WhyStatement,
+            habit.PreferredWindowStartLocal,
+            habit.PreferredWindowEndLocal,
+            habit.EstimatedMinutes,
+            habit.BufferMinutes,
+            habit.AutoScheduleEnabled,
+            habit.RampEnabled,
+            habit.RampStepDelta,
+            habit.RampIntervalWeeks,
+            habit.RampMaxTarget,
+            habit.IsMutedForPush,
+            habit.IsArchived,
+            adherence,
+            habit.CreatedAt,
+            habit.ModifiedAt
+        );
+    }
+}

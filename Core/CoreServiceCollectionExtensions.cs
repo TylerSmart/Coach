@@ -1,4 +1,5 @@
 using App.Core.Authentication;
+using App.Core.Coach;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -12,6 +13,7 @@ public static class CoreServiceCollectionExtensions
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.TryAddSingleton<IRoleCatalog, DefaultRoleCatalog>();
+        services.TryAddSingleton<ICoachRealtimeNotifier, NoOpCoachRealtimeNotifier>();
 
         return services;
     }

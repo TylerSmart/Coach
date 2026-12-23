@@ -1,0 +1,64 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace App.Core.Coach;
+
+public sealed record UserCoachPreferencesDto(
+    string TimeZoneId,
+    string ActiveDayStartLocal,
+    string ActiveDayEndLocal,
+    string? QuietHoursStartLocal,
+    string? QuietHoursEndLocal,
+    EnergyPeakWindow EnergyPeakWindow,
+    bool AiEnabled,
+    CoachPersonaPreset PersonaPreset,
+    string? PersonalContextNote,
+    string MorningRitualTimeLocal,
+    string EveningRitualTimeLocal,
+    bool EnableMorningPush,
+    bool EnableEveningPush,
+    bool EnableAtRiskNudgePush,
+    bool EnableCalendarConflictPush,
+    bool EnableWeeklyBriefPush,
+    int DefaultBufferMinutes,
+    DateTimeOffset ModifiedAt
+);
+
+public sealed record UpdateCoachPreferencesRequest(
+    [Required, MaxLength(100)] string TimeZoneId = "UTC",
+    [Required, MaxLength(5)] string ActiveDayStartLocal = "07:00",
+    [Required, MaxLength(5)] string ActiveDayEndLocal = "22:00",
+    [MaxLength(5)] string? QuietHoursStartLocal = "22:30",
+    [MaxLength(5)] string? QuietHoursEndLocal = "06:30",
+    EnergyPeakWindow EnergyPeakWindow = EnergyPeakWindow.Morning,
+    bool AiEnabled = true,
+    CoachPersonaPreset PersonaPreset = CoachPersonaPreset.SupportivePragmatic,
+    [MaxLength(2000)] string? PersonalContextNote = null,
+    [Required, MaxLength(5)] string MorningRitualTimeLocal = "07:30",
+    [Required, MaxLength(5)] string EveningRitualTimeLocal = "20:30",
+    bool EnableMorningPush = true,
+    bool EnableEveningPush = true,
+    bool EnableAtRiskNudgePush = true,
+    bool EnableCalendarConflictPush = true,
+    bool EnableWeeklyBriefPush = true,
+    [Range(0, 60)] int DefaultBufferMinutes = 5
+);
+
+public interface ICoachPreferencesService
+{
+    Task<UserCoachPreferencesDto> GetAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<UserCoachPreferencesDto> UpdateAsync(
+        Guid userId,
+        UpdateCoachPreferencesRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<DateOnly> GetUserLocalDateAsync(
+        Guid userId,
+        DateTimeOffset? utcNow = null,
+        CancellationToken cancellationToken = default
+    );
+}
