@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { TrendChartComponent } from './trend-chart.component';
 
 describe('TrendChartComponent', () => {
-  it('renders SVG trend curves from points', async () => {
+  it('renders a Chart.js canvas when points exist and an empty message when empty', async () => {
     await TestBed.configureTestingModule({
       imports: [TrendChartComponent],
     }).compileComponents();
@@ -14,7 +14,17 @@ describe('TrendChartComponent', () => {
     ]);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelectorAll('polyline').length).toBe(2);
-    expect(fixture.nativeElement.textContent).toContain('2026-12-15');
+    const canvas = fixture.nativeElement.querySelector(
+      'canvas[data-testid="trend-chart-canvas"]',
+    ) as HTMLCanvasElement;
+    expect(canvas).not.toBeNull();
+    expect(canvas.getAttribute('aria-label')).toContain('Rolling consistency');
+
+    fixture.componentRef.setInput('points', []);
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('canvas[data-testid="trend-chart-canvas"]'),
+    ).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Log habits across several days');
   });
 });

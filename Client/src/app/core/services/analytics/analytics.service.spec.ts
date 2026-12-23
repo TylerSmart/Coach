@@ -19,11 +19,11 @@ describe('AnalyticsService', () => {
     httpMock.verify();
   });
 
-  it('fetches analytics overview and evaluates ramp-ups', () => {
-    service.getOverview(90).subscribe((res) => {
+  it('fetches analytics overview (with optional heatmapYear) and evaluates ramp-ups', () => {
+    service.getOverview(90, null, 2025).subscribe((res) => {
       expect(res.activeHabitsCount).toBe(2);
     });
-    const req1 = httpMock.expectOne('/api/analytics/overview?days=90');
+    const req1 = httpMock.expectOne('/api/analytics/overview?days=90&heatmapYear=2025');
     expect(req1.request.method).toBe('GET');
     req1.flush({ activeHabitsCount: 2 });
 

@@ -103,7 +103,7 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
             )
         );
 
-        // 2. Analytics overview reflects logs, friction tags, time-of-day, and energy correlation
+        // 2. Analytics overview reflects logs, 1-year heatmap, friction tags, time-of-day, and energy correlation
         var overview = await _client.GetFromJsonAsync<HabitAnalyticsOverviewDto>(
             "/api/analytics/overview?days=30"
         );
@@ -111,7 +111,36 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
         Assert.AreEqual(1, overview.ActiveHabitsCount);
         Assert.AreEqual(14, overview.TotalCompletions);
         Assert.AreEqual(1, overview.TotalSlips);
+        Assert.HasCount(365, overview.Heatmap);
+        Assert.IsNull(overview.HeatmapYear);
+        Assert.Contains(today.Year, overview.AvailableHeatmapYears);
         Assert.IsTrue(overview.FrictionTags.Any(f => f.Tag == CoachSlipReasonTags.TooTired));
+
+        // Selecting a previous calendar year returns Jan 1..Dec 31 for that year and includes historical years
+        var prevYear = today.Year - 1;
+        var prevLogResp = await _client.PostAsJsonAsync(
+            $"/api/habits/{habit.Id}/logs",
+            new RecordHabitLogRequest(
+                LocalDate: new DateOnly(prevYear, 6, 15),
+                Status: HabitLogStatus.Full,
+                LoggedValue: 20m
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prevLogResp.StatusCode);
+
+        var prevOverview = await _client.GetFromJsonAsync<HabitAnalyticsOverviewDto>(
+            $"/api/analytics/overview?days=30&heatmapYear={prevYear}"
+        );
+        Assert.IsNotNull(prevOverview);
+        Assert.AreEqual(prevYear, prevOverview.HeatmapYear);
+        Assert.AreEqual(new DateOnly(prevYear, 1, 1), prevOverview.HeatmapStartDate);
+        Assert.AreEqual(new DateOnly(prevYear, 12, 31), prevOverview.HeatmapEndDate);
+        Assert.IsTrue(prevOverview.Heatmap.Count is 365 or 366);
+        Assert.Contains(prevYear, prevOverview.AvailableHeatmapYears);
+        Assert.AreEqual(
+            1,
+            prevOverview.Heatmap.Single(c => c.Date == new DateOnly(prevYear, 6, 15)).FullCount
+        );
 
         // Other user sees zero leakage
         var otherOverview = await _otherUserClient.GetFromJsonAsync<HabitAnalyticsOverviewDto>(

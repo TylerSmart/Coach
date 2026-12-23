@@ -44,7 +44,8 @@ export class AnalyticsDashboardComponent implements OnInit {
   protected readonly overview = signal<HabitAnalyticsOverviewDto | null>(null);
   protected readonly habits = signal<HabitDto[]>([]);
   protected readonly selectedHabitId = signal<string | null>(null);
-  protected readonly selectedDays = signal<30 | 90>(90);
+  protected readonly selectedDays = signal<30 | 90 | 365>(90);
+  protected readonly selectedHeatmapYear = signal<number | null>(null);
   protected readonly rampProposals = signal<CoachProposalDto[]>([]);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isWorking = signal<boolean>(false);
@@ -62,18 +63,20 @@ export class AnalyticsDashboardComponent implements OnInit {
       this.isLoading.set(true);
     }
 
-    this.analyticsService.getOverview(this.selectedDays(), this.selectedHabitId()).subscribe({
-      next: (dto) => {
-        this.overview.set(dto);
-        this.isLoading.set(false);
-      },
-      error: () => {
-        this.isLoading.set(false);
-      },
-    });
+    this.analyticsService
+      .getOverview(this.selectedDays(), this.selectedHabitId(), this.selectedHeatmapYear())
+      .subscribe({
+        next: (dto) => {
+          this.overview.set(dto);
+          this.isLoading.set(false);
+        },
+        error: () => {
+          this.isLoading.set(false);
+        },
+      });
   }
 
-  protected setDays(days: 30 | 90): void {
+  protected setDays(days: 30 | 90 | 365): void {
     if (this.selectedDays() === days) {
       return;
     }
@@ -83,6 +86,14 @@ export class AnalyticsDashboardComponent implements OnInit {
 
   protected onHabitChange(habitId: string | null): void {
     this.selectedHabitId.set(habitId);
+    this.loadOverview();
+  }
+
+  protected onHeatmapYearChange(year: number | null): void {
+    if (this.selectedHeatmapYear() === year) {
+      return;
+    }
+    this.selectedHeatmapYear.set(year);
     this.loadOverview();
   }
 

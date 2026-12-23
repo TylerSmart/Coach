@@ -2,29 +2,45 @@
   @if (paddedGrid().length === 0) {
     <p class="empty-note">No logged history yet for this timeframe.</p>
   } @else {
-    <div class="heatmap-scroll">
-      <div class="weekday-labels" aria-hidden="true">
-        <span>Mon</span>
-        <span></span>
-        <span>Wed</span>
-        <span></span>
-        <span>Fri</span>
-        <span></span>
-        <span>Sun</span>
+    <div #scrollContainer class="heatmap-scroll">
+      <div class="weekday-col">
+        <div class="month-spacer" aria-hidden="true"></div>
+        <div class="weekday-labels" aria-hidden="true">
+          <span>Mon</span>
+          <span></span>
+          <span>Wed</span>
+          <span></span>
+          <span>Fri</span>
+          <span></span>
+          <span>Sun</span>
+        </div>
       </div>
-      <div class="heatmap-grid" role="img" aria-label="Consistency calendar heatmap">
-        @for (cell of paddedGrid(); track $index) {
-          @if (cell) {
-            <div
-              class="heat-cell"
-              [class]="'heat-cell level-' + cell.level"
-              [matTooltip]="buildTooltip(cell)"
-              [attr.aria-label]="buildTooltip(cell)"
-            ></div>
-          } @else {
-            <div class="heat-cell is-pad" aria-hidden="true"></div>
+
+      <div class="heatmap-columns">
+        <div
+          class="month-row"
+          aria-hidden="true"
+          [style.grid-template-columns]="'repeat(' + weekColumns() + ', var(--heat-cell-size))'"
+        >
+          @for (lbl of monthLabels(); track $index) {
+            <span class="month-label">{{ lbl }}</span>
           }
-        }
+        </div>
+
+        <div class="heatmap-grid" role="img" aria-label="Consistency calendar heatmap">
+          @for (cell of paddedGrid(); track $index) {
+            @if (cell) {
+              <div
+                class="heat-cell"
+                [class]="'heat-cell level-' + cell.level"
+                [matTooltip]="buildTooltip(cell)"
+                [attr.aria-label]="buildTooltip(cell)"
+              ></div>
+            } @else {
+              <div class="heat-cell is-pad" aria-hidden="true"></div>
+            }
+          }
+        </div>
       </div>
     </div>
 

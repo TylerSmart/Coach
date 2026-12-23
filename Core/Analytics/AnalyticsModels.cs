@@ -68,7 +68,11 @@ public sealed record HabitAnalyticsOverviewDto(
     IReadOnlyList<TimeOfDayBreakdownItemDto> ByTimeOfDay,
     IReadOnlyList<WeekdayBreakdownItemDto> ByWeekday,
     IReadOnlyList<EnergyCorrelationPointDto> ByEnergyPulse,
-    IReadOnlyList<GoalTimelineSummaryDto> GoalTimelines
+    IReadOnlyList<GoalTimelineSummaryDto> GoalTimelines,
+    DateOnly HeatmapStartDate,
+    DateOnly HeatmapEndDate,
+    int? HeatmapYear,
+    IReadOnlyList<int> AvailableHeatmapYears
 );
 
 public sealed record RampUpEvaluationResultDto(
@@ -82,6 +86,7 @@ public interface IAnalyticsService
         Guid userId,
         int days = 90,
         Guid? habitId = null,
+        int? heatmapYear = null,
         CancellationToken cancellationToken = default
     );
 

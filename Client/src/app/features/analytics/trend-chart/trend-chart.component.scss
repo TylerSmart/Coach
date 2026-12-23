@@ -1,6 +1,7 @@
 :host {
   display: block;
   width: 100%;
+  min-width: 0;
   max-width: 100%;
 }
 
@@ -8,117 +9,31 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-}
-
-.trend-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.25rem;
-  font-size: 0.78rem;
-  color: var(--mat-sys-on-surface-variant);
-}
-
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.line-swatch {
-  display: inline-block;
-  width: 16px;
-  height: 3px;
-  border-radius: 2px;
-
-  &.is-rate {
-    background: var(--app-chart-1);
-  }
-
-  &.is-strength {
-    background: var(--app-chart-3);
-  }
-}
-
-.chart-body {
-  display: flex;
-  align-items: stretch;
-  gap: 0.5rem;
-  padding-right: 0.25rem;
-}
-
-.y-axis {
-  width: 1.75rem;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: flex-end;
-  padding: 0.125rem 0;
-  font-size: 0.72rem;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: var(--mat-sys-on-surface-variant);
-}
-
-.chart-plot {
-  position: relative;
-  flex: 1;
   min-width: 0;
-  height: 176px;
+  max-width: 100%;
 }
 
-.trend-svg {
+.chart-wrap {
+  position: relative;
   width: 100%;
-  height: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+canvas {
   display: block;
-  overflow: visible;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
 }
 
-.grid-line {
-  stroke: var(--mat-sys-outline-variant);
-  stroke-width: 1;
-  stroke-dasharray: 4 4;
-  vector-effect: non-scaling-stroke;
-}
-
-.curve {
-  fill: none;
-  stroke-width: 2.5;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-
-  &.is-rate {
-    stroke: var(--app-chart-1);
-  }
-
-  &.is-strength {
-    stroke: var(--app-chart-3);
-  }
-}
-
-.dot {
+.color-probe {
   position: absolute;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-
-  &.is-rate {
-    background: var(--app-chart-1);
-  }
-
-  &.is-strength {
-    background: var(--app-chart-3);
-  }
-}
-
-.date-axis {
-  display: flex;
-  justify-content: space-between;
-  padding-left: 2.25rem;
-  font-size: 0.75rem;
-  color: var(--mat-sys-on-surface-variant);
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .empty-note {

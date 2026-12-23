@@ -8,10 +8,17 @@ import { HabitAnalyticsOverviewDto, RampUpEvaluationResultDto } from '../../mode
 export class AnalyticsService {
   private readonly http = inject(HttpClient);
 
-  getOverview(days = 90, habitId?: string | null): Observable<HabitAnalyticsOverviewDto> {
+  getOverview(
+    days = 90,
+    habitId?: string | null,
+    heatmapYear?: number | null,
+  ): Observable<HabitAnalyticsOverviewDto> {
     let params = new HttpParams().set('days', String(days));
     if (habitId) {
       params = params.set('habitId', habitId);
+    }
+    if (heatmapYear !== null && heatmapYear !== undefined) {
+      params = params.set('heatmapYear', String(heatmapYear));
     }
     return this.http.get<HabitAnalyticsOverviewDto>(apiUrl('/analytics/overview'), { params });
   }

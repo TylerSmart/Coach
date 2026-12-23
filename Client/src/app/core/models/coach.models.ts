@@ -958,6 +958,10 @@ export interface HabitAnalyticsOverviewDto {
   byWeekday: WeekdayBreakdownItemDto[];
   byEnergyPulse: EnergyCorrelationPointDto[];
   goalTimelines: GoalTimelineSummaryDto[];
+  heatmapStartDate?: string;
+  heatmapEndDate?: string;
+  heatmapYear?: number | null;
+  availableHeatmapYears?: number[];
 }
 
 export interface RampUpEvaluationResultDto {

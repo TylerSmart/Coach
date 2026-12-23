@@ -1,56 +1,13 @@
 <div class="trend-wrap" data-testid="trend-chart">
-  @if (chartGeometry(); as geo) {
-    <div class="trend-legend">
-      <span class="legend-item">
-        <i class="line-swatch is-rate"></i> Rolling 30-Day Consistency (%)
-      </span>
-      <span class="legend-item">
-        <i class="line-swatch is-strength"></i> Habit Strength (0–100)
-      </span>
-    </div>
-
-    <div class="chart-body">
-      <div class="y-axis" aria-hidden="true">
-        <span>100</span>
-        <span>50</span>
-        <span>0</span>
-      </div>
-      <div class="chart-plot">
-        <svg
-          class="trend-svg"
-          viewBox="0 0 600 160"
-          preserveAspectRatio="none"
-          role="img"
-          aria-label="Rolling consistency and habit strength trend chart"
-        >
-          <line x1="0" y1="8" x2="600" y2="8" class="grid-line" />
-          <line x1="0" y1="80" x2="600" y2="80" class="grid-line" />
-          <line x1="0" y1="152" x2="600" y2="152" class="grid-line" />
-
-          <polyline [attr.points]="geo.consistencyPoints" class="curve is-rate" />
-          <polyline [attr.points]="geo.strengthPoints" class="curve is-strength" />
-        </svg>
-
-        @for (d of geo.dots; track d.date) {
-          <span
-            class="dot is-rate"
-            [style.left.%]="d.xPct"
-            [style.top.%]="d.yRatePct"
-            [attr.title]="d.date + ': Consistency ' + d.rate + '%'"
-          ></span>
-          <span
-            class="dot is-strength"
-            [style.left.%]="d.xPct"
-            [style.top.%]="d.yStrengthPct"
-            [attr.title]="d.date + ': Strength ' + d.strength"
-          ></span>
-        }
-      </div>
-    </div>
-
-    <div class="date-axis">
-      <span>{{ geo.startDate }}</span>
-      <span>{{ geo.endDate }}</span>
+  @if (points().length > 0) {
+    <div class="chart-wrap" [style.height.px]="heightPx()">
+      <canvas
+        #chartCanvas
+        role="img"
+        aria-label="Rolling consistency and habit strength trend chart"
+        data-testid="trend-chart-canvas"
+      ></canvas>
+      <span #colorProbe class="color-probe" aria-hidden="true"></span>
     </div>
   } @else {
     <p class="empty-note">Log habits across several days to visualize momentum curves.</p>

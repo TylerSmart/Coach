@@ -36,6 +36,14 @@
         >
           90 Days
         </button>
+        <button
+          type="button"
+          class="range-pill"
+          [class.active]="selectedDays() === 365"
+          (click)="setDays(365)"
+        >
+          1 Year
+        </button>
       </div>
 
       <button
@@ -141,11 +149,40 @@
 
     <!-- Consistency Heatmap -->
     <mat-card class="analytics-card">
-      <div class="card-head">
-        <h2>Consistency Calendar Heatmap</h2>
-        <span class="meta-hint">{{ selectedDays() }}-day overview</span>
+      <div class="card-head heatmap-card-head">
+        <div>
+          <h2>Consistency Calendar Heatmap</h2>
+          <span class="meta-hint">
+            {{
+              data.heatmapYear
+                ? data.heatmapYear + ' calendar year'
+                : 'Last 12 months (' +
+                  (data.heatmapStartDate ?? data.startDate) +
+                  ' – ' +
+                  (data.heatmapEndDate ?? data.endDate) +
+                  ')'
+            }}
+          </span>
+        </div>
+
+        <mat-form-field appearance="outline" class="year-filter-field compact-mat-field">
+          <mat-label>Heatmap range</mat-label>
+          <mat-select
+            data-testid="heatmap-year-select"
+            [value]="selectedHeatmapYear()"
+            (selectionChange)="onHeatmapYearChange($event.value)"
+          >
+            <mat-option [value]="null">Last 12 months</mat-option>
+            @for (yr of data.availableHeatmapYears ?? []; track yr) {
+              <mat-option [value]="yr">{{ yr }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
       </div>
-      <app-consistency-heatmap [cells]="data.heatmap" />
+      <app-consistency-heatmap
+        [cells]="data.heatmap"
+        [scrollToEnd]="selectedHeatmapYear() === null"
+      />
     </mat-card>
 
     <!-- Rolling Consistency & Habit Strength Curves -->

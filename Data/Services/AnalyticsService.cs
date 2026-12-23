@@ -28,13 +28,30 @@ public sealed class AnalyticsService(
         Guid userId,
         int days = 90,
         Guid? habitId = null,
+        int? heatmapYear = null,
         CancellationToken cancellationToken = default
     )
     {
-        var clampedDays = Math.Clamp(days, 7, 180);
+        var clampedDays = Math.Clamp(days, 7, 365);
         var prefs = await preferencesService.GetAsync(userId, cancellationToken);
         var today = CoachServiceHelpers.ResolveUserLocalDate(prefs.TimeZoneId);
         var startDate = today.AddDays(-(clampedDays - 1));
+
+        DateOnly heatmapStartDate;
+        DateOnly heatmapEndDate;
+        int? effectiveHeatmapYear = null;
+        if (heatmapYear.HasValue)
+        {
+            var resolvedYear = Math.Clamp(heatmapYear.Value, 2000, today.Year);
+            heatmapStartDate = new DateOnly(resolvedYear, 1, 1);
+            heatmapEndDate = new DateOnly(resolvedYear, 12, 31);
+            effectiveHeatmapYear = resolvedYear;
+        }
+        else
+        {
+            heatmapEndDate = today;
+            heatmapStartDate = today.AddDays(-364);
+        }
 
         var habitsQuery = dbContext
             .Habits.AsNoTracking()
@@ -50,7 +67,38 @@ public sealed class AnalyticsService(
         var habitEntities = await habitsQuery.OrderBy(h => h.Title).ToListAsync(cancellationToken);
         var habitIds = habitEntities.Select(h => h.Id).ToList();
 
+        var minLogDate =
+            habitIds.Count == 0
+                ? null
+                : await dbContext
+                    .HabitLogs.AsNoTracking()
+                    .Where(l => l.UserId == userId && habitIds.Contains(l.HabitId))
+                    .Select(l => (DateOnly?)l.LocalDate)
+                    .MinAsync(cancellationToken);
+
+        var minHabitStartDate =
+            habitEntities.Count == 0 ? (DateOnly?)null : habitEntities.Min(h => h.StartDate);
+        var minDataYear = Math.Min(
+            minLogDate?.Year ?? today.Year,
+            minHabitStartDate?.Year ?? today.Year
+        );
+        var earliestYear = Math.Max(today.Year - 15, Math.Min(today.Year, minDataYear));
+        var availableHeatmapYears = Enumerable
+            .Range(earliestYear, today.Year - earliestYear + 1)
+            .Reverse()
+            .ToList();
+
         var lookbackStart = today.AddDays(-180);
+        if (startDate.AddDays(-90) < lookbackStart)
+        {
+            lookbackStart = startDate.AddDays(-90);
+        }
+        if (heatmapStartDate < lookbackStart)
+        {
+            lookbackStart = heatmapStartDate;
+        }
+        var lookbackEnd = heatmapEndDate > today ? heatmapEndDate : today;
+
         var allLogs =
             habitIds.Count == 0
                 ? []
@@ -60,14 +108,16 @@ public sealed class AnalyticsService(
                         l.UserId == userId
                         && habitIds.Contains(l.HabitId)
                         && l.LocalDate >= lookbackStart
-                        && l.LocalDate <= today
+                        && l.LocalDate <= lookbackEnd
                     )
                     .ToListAsync(cancellationToken);
 
         var passes = await dbContext
             .VacationPasses.AsNoTracking()
             .Include(p => p.Habits)
-            .Where(p => p.UserId == userId && p.EndDate >= lookbackStart && p.StartDate <= today)
+            .Where(p =>
+                p.UserId == userId && p.EndDate >= lookbackStart && p.StartDate <= lookbackEnd
+            )
             .ToListAsync(cancellationToken);
 
         var checkIns = await dbContext
@@ -143,8 +193,7 @@ public sealed class AnalyticsService(
             l.Status is HabitLogStatus.Slipped or HabitLogStatus.Missed
         );
 
-        // Heatmap + TimeOfDay + Weekday + Energy Pulse accumulation
-        var heatmap = new List<HeatmapCellDto>(clampedDays);
+        // TimeOfDay + Weekday + Energy Pulse accumulation across selected window
         var windowBuckets = new Dictionary<string, (int Due, int Completed)>
         {
             ["Morning"] = (0, 0),
@@ -170,6 +219,81 @@ public sealed class AnalyticsService(
 
         for (var d = startDate; d <= today; d = d.AddDays(1))
         {
+            var dayFull = 0;
+            var dayMin = 0;
+            var dayDue = 0;
+
+            foreach (var h in habitEntities)
+            {
+                var spec = specsByHabit[h.Id];
+                var scheduled = AdherenceCalculator.IsScheduledOnDate(spec, d);
+                var logDict =
+                    logPointsDictByHabit.GetValueOrDefault(h.Id)
+                    ?? new Dictionary<DateOnly, HabitLogPoint>();
+                var eff = AdherenceCalculator.GetEffectiveStatusForDate(
+                    spec,
+                    logDict,
+                    vacationsByHabit[h.Id],
+                    d,
+                    today
+                );
+
+                if (scheduled || eff is not null)
+                {
+                    if (eff == HabitLogStatus.PlannedSkip)
+                    {
+                        continue;
+                    }
+
+                    var countAsDue = scheduled && !(d == today && eff is null);
+                    if (countAsDue || eff is not null)
+                    {
+                        dayDue++;
+                        var completed = eff is HabitLogStatus.Full or HabitLogStatus.MinimumViable;
+                        var window = ClassifyTimeWindow(h.PreferredWindowStartLocal);
+                        var wb = windowBuckets[window];
+                        windowBuckets[window] = (wb.Due + 1, wb.Completed + (completed ? 1 : 0));
+
+                        var wdb = weekdayBuckets[d.DayOfWeek];
+                        weekdayBuckets[d.DayOfWeek] = (
+                            wdb.Due + 1,
+                            wdb.Completed + (completed ? 1 : 0)
+                        );
+                    }
+
+                    if (eff == HabitLogStatus.Full)
+                    {
+                        dayFull++;
+                    }
+                    else if (eff == HabitLogStatus.MinimumViable)
+                    {
+                        dayMin++;
+                    }
+                }
+            }
+
+            if (dayDue > 0 && checkIns.TryGetValue(d, out var chk))
+            {
+                var pulse = chk.MorningEnergyPulse ?? chk.EveningEnergyPulse;
+                if (pulse is >= 1 and <= 5)
+                {
+                    var dayRate = Math.Round(((dayFull + dayMin) / (double)dayDue) * 100.0, 1);
+                    energyRatesByLevel[pulse.Value].Add(dayRate);
+                }
+            }
+        }
+
+        // Full 1-year calendar heatmap (rolling 365d or selected calendar year)
+        var heatmapDays = heatmapEndDate.DayNumber - heatmapStartDate.DayNumber + 1;
+        var heatmap = new List<HeatmapCellDto>(heatmapDays);
+        for (var d = heatmapStartDate; d <= heatmapEndDate; d = d.AddDays(1))
+        {
+            if (d > today)
+            {
+                heatmap.Add(new HeatmapCellDto(d, "none", 0, 0, 0, 0, 0, 0));
+                continue;
+            }
+
             var dayFull = 0;
             var dayMin = 0;
             var daySkip = 0;
@@ -204,16 +328,6 @@ public sealed class AnalyticsService(
                     if (countAsDue || eff is not null)
                     {
                         dayDue++;
-                        var completed = eff is HabitLogStatus.Full or HabitLogStatus.MinimumViable;
-                        var window = ClassifyTimeWindow(h.PreferredWindowStartLocal);
-                        var wb = windowBuckets[window];
-                        windowBuckets[window] = (wb.Due + 1, wb.Completed + (completed ? 1 : 0));
-
-                        var wdb = weekdayBuckets[d.DayOfWeek];
-                        weekdayBuckets[d.DayOfWeek] = (
-                            wdb.Due + 1,
-                            wdb.Completed + (completed ? 1 : 0)
-                        );
                     }
 
                     switch (eff)
@@ -244,20 +358,10 @@ public sealed class AnalyticsService(
             heatmap.Add(
                 new HeatmapCellDto(d, level, dayFull, dayMin, daySkip, daySlip, dayMiss, dayDue)
             );
-
-            if (dayDue > 0 && checkIns.TryGetValue(d, out var chk))
-            {
-                var pulse = chk.MorningEnergyPulse ?? chk.EveningEnergyPulse;
-                if (pulse is >= 1 and <= 5)
-                {
-                    var dayRate = Math.Round(((dayFull + dayMin) / (double)dayDue) * 100.0, 1);
-                    energyRatesByLevel[pulse.Value].Add(dayRate);
-                }
-            }
         }
 
         // Trend points sampled across the selected window
-        var stepDays = Math.Max(1, clampedDays / 14);
+        var stepDays = Math.Max(1, clampedDays / 24);
         var sampleDates = new List<DateOnly>();
         for (var d = startDate; d < today; d = d.AddDays(stepDays))
         {
@@ -394,7 +498,11 @@ public sealed class AnalyticsService(
             ByTimeOfDay: byTimeOfDay,
             ByWeekday: byWeekday,
             ByEnergyPulse: byEnergyPulse,
-            GoalTimelines: goalTimelines
+            GoalTimelines: goalTimelines,
+            HeatmapStartDate: heatmapStartDate,
+            HeatmapEndDate: heatmapEndDate,
+            HeatmapYear: effectiveHeatmapYear,
+            AvailableHeatmapYears: availableHeatmapYears
         );
     }
 

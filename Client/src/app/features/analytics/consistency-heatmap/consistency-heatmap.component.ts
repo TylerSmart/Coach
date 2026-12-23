@@ -1,7 +1,22 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, ElementRef, computed, effect, input, viewChild } from '@angular/core';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { fromDateOnly } from '../../../core/api/iso-date';
 import { HeatmapCellDto } from '../../../core/models/coach.models';
+
+const MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
 
 @Component({
   selector: 'app-consistency-heatmap',
@@ -11,6 +26,9 @@ import { HeatmapCellDto } from '../../../core/models/coach.models';
 })
 export class ConsistencyHeatmapComponent {
   readonly cells = input.required<HeatmapCellDto[]>();
+  readonly scrollToEnd = input<boolean>(true);
+
+  private readonly scrollContainer = viewChild<ElementRef<HTMLElement>>('scrollContainer');
 
   protected readonly paddedGrid = computed<(HeatmapCellDto | null)[]>(() => {
     const raw = this.cells();
@@ -33,6 +51,62 @@ export class ConsistencyHeatmapComponent {
     result.push(...raw);
     return result;
   });
+
+  protected readonly weekColumns = computed<number>(() => Math.ceil(this.paddedGrid().length / 7));
+
+  protected readonly monthLabels = computed<string[]>(() => {
+    const grid = this.paddedGrid();
+    const cols = this.weekColumns();
+    const labels: string[] = Array.from({ length: cols }, () => '');
+
+    let prevYm = '';
+    let lastLabeledCol = -10;
+
+    for (let col = 0; col < cols; col++) {
+      let representative: HeatmapCellDto | null = null;
+      for (let row = 0; row < 7; row++) {
+        const cell = grid[col * 7 + row];
+        if (cell) {
+          representative = cell;
+          break;
+        }
+      }
+      if (!representative) {
+        continue;
+      }
+
+      const [yearStr, monthStr, dayStr] = representative.date.split('-');
+      const ym = `${yearStr}-${monthStr}`;
+      const monthIdx = Number(monthStr) - 1;
+      const dayNum = Number(dayStr);
+
+      if (ym !== prevYm) {
+        const isFirstAndWideEnough = col === 0 && dayNum <= 15;
+        if ((col > 0 || isFirstAndWideEnough) && col - lastLabeledCol >= 3) {
+          labels[col] = MONTH_NAMES[monthIdx] ?? '';
+          lastLabeledCol = col;
+        }
+        prevYm = ym;
+      }
+    }
+
+    return labels;
+  });
+
+  constructor() {
+    effect(() => {
+      const container = this.scrollContainer()?.nativeElement;
+      const count = this.cells().length;
+      const shouldEnd = this.scrollToEnd();
+      if (!container || count === 0) {
+        return;
+      }
+
+      setTimeout(() => {
+        container.scrollLeft = shouldEnd ? container.scrollWidth : 0;
+      }, 0);
+    });
+  }
 
   protected buildTooltip(cell: HeatmapCellDto): string {
     return `${cell.date}: ${cell.fullCount} full, ${cell.minimumViableCount} min viable, ${cell.plannedSkipCount} rest/skip, ${cell.slippedCount} slip(s)`;

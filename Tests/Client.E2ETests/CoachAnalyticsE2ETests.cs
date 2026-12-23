@@ -24,12 +24,21 @@ public sealed class CoachAnalyticsE2ETests : E2ETestBase
             .First.ClickAsync();
         await Page.WaitForTimeoutAsync(250);
 
-        // 2. Navigate to /analytics and verify KPIs, Heatmap SVG, Trend Chart SVG, Breakdowns, Ramp-Up & Exports
+        // 2. Navigate to /analytics and verify KPIs, 1-year Heatmap, Chart.js Trend Canvas, Breakdowns, Ramp-Up & Exports
         await Page.Locator("nav.desktop-nav a[routerlink='/analytics']").ClickAsync();
         await Expect(Page.Locator("h1")).ToContainTextAsync("Calm Analytics");
         await Expect(Page.GetByTestId("analytics-kpi-grid")).ToContainTextAsync("1 full");
         await Expect(Page.GetByTestId("consistency-heatmap")).ToBeVisibleAsync();
-        await Expect(Page.GetByTestId("trend-chart")).ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("heatmap-year-select")).ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("trend-chart-canvas")).ToBeVisibleAsync();
+        var cellCount = await Page.Locator(
+                "[data-testid='consistency-heatmap'] .heat-cell:not(.is-pad)"
+            )
+            .CountAsync();
+        Assert.IsTrue(
+            cellCount >= 365,
+            $"Expected 1-year heatmap (>= 365 cells), got {cellCount}."
+        );
 
         await Page.GetByTestId("check-ramp-up-btn").ClickAsync();
         await Expect(Page.Locator("body")).ToContainTextAsync("ramp-up");

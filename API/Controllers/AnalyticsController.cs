@@ -14,6 +14,7 @@ public sealed class AnalyticsController(IAnalyticsService analyticsService) : Co
     public Task<IActionResult> GetOverview(
         [FromQuery] int days = 90,
         [FromQuery] Guid? habitId = null,
+        [FromQuery] int? heatmapYear = null,
         CancellationToken cancellationToken = default
     ) =>
         ExecuteDomainAsync(async () =>
@@ -22,6 +23,7 @@ public sealed class AnalyticsController(IAnalyticsService analyticsService) : Co
                     CurrentUserId,
                     days,
                     habitId,
+                    heatmapYear,
                     cancellationToken
                 )
             )
