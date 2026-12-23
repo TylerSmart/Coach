@@ -23,6 +23,7 @@ public sealed class HabitConfiguration : IEntityTypeConfiguration<Habit>
         builder.Property(h => h.WhyStatement).HasMaxLength(1000);
         builder.Property(h => h.PreferredWindowStartLocal).HasMaxLength(5);
         builder.Property(h => h.PreferredWindowEndLocal).HasMaxLength(5);
+        builder.Property(h => h.PreferredWindowsJson).HasMaxLength(1000);
         builder.Property(h => h.RampStepDelta).HasPrecision(18, 4);
         builder.Property(h => h.RampMaxTarget).HasPrecision(18, 4);
         builder.Property(h => h.CreatedBy).IsRequired().HasMaxLength(256);

@@ -378,4 +378,24 @@ export class GoalsWorkspaceComponent implements OnInit {
   protected deleteVacationPass(pass: VacationPassDto): void {
     this.habitsService.deleteVacationPass(pass.id).subscribe(() => this.loadAll());
   }
+
+  protected formatHabitWindows(habit: HabitDto): string | null {
+    const windows =
+      habit.preferredWindows && habit.preferredWindows.length > 0
+        ? habit.preferredWindows
+        : habit.preferredWindowStartLocal
+          ? [
+              {
+                startLocal: habit.preferredWindowStartLocal,
+                endLocal: habit.preferredWindowEndLocal,
+              },
+            ]
+          : [];
+    if (windows.length === 0) {
+      return null;
+    }
+    return windows
+      .map((w) => (w.endLocal ? `${w.startLocal}–${w.endLocal}` : w.startLocal))
+      .join(', ');
+  }
 }

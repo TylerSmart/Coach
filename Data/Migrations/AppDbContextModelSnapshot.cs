@@ -695,6 +695,10 @@ namespace App.Data.Migrations
                         .HasMaxLength(5)
                         .HasColumnType("nvarchar(5)");
 
+                    b.Property<string>("PreferredWindowsJson")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<bool>("RampEnabled")
                         .HasColumnType("bit");
 

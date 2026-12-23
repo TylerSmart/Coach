@@ -2001,14 +2001,43 @@ public sealed class CoachAiService(
                         cancellationToken
                     ) ?? throw new NotFoundException("Target habit no longer exists.");
 
-                habit.PreferredWindowStartLocal = CoachServiceHelpers.NormalizeOptionalTime(
+                var normalizedStart = CoachServiceHelpers.NormalizeOptionalTime(
                     payload.PreferredWindowStartLocal,
                     nameof(payload.PreferredWindowStartLocal)
                 );
-                habit.PreferredWindowEndLocal = CoachServiceHelpers.NormalizeOptionalTime(
+                var normalizedEnd = CoachServiceHelpers.NormalizeOptionalTime(
                     payload.PreferredWindowEndLocal,
                     nameof(payload.PreferredWindowEndLocal)
                 );
+                habit.PreferredWindowStartLocal = normalizedStart;
+                habit.PreferredWindowEndLocal = normalizedEnd;
+                if (normalizedStart is not null)
+                {
+                    var existing = CoachServiceHelpers.ResolvePreferredWindows(habit);
+                    var merged = new List<HabitPreferredWindowDto>
+                    {
+                        new(normalizedStart, normalizedEnd),
+                    };
+                    foreach (var w in existing)
+                    {
+                        if (
+                            merged.Count < 6
+                            && !merged.Any(m =>
+                                m.StartLocal == w.StartLocal && m.EndLocal == w.EndLocal
+                            )
+                        )
+                        {
+                            merged.Add(w);
+                        }
+                    }
+                    habit.PreferredWindowsJson = CoachServiceHelpers.SerializePreferredWindows(
+                        merged
+                    );
+                }
+                else
+                {
+                    habit.PreferredWindowsJson = null;
+                }
                 await dbContext.SaveChangesAsync(cancellationToken);
                 await realtimeNotifier.NotifyUserAsync(
                     userId,

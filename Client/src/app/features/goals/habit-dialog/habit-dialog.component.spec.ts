@@ -86,15 +86,31 @@ describe('HabitDialogComponent', () => {
     expect(component['activeStepIndex']()).toBe(0);
   });
 
-  it('serializes Datepicker startDate, Timepicker windows, and renders textareas for long text', () => {
+  it('serializes Datepicker startDate, multiple Timepicker windows, validates range, and renders textareas', () => {
+    component['addPreferredWindow']();
+    component['preferredWindowsArray'].at(0).patchValue({
+      startLocal: fromLocalTime('06:30'),
+      endLocal: fromLocalTime('08:00'),
+    });
+    component['preferredWindowsArray'].at(1).patchValue({
+      startLocal: fromLocalTime('21:30'),
+      endLocal: fromLocalTime('21:00'),
+    });
     component['form'].patchValue({
       title: 'Evening Walk',
       startDate: fromDateOnly('2026-12-20'),
-      preferredWindowStartLocal: fromLocalTime('18:15'),
-      preferredWindowEndLocal: fromLocalTime('19:30'),
       cueText: 'Right after dinner',
       ifThenPlan: 'If raining, walk indoors for 10 minutes',
       whyStatement: 'Unwind without screens',
+    });
+
+    component['submit']();
+    expect(component['windowError']()).toContain('after start');
+    expect(mockDialogRef.close).not.toHaveBeenCalled();
+
+    component['preferredWindowsArray'].at(1).patchValue({
+      startLocal: fromLocalTime('21:00'),
+      endLocal: fromLocalTime('22:30'),
     });
     component['submit']();
 
@@ -102,8 +118,12 @@ describe('HabitDialogComponent', () => {
       expect.objectContaining({
         title: 'Evening Walk',
         startDate: '2026-12-20',
-        preferredWindowStartLocal: '18:15',
-        preferredWindowEndLocal: '19:30',
+        preferredWindowStartLocal: '06:30',
+        preferredWindowEndLocal: '08:00',
+        preferredWindows: [
+          { startLocal: '06:30', endLocal: '08:00' },
+          { startLocal: '21:00', endLocal: '22:30' },
+        ],
         cueText: 'Right after dinner',
         ifThenPlan: 'If raining, walk indoors for 10 minutes',
         whyStatement: 'Unwind without screens',

@@ -36,6 +36,11 @@ public sealed record HabitAdherenceSnapshotDto(
     HabitLogDto? TodayLog
 );
 
+public sealed record HabitPreferredWindowDto(
+    [Required, MaxLength(5)] string StartLocal,
+    [MaxLength(5)] string? EndLocal = null
+);
+
 public sealed record HabitDto(
     Guid Id,
     Guid? GoalId,
@@ -68,6 +73,7 @@ public sealed record HabitDto(
     string? WhyStatement,
     string? PreferredWindowStartLocal,
     string? PreferredWindowEndLocal,
+    IReadOnlyList<HabitPreferredWindowDto> PreferredWindows,
     int? EstimatedMinutes,
     int BufferMinutes,
     bool AutoScheduleEnabled,
@@ -115,7 +121,8 @@ public sealed record UpsertHabitRequest(
     [Range(1, 26)] int? RampIntervalWeeks = null,
     [Range(0.01, 1000000)] decimal? RampMaxTarget = null,
     bool IsMutedForPush = false,
-    bool IsArchived = false
+    bool IsArchived = false,
+    IReadOnlyList<HabitPreferredWindowDto>? PreferredWindows = null
 );
 
 public sealed record RecordHabitLogRequest(

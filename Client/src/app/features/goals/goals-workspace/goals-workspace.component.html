@@ -266,6 +266,9 @@
                 @if (habit.ifThenPlan) {
                   <p class="card-meta">If-Then: {{ habit.ifThenPlan }}</p>
                 }
+                @if (formatHabitWindows(habit); as windowsLabel) {
+                  <p class="card-meta">Windows: {{ windowsLabel }}</p>
+                }
                 <div class="stats-line">
                   <span
                     >{{ habit.adherence.rolling30DayConsistency | number: '1.0-0' }}% (30d)</span

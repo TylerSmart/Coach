@@ -9,6 +9,8 @@ public sealed record ScheduleBusyInterval(
     int BufferMinutes = 0
 );
 
+public sealed record ScheduleTimeWindow(TimeOnly StartLocal, TimeOnly? EndLocal);
+
 public sealed record ScheduleCandidate(
     string ItemType,
     Guid ItemId,
@@ -20,7 +22,8 @@ public sealed record ScheduleCandidate(
     int BufferMinutes,
     TimeOnly? PreferredWindowStartLocal,
     TimeOnly? PreferredWindowEndLocal,
-    int PriorityRank
+    int PriorityRank,
+    IReadOnlyList<ScheduleTimeWindow>? PreferredWindows = null
 );
 
 public sealed record ProposedSlotPlacement(
@@ -72,7 +75,11 @@ public static class DeterministicScheduler
 
         var orderedCandidates = candidates
             .OrderBy(c => c.PriorityRank)
-            .ThenBy(c => c.PreferredWindowStartLocal ?? activeDayStart)
+            .ThenBy(c =>
+            {
+                var windows = GetEffectivePreferredWindows(c);
+                return windows.Count > 0 ? windows.Min(w => w.StartLocal) : activeDayStart;
+            })
             .ThenBy(c => c.EstimatedMinutes);
 
         var (peakStart, peakEnd) = GetEnergyPeakRange(energyPeak, activeDayStart, activeDayEnd);
@@ -82,22 +89,29 @@ public static class DeterministicScheduler
             var durationMins = Math.Clamp(candidate.EstimatedMinutes, 5, 480);
             DateTimeOffset? chosenStart = null;
 
-            // 1. Try candidate's explicit preferred window first
-            if (candidate.PreferredWindowStartLocal.HasValue)
+            // 1. Try candidate's explicit preferred windows in priority order
+            var preferredWindows = GetEffectivePreferredWindows(candidate);
+            foreach (var window in preferredWindows)
             {
                 var prefStartTime =
-                    candidate.PreferredWindowStartLocal.Value < activeDayStart
-                        ? activeDayStart
-                        : candidate.PreferredWindowStartLocal.Value;
-                var prefEndTime =
-                    candidate.PreferredWindowEndLocal.HasValue
-                    && candidate.PreferredWindowEndLocal.Value > prefStartTime
-                        ? (
-                            candidate.PreferredWindowEndLocal.Value > activeDayEnd
-                                ? activeDayEnd
-                                : candidate.PreferredWindowEndLocal.Value
-                        )
-                        : activeDayEnd;
+                    window.StartLocal < activeDayStart ? activeDayStart : window.StartLocal;
+                TimeOnly prefEndTime;
+                if (window.EndLocal.HasValue)
+                {
+                    if (window.EndLocal.Value <= prefStartTime)
+                    {
+                        continue;
+                    }
+                    prefEndTime = window.EndLocal.Value;
+                }
+                else
+                {
+                    prefEndTime = activeDayEnd;
+                    if (prefEndTime <= prefStartTime)
+                    {
+                        continue;
+                    }
+                }
 
                 var prefStartUtc = LocalToUtc(localDate, prefStartTime, timeZone);
                 var prefEndUtc = LocalToUtc(localDate, prefEndTime, timeZone);
@@ -108,6 +122,10 @@ public static class DeterministicScheduler
                     candidate.BufferMinutes,
                     busy
                 );
+                if (chosenStart.HasValue)
+                {
+                    break;
+                }
             }
 
             // 2. Try user's Energy Peak window before full-day scan
@@ -234,6 +252,29 @@ public static class DeterministicScheduler
         }
 
         return null;
+    }
+
+    private static IReadOnlyList<ScheduleTimeWindow> GetEffectivePreferredWindows(
+        ScheduleCandidate candidate
+    )
+    {
+        if (candidate.PreferredWindows is { Count: > 0 })
+        {
+            return candidate.PreferredWindows;
+        }
+
+        if (candidate.PreferredWindowStartLocal.HasValue)
+        {
+            return
+            [
+                new ScheduleTimeWindow(
+                    candidate.PreferredWindowStartLocal.Value,
+                    candidate.PreferredWindowEndLocal
+                ),
+            ];
+        }
+
+        return [];
     }
 
     public static DateTimeOffset LocalToUtc(DateOnly date, TimeOnly time, TimeZoneInfo timeZone)

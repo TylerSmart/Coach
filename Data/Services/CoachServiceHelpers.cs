@@ -60,6 +60,124 @@ internal static class CoachServiceHelpers
         return parsed.ToString("HH:mm", CultureInfo.InvariantCulture);
     }
 
+    internal static IReadOnlyList<HabitPreferredWindowDto> NormalizePreferredWindows(
+        IReadOnlyList<HabitPreferredWindowDto>? windows,
+        string? legacyStart,
+        string? legacyEnd
+    )
+    {
+        if (windows is not null)
+        {
+            if (windows.Count > 6)
+            {
+                throw new DomainValidationException(
+                    "At most 6 preferred time windows can be configured per habit.",
+                    "Too many preferred windows"
+                );
+            }
+
+            var normalized = new List<HabitPreferredWindowDto>(windows.Count);
+            var seen = new HashSet<(string Start, string? End)>();
+
+            for (var i = 0; i < windows.Count; i++)
+            {
+                var w = windows[i];
+                var startParsed = ParseRequiredTime(
+                    w.StartLocal,
+                    $"PreferredWindows[{i}].StartLocal"
+                );
+                var startNorm = startParsed.ToString("HH:mm", CultureInfo.InvariantCulture);
+                var endNorm = NormalizeOptionalTime(w.EndLocal, $"PreferredWindows[{i}].EndLocal");
+                if (endNorm is not null)
+                {
+                    var endParsed = ParseRequiredTime(endNorm, $"PreferredWindows[{i}].EndLocal");
+                    if (endParsed <= startParsed)
+                    {
+                        throw new DomainValidationException(
+                            "Preferred window end time must be after start time.",
+                            "Invalid preferred window"
+                        );
+                    }
+                }
+
+                if (seen.Add((startNorm, endNorm)))
+                {
+                    normalized.Add(new HabitPreferredWindowDto(startNorm, endNorm));
+                }
+            }
+
+            return normalized;
+        }
+
+        var normStart = NormalizeOptionalTime(legacyStart, "PreferredWindowStartLocal");
+        var normEnd = NormalizeOptionalTime(legacyEnd, "PreferredWindowEndLocal");
+        if (normStart is null)
+        {
+            if (normEnd is not null)
+            {
+                throw new DomainValidationException(
+                    "Preferred window start time is required when an end time is specified.",
+                    "Invalid preferred window"
+                );
+            }
+
+            return [];
+        }
+
+        if (normEnd is not null)
+        {
+            var s = ParseRequiredTime(normStart, "PreferredWindowStartLocal");
+            var e = ParseRequiredTime(normEnd, "PreferredWindowEndLocal");
+            if (e <= s)
+            {
+                throw new DomainValidationException(
+                    "Preferred window end time must be after start time.",
+                    "Invalid preferred window"
+                );
+            }
+        }
+
+        return [new HabitPreferredWindowDto(normStart, normEnd)];
+    }
+
+    internal static string? SerializePreferredWindows(
+        IReadOnlyList<HabitPreferredWindowDto> windows
+    ) => windows.Count == 0 ? null : JsonSerializer.Serialize(windows);
+
+    internal static IReadOnlyList<HabitPreferredWindowDto> ResolvePreferredWindows(Habit habit)
+    {
+        if (!string.IsNullOrWhiteSpace(habit.PreferredWindowsJson))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<List<HabitPreferredWindowDto>>(
+                    habit.PreferredWindowsJson
+                );
+                if (parsed is { Count: > 0 })
+                {
+                    return parsed.Where(w => !string.IsNullOrWhiteSpace(w.StartLocal)).ToList();
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall through to legacy scalar columns.
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(habit.PreferredWindowStartLocal))
+        {
+            return
+            [
+                new HabitPreferredWindowDto(
+                    habit.PreferredWindowStartLocal,
+                    habit.PreferredWindowEndLocal
+                ),
+            ];
+        }
+
+        return [];
+    }
+
     internal static TimeZoneInfo ResolveTimeZone(string? timeZoneId)
     {
         if (
@@ -178,6 +296,7 @@ internal static class CoachServiceHelpers
     )
     {
         var adherence = EvaluateHabitSnapshot(habit, logs, passes, referenceDate);
+        var preferredWindows = ResolvePreferredWindows(habit);
         return new HabitDto(
             habit.Id,
             habit.GoalId,
@@ -208,8 +327,9 @@ internal static class CoachServiceHelpers
             habit.StackedAfterHabit?.Title,
             habit.IfThenPlan,
             habit.WhyStatement,
-            habit.PreferredWindowStartLocal,
-            habit.PreferredWindowEndLocal,
+            preferredWindows.FirstOrDefault()?.StartLocal ?? habit.PreferredWindowStartLocal,
+            preferredWindows.FirstOrDefault()?.EndLocal ?? habit.PreferredWindowEndLocal,
+            preferredWindows,
             habit.EstimatedMinutes,
             habit.BufferMinutes,
             habit.AutoScheduleEnabled,

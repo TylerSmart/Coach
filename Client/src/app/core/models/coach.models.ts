@@ -232,6 +232,11 @@ export interface HabitAdherenceSnapshotDto {
   todayLog: HabitLogDto | null;
 }
 
+export interface HabitPreferredWindowDto {
+  startLocal: string;
+  endLocal: string | null;
+}
+
 export interface HabitDto {
   id: string;
   goalId: string | null;
@@ -264,6 +269,7 @@ export interface HabitDto {
   whyStatement: string | null;
   preferredWindowStartLocal: string | null;
   preferredWindowEndLocal: string | null;
+  preferredWindows?: HabitPreferredWindowDto[];
   estimatedMinutes: number | null;
   bufferMinutes: number;
   autoScheduleEnabled: boolean;
@@ -303,6 +309,7 @@ export interface UpsertHabitRequest {
   whyStatement?: string | null;
   preferredWindowStartLocal?: string | null;
   preferredWindowEndLocal?: string | null;
+  preferredWindows?: HabitPreferredWindowDto[];
   estimatedMinutes?: number | null;
   bufferMinutes?: number;
   autoScheduleEnabled?: boolean;

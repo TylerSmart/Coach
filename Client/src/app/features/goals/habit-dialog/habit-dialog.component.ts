@@ -1,6 +1,13 @@
 import { CdkTextareaAutosize } from '@angular/cdk/text-field';
 import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  FormArray,
+  FormBuilder,
+  FormControl,
+  FormGroup,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import {
@@ -30,6 +37,7 @@ import {
   HabitCadenceType,
   HabitDto,
   HabitKind,
+  HabitPreferredWindowDto,
   LifeAreaDto,
   RoutineStackDto,
   UpsertHabitRequest,
@@ -97,9 +105,10 @@ export const HABIT_FIELD_HELP = {
     example: '25 min habit + 5 min buffer',
   },
   window: {
-    title: 'Preferred time window',
-    body: 'Guides the Propose & Confirm scheduler to suggest slots inside your ideal part of the day instead of anywhere free.',
-    example: '07:00 to 09:00 for a morning routine',
+    title: 'Preferred time windows',
+    body: 'Add one or more preferred windows in priority order. When auto-scheduling, Coach checks Window 1 first, then tries your backup windows before falling back to your Energy Peak window.',
+    example:
+      'Window 1: 6:30 AM – 8:00 AM (after waking up) · Window 2: 9:00 PM – 10:30 PM (before bed)',
   },
   autoSchedule: {
     title: 'Propose & Confirm calendar planner',
@@ -169,6 +178,8 @@ export class HabitDialogComponent {
   protected readonly helpContent = HABIT_FIELD_HELP;
   protected readonly showAllHelp = signal<boolean>(false);
   protected readonly expandedHelpKeys = signal<ReadonlySet<HabitHelpKey>>(new Set());
+  protected readonly maxPreferredWindows = 6;
+  protected readonly windowError = signal<string | null>(null);
 
   protected readonly form = this.fb.nonNullable.group({
     title: [this.data.habit?.title ?? '', [Validators.required, Validators.maxLength(200)]],
@@ -192,12 +203,9 @@ export class HabitDialogComponent {
     stackedAfterHabitId: [this.data.habit?.stackedAfterHabitId ?? (null as string | null)],
     ifThenPlan: [this.data.habit?.ifThenPlan ?? ''],
     whyStatement: [this.data.habit?.whyStatement ?? ''],
-    preferredWindowStartLocal: [
-      fromLocalTime(this.data.habit?.preferredWindowStartLocal) as Date | null,
-    ],
-    preferredWindowEndLocal: [
-      fromLocalTime(this.data.habit?.preferredWindowEndLocal) as Date | null,
-    ],
+    preferredWindows: this.fb.array<
+      FormGroup<{ startLocal: FormControl<Date | null>; endLocal: FormControl<Date | null> }>
+    >(this.buildInitialWindowControls()),
     estimatedMinutes: [this.data.habit?.estimatedMinutes ?? 20],
     bufferMinutes: [this.data.habit?.bufferMinutes ?? 5],
     autoScheduleEnabled: [this.data.habit?.autoScheduleEnabled ?? false],
@@ -273,7 +281,36 @@ export class HabitDialogComponent {
     }
   }
 
+  protected get preferredWindowsArray(): FormArray<
+    FormGroup<{ startLocal: FormControl<Date | null>; endLocal: FormControl<Date | null> }>
+  > {
+    return this.form.controls.preferredWindows;
+  }
+
+  protected addPreferredWindow(): void {
+    if (this.preferredWindowsArray.length >= this.maxPreferredWindows) {
+      return;
+    }
+    this.windowError.set(null);
+    this.preferredWindowsArray.push(this.createWindowGroup(null, null));
+  }
+
+  protected removePreferredWindow(index: number): void {
+    this.windowError.set(null);
+    if (this.preferredWindowsArray.length > 1) {
+      this.preferredWindowsArray.removeAt(index);
+    } else {
+      this.preferredWindowsArray.at(0).patchValue({ startLocal: null, endLocal: null });
+    }
+  }
+
+  protected hasWindowValue(index: number): boolean {
+    const val = this.preferredWindowsArray.at(index)?.getRawValue();
+    return Boolean(val?.startLocal || val?.endLocal);
+  }
+
   protected submit(): void {
+    this.windowError.set(null);
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       const s = this.stepper();
@@ -285,6 +322,34 @@ export class HabitDialogComponent {
     }
 
     const v = this.form.getRawValue();
+    const preferredWindows: HabitPreferredWindowDto[] = [];
+    for (const row of v.preferredWindows) {
+      const startLocal = toLocalTime(row.startLocal);
+      const endLocal = toLocalTime(row.endLocal);
+      if (!startLocal && !endLocal) {
+        continue;
+      }
+      if (!startLocal) {
+        this.windowError.set('Enter a start time for each preferred window.');
+        const s = this.stepper();
+        if (s) {
+          s.selectedIndex = 3;
+        }
+        this.activeStepIndex.set(3);
+        return;
+      }
+      if (endLocal && endLocal <= startLocal) {
+        this.windowError.set('End time must be after start time.');
+        const s = this.stepper();
+        if (s) {
+          s.selectedIndex = 3;
+        }
+        this.activeStepIndex.set(3);
+        return;
+      }
+      preferredWindows.push({ startLocal, endLocal });
+    }
+
     const payload: UpsertHabitRequest = {
       title: v.title.trim(),
       kind: v.kind,
@@ -306,8 +371,9 @@ export class HabitDialogComponent {
       stackedAfterHabitId: v.stackedAfterHabitId || null,
       ifThenPlan: v.ifThenPlan.trim() || null,
       whyStatement: v.whyStatement.trim() || null,
-      preferredWindowStartLocal: toLocalTime(v.preferredWindowStartLocal),
-      preferredWindowEndLocal: toLocalTime(v.preferredWindowEndLocal),
+      preferredWindowStartLocal: preferredWindows[0]?.startLocal ?? null,
+      preferredWindowEndLocal: preferredWindows[0]?.endLocal ?? null,
+      preferredWindows,
       estimatedMinutes: v.estimatedMinutes,
       bufferMinutes: v.bufferMinutes,
       autoScheduleEnabled: v.autoScheduleEnabled,
@@ -324,5 +390,38 @@ export class HabitDialogComponent {
 
   protected close(): void {
     this.dialogRef.close();
+  }
+
+  private buildInitialWindowControls(): FormGroup<{
+    startLocal: FormControl<Date | null>;
+    endLocal: FormControl<Date | null>;
+  }>[] {
+    const existing = this.data.habit?.preferredWindows;
+    if (existing && existing.length > 0) {
+      return existing.map((w) =>
+        this.createWindowGroup(fromLocalTime(w.startLocal), fromLocalTime(w.endLocal)),
+      );
+    }
+
+    if (this.data.habit?.preferredWindowStartLocal) {
+      return [
+        this.createWindowGroup(
+          fromLocalTime(this.data.habit.preferredWindowStartLocal),
+          fromLocalTime(this.data.habit.preferredWindowEndLocal),
+        ),
+      ];
+    }
+
+    return [this.createWindowGroup(null, null)];
+  }
+
+  private createWindowGroup(
+    start: Date | null,
+    end: Date | null,
+  ): FormGroup<{ startLocal: FormControl<Date | null>; endLocal: FormControl<Date | null> }> {
+    return this.fb.group({
+      startLocal: this.fb.control<Date | null>(start),
+      endLocal: this.fb.control<Date | null>(end),
+    });
   }
 }

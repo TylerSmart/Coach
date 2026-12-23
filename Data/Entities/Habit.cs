@@ -56,6 +56,8 @@ public sealed class Habit : IAuditable
 
     public string? PreferredWindowEndLocal { get; set; }
 
+    public string? PreferredWindowsJson { get; set; }
+
     public int? EstimatedMinutes { get; set; }
 
     public int BufferMinutes { get; set; } = 5;

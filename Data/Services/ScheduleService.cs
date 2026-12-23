@@ -1131,6 +1131,19 @@ public sealed class ScheduleService(
                 continue;
             }
 
+            var habitWindows = CoachServiceHelpers
+                .ResolvePreferredWindows(habit)
+                .Select(w =>
+                {
+                    var start = ParseTimeOrNull(w.StartLocal);
+                    return start.HasValue
+                        ? new ScheduleTimeWindow(start.Value, ParseTimeOrNull(w.EndLocal))
+                        : null;
+                })
+                .Where(w => w is not null)
+                .Select(w => w!)
+                .ToList();
+
             candidates.Add(
                 new ScheduleCandidate(
                     "Habit",
@@ -1143,7 +1156,8 @@ public sealed class ScheduleService(
                     habit.BufferMinutes,
                     ParseTimeOrNull(habit.PreferredWindowStartLocal),
                     ParseTimeOrNull(habit.PreferredWindowEndLocal),
-                    PriorityRank: 2
+                    PriorityRank: 2,
+                    PreferredWindows: habitWindows
                 )
             );
         }

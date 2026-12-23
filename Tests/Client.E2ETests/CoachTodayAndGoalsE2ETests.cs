@@ -147,6 +147,9 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
             .FillAsync("Clear head before opening work chat");
         await CaptureVisualQaAsync("04d-habit-step3-guardrails-desktop-light", fullPage: false);
         await habitDialog.Locator(".mat-step-header", new() { HasText = "Schedule" }).ClickAsync();
+        await habitDialog.GetByTestId("add-window-btn").ClickAsync();
+        await Expect(habitDialog.GetByTestId("window-row-1")).ToBeVisibleAsync();
+        await Page.WaitForTimeoutAsync(450);
         await CaptureVisualQaAsync("04e-habit-step4-schedule-desktop-light", fullPage: false);
         await habitDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(habitDialog).Not.ToBeVisibleAsync();

@@ -313,4 +313,47 @@ public sealed class CoachCoreIntegrationTests
             ).StatusCode
         );
     }
+
+    [TestMethod]
+    public async Task Habits_MultiplePreferredWindows_PersistsAndValidatesRange()
+    {
+        await RegisterAndAuthenticateAsync(_client, "multiwin@example.com", "multiwinuser");
+
+        var invalidResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Invalid Window Habit",
+                PreferredWindows: [new HabitPreferredWindowDto("21:30", "21:00")]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, invalidResp.StatusCode);
+
+        var createResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Mobility & Breathwork",
+                PreferredWindows:
+                [
+                    new HabitPreferredWindowDto("06:30", "08:00"),
+                    new HabitPreferredWindowDto("21:00", "22:30"),
+                ]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createResp.StatusCode);
+        var created = await createResp.Content.ReadFromJsonAsync<HabitDto>();
+        Assert.IsNotNull(created);
+        Assert.AreEqual("06:30", created.PreferredWindowStartLocal);
+        Assert.AreEqual("08:00", created.PreferredWindowEndLocal);
+        Assert.HasCount(2, created.PreferredWindows);
+        Assert.AreEqual("21:00", created.PreferredWindows[1].StartLocal);
+        Assert.AreEqual("22:30", created.PreferredWindows[1].EndLocal);
+
+        var reloadResp = await _client.GetAsync($"/api/habits/{created.Id}");
+        Assert.AreEqual(HttpStatusCode.OK, reloadResp.StatusCode);
+        var reloaded = await reloadResp.Content.ReadFromJsonAsync<HabitDto>();
+        Assert.IsNotNull(reloaded);
+        Assert.HasCount(2, reloaded.PreferredWindows);
+        Assert.AreEqual("06:30", reloaded.PreferredWindows[0].StartLocal);
+        Assert.AreEqual("22:30", reloaded.PreferredWindows[1].EndLocal);
+    }
 }

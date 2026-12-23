@@ -593,13 +593,10 @@ public sealed class HabitService(
             );
         }
 
-        CoachServiceHelpers.NormalizeOptionalTime(
+        CoachServiceHelpers.NormalizePreferredWindows(
+            request.PreferredWindows,
             request.PreferredWindowStartLocal,
-            nameof(request.PreferredWindowStartLocal)
-        );
-        CoachServiceHelpers.NormalizeOptionalTime(
-            request.PreferredWindowEndLocal,
-            nameof(request.PreferredWindowEndLocal)
+            request.PreferredWindowEndLocal
         );
 
         if (request.GoalId.HasValue)
@@ -762,14 +759,16 @@ public sealed class HabitService(
         entity.CueText = TrimOrNull(request.CueText);
         entity.IfThenPlan = TrimOrNull(request.IfThenPlan);
         entity.WhyStatement = TrimOrNull(request.WhyStatement);
-        entity.PreferredWindowStartLocal = CoachServiceHelpers.NormalizeOptionalTime(
+        var preferredWindows = CoachServiceHelpers.NormalizePreferredWindows(
+            request.PreferredWindows,
             request.PreferredWindowStartLocal,
-            nameof(request.PreferredWindowStartLocal)
+            request.PreferredWindowEndLocal
         );
-        entity.PreferredWindowEndLocal = CoachServiceHelpers.NormalizeOptionalTime(
-            request.PreferredWindowEndLocal,
-            nameof(request.PreferredWindowEndLocal)
+        entity.PreferredWindowsJson = CoachServiceHelpers.SerializePreferredWindows(
+            preferredWindows
         );
+        entity.PreferredWindowStartLocal = preferredWindows.FirstOrDefault()?.StartLocal;
+        entity.PreferredWindowEndLocal = preferredWindows.FirstOrDefault()?.EndLocal;
         entity.EstimatedMinutes = request.EstimatedMinutes ?? 20;
         entity.BufferMinutes = request.BufferMinutes;
         entity.AutoScheduleEnabled = request.AutoScheduleEnabled;

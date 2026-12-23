@@ -99,6 +99,10 @@ public sealed class CoachMcpTools(
         [Description("If-Then obstacle rescue plan")] string? ifThenPlan = null,
         [Description("Personal why statement")] string? whyStatement = null,
         [Description("Estimated duration in minutes (5-480)")] int? estimatedMinutes = 20,
+        [Description(
+            "Optional list of preferred local time windows in priority order (max 6), e.g. [{startLocal:'06:30',endLocal:'08:00'},{startLocal:'21:00',endLocal:'22:30'}]"
+        )]
+            IReadOnlyList<HabitPreferredWindowDto>? preferredWindows = null,
         ClaimsPrincipal? user = null,
         CancellationToken cancellationToken = default
     ) =>
@@ -131,7 +135,8 @@ public sealed class CoachMcpTools(
                     CueText: cueText,
                     IfThenPlan: ifThenPlan,
                     WhyStatement: whyStatement,
-                    EstimatedMinutes: estimatedMinutes
+                    EstimatedMinutes: estimatedMinutes,
+                    PreferredWindows: preferredWindows
                 );
 
                 if (habitId.HasValue)
