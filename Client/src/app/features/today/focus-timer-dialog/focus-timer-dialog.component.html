@@ -71,11 +71,12 @@
             <circle class="ring-track" cx="80" cy="80" r="66"></circle>
             <circle
               class="ring-fill"
+              [class.is-paused]="active.state !== 'running'"
               cx="80"
               cy="80"
               r="66"
-              [style.stroke-dasharray]="414.69"
-              [style.stroke-dashoffset]="strokeDashoffset()"
+              [attr.stroke-dasharray]="circumference"
+              [attr.stroke-dashoffset]="strokeDashoffset()"
             ></circle>
           </svg>
           <div class="ring-center">
@@ -83,7 +84,11 @@
               {{ timerService.formattedClock() }}
             </span>
             <span class="mode-sub">
-              {{ active.mode === 'Pomodoro' ? active.pomodoroPhase : active.mode }}
+              @if (active.state === 'completed') {
+                Time's up!
+              } @else {
+                {{ active.mode === 'Pomodoro' ? active.pomodoroPhase : active.mode }}
+              }
             </span>
           </div>
         </div>
@@ -101,7 +106,7 @@
               <mat-icon>pause</mat-icon>
               <span>Pause</span>
             </button>
-          } @else {
+          } @else if (active.state === 'paused') {
             <button mat-flat-button color="primary" type="button" (click)="timerService.resume()">
               <mat-icon>play_arrow</mat-icon>
               <span>Resume</span>
@@ -119,6 +124,29 @@
         </div>
       </div>
     }
+
+    <div class="sound-controls">
+      <button
+        mat-button
+        type="button"
+        data-testid="focus-timer-sound-toggle"
+        (click)="timerService.toggleSound()"
+      >
+        <mat-icon>{{ timerService.soundEnabled() ? 'volume_up' : 'volume_off' }}</mat-icon>
+        <span>{{ timerService.soundEnabled() ? 'Sound on' : 'Sound muted' }}</span>
+      </button>
+      @if (timerService.soundEnabled()) {
+        <button
+          mat-button
+          type="button"
+          data-testid="focus-timer-sound-test"
+          (click)="timerService.testSound()"
+        >
+          <mat-icon>notifications_active</mat-icon>
+          <span>Test chime</span>
+        </button>
+      }
+    </div>
   </mat-dialog-content>
 
   <mat-dialog-actions class="dialog-actions" align="end">

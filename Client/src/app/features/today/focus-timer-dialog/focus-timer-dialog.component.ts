@@ -58,11 +58,11 @@ export class FocusTimerDialogComponent {
     this.data?.defaultMinutes ?? this.data?.habit?.estimatedMinutes ?? 20,
   );
   protected readonly isLogging = signal<boolean>(false);
+  protected readonly circumference = 2 * Math.PI * 66;
 
   protected readonly strokeDashoffset = computed(() => {
     const pct = this.timerService.progressPercent();
-    const circumference = 2 * Math.PI * 66;
-    return circumference - (pct / 100) * circumference;
+    return this.circumference - (pct / 100) * this.circumference;
   });
 
   protected readonly targetHabit = computed(() => this.data?.habit ?? null);

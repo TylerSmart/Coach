@@ -76,7 +76,11 @@
   stroke: var(--mat-sys-primary);
   stroke-width: 10;
   stroke-linecap: round;
-  transition: stroke-dashoffset 0.35s linear;
+  transition: stroke-dashoffset 0.1s linear;
+
+  &.is-paused {
+    transition: none;
+  }
 }
 
 .ring-center {
@@ -124,4 +128,14 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.5rem;
+}
+
+.sound-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  color: var(--mat-sys-on-surface-variant);
 }

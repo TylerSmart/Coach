@@ -14,12 +14,15 @@ describe('FocusTimerDialogComponent', () => {
   let mockTimerService: {
     session: ReturnType<typeof signal>;
     isActive: ReturnType<typeof signal>;
+    soundEnabled: ReturnType<typeof signal>;
     formattedClock: ReturnType<typeof signal>;
     progressPercent: ReturnType<typeof signal>;
     startSession: ReturnType<typeof vi.fn>;
     pause: ReturnType<typeof vi.fn>;
     resume: ReturnType<typeof vi.fn>;
     stopAndClear: ReturnType<typeof vi.fn>;
+    toggleSound: ReturnType<typeof vi.fn>;
+    testSound: ReturnType<typeof vi.fn>;
   };
   let mockHabitsService: {
     recordLog: ReturnType<typeof vi.fn>;
@@ -43,12 +46,15 @@ describe('FocusTimerDialogComponent', () => {
         wakeLockActive: false,
       }),
       isActive: signal(true),
+      soundEnabled: signal(true),
       formattedClock: signal('15:00'),
       progressPercent: signal(25),
       startSession: vi.fn(),
       pause: vi.fn(),
       resume: vi.fn(),
       stopAndClear: vi.fn(),
+      toggleSound: vi.fn(),
+      testSound: vi.fn(),
     };
     mockHabitsService = {
       recordLog: vi.fn().mockReturnValue(of({ id: 'log-1' })),
@@ -93,5 +99,38 @@ describe('FocusTimerDialogComponent', () => {
     });
     expect(mockTimerService.stopAndClear).toHaveBeenCalled();
     expect(mockDialogRef.close).toHaveBeenCalledWith(true);
+  });
+
+  it('renders smooth fractional strokeDashoffset, sound controls, and completed Time is up state', () => {
+    mockTimerService.progressPercent.set(12.5);
+    fixture.detectChanges();
+    const expectedOffset = component['circumference'] * (1 - 0.125);
+    expect(component['strokeDashoffset']()).toBeCloseTo(expectedOffset, 2);
+
+    const soundToggle = fixture.nativeElement.querySelector(
+      '[data-testid="focus-timer-sound-toggle"]',
+    ) as HTMLButtonElement | null;
+    const soundTest = fixture.nativeElement.querySelector(
+      '[data-testid="focus-timer-sound-test"]',
+    ) as HTMLButtonElement | null;
+    expect(soundToggle?.textContent).toContain('Sound on');
+    expect(soundTest).toBeTruthy();
+
+    soundToggle!.click();
+    expect(mockTimerService.toggleSound).toHaveBeenCalled();
+
+    soundTest!.click();
+    expect(mockTimerService.testSound).toHaveBeenCalled();
+
+    mockTimerService.session.set({
+      ...mockTimerService.session()!,
+      state: 'completed',
+      elapsedSeconds: 1200,
+    });
+    mockTimerService.progressPercent.set(100);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain("Time's up!");
+    expect(fixture.nativeElement.textContent).not.toContain('Resume');
   });
 });
