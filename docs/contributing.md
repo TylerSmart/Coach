@@ -47,7 +47,7 @@ We are committed to providing a welcoming, inclusive, and harassment-free enviro
 
 ### Setting Up Local Infrastructure
 
-For local development, Microsoft SQL Server runs in Docker on port `14333` while the .NET API and Angular client run natively on your host machine.
+For local development, Microsoft SQL Server runs in Docker on port `14874` while the .NET API and Angular client run natively on your host machine.
 
 Run the setup script from the repository root:
 
@@ -67,7 +67,7 @@ dotnet run --project API/App.API.csproj
 dotnet watch --project API/App.API.csproj run
 ```
 
-The API listens on `http://localhost:5041` (and `https://localhost:7127` when using the `https` profile). Interactive Scalar API documentation is available at `http://localhost:5041/api/scalar` (OpenAPI JSON at `/api/openapi/v1.json`).
+The API listens on `http://localhost:5041` (and `https://localhost:7127` when using the `https` profile). Interactive Scalar API documentation is available at `http://localhost:5413/api/scalar` (OpenAPI JSON at `/api/openapi/v1.json`).
 
 ### Running the Frontend (Angular)
 
@@ -77,7 +77,7 @@ npm install
 npm start
 ```
 
-The Angular dev server starts at `http://localhost:4200/` and proxies `/api` requests to `http://localhost:5041`.
+The Angular dev server starts at `http://localhost:4585/` and proxies `/api` requests to `http://localhost:5041`.
 
 ### VS Code Watch & Hot Reload
 

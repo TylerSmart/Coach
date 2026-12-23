@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "FullStackTemplate",
-  "short_name": "App",
-  "description": "Self-hosted full-stack .NET 10 + Angular 22 application template.",
+  "name": "Coach",
+  "short_name": "Coach",
+  "description": "Self-hosted personal habit, goal, and Google Calendar coaching app with optional local AI.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#121418",
   "theme_color": "#121418",
-  "categories": ["productivity"],
+  "categories": ["productivity", "lifestyle", "health"],
   "icons": [
     {
       "src": "favicon.svg",

@@ -51,7 +51,7 @@ When OIDC is enabled:
 
 ### Prerequisites
 - A Google account.
-- Your public domain name or local address where FullStackTemplate is hosted (e.g. `https://diagrams.yourdomain.com` or `http://localhost:62949`).
+- Your public domain name or local address where FullStackTemplate is hosted (e.g. `https://diagrams.yourdomain.com` or `http://localhost:49758`).
 
 ---
 
@@ -98,12 +98,12 @@ When OIDC is enabled:
    ```text
    https://diagrams.yourdomain.com
    ```
-   *(For local testing: `http://localhost:62949`)*
+   *(For local testing: `http://localhost:49758`)*
 6. Under **Authorized redirect URIs**, click **+ Add URI** and enter your callback URL:
    ```text
    https://diagrams.yourdomain.com/login/callback
    ```
-   *(For local testing: `http://localhost:62949/login/callback`)*
+   *(For local testing: `http://localhost:49758/login/callback`)*
 7. Click **Create**.
 8. A modal will display your **Client ID** and **Client Secret**. Copy both values for the next step.
 
@@ -143,8 +143,8 @@ services:
     container_name: full-stack-template-api
     restart: unless-stopped
     ports:
-      # Maps a randomized external host port (e.g. 62949) to internal container port 8080
-      - "${APP_PORT:-62949}:8080"
+      # Maps a randomized external host port (e.g. 49758) to internal container port 8080
+      - "${APP_PORT:-49758}:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: "8080"
@@ -209,7 +209,7 @@ MSSQL_SA_PASSWORD=YourStrongDatabasePassword123!_MustIncludeCapsAndSpecial
 JWT_SECRET=ReplaceWithAStrongSecretKeyAtLeast32CharactersLong!
 
 # Randomized Host Port (assigned per-app so multiple apps don't collide on the same server)
-APP_PORT=62949
+APP_PORT=49758
 
 # Google OAuth Credentials
 GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
@@ -236,7 +236,7 @@ When placing FullStackTemplate behind a reverse proxy (such as **Nginx**, **Cadd
 ### Caddy Example:
 ```caddy
 diagrams.yourdomain.com {
-    reverse_proxy localhost:62949
+    reverse_proxy localhost:49758
 }
 ```
 
@@ -249,7 +249,7 @@ server {
     # SSL configuration...
 
     location / {
-        proxy_pass http://localhost:62949;
+        proxy_pass http://localhost:49758;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";

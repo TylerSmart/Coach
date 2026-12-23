@@ -21,7 +21,7 @@ public sealed class PwaE2ETests : E2ETestBase
                 .GetAttributeAsync("content")
         );
         Assert.AreEqual(
-            "FullStackTemplate",
+            "Coach",
             await Page.Locator("meta[name='apple-mobile-web-app-title']")
                 .GetAttributeAsync("content")
         );
@@ -37,7 +37,7 @@ public sealed class PwaE2ETests : E2ETestBase
         using var manifestDoc = JsonDocument.Parse(await manifestResponse.TextAsync());
         var root = manifestDoc.RootElement;
         Assert.AreEqual("/", root.GetProperty("id").GetString());
-        Assert.AreEqual("FullStackTemplate", root.GetProperty("name").GetString());
+        Assert.AreEqual("Coach", root.GetProperty("name").GetString());
         Assert.AreEqual("standalone", root.GetProperty("display").GetString());
 
         var icons = root.GetProperty("icons").EnumerateArray().ToList();
@@ -137,9 +137,9 @@ public sealed class PwaE2ETests : E2ETestBase
         await Expect(checkUpdateBtn).ToContainTextAsync("Check for Updates");
         await checkUpdateBtn.ClickAsync();
 
-        var snackbar = Page.Locator("mat-snack-bar-container, .mdc-snackbar");
-        await Expect(snackbar)
-            .ToContainTextAsync("FullStackTemplate is up to date.", new() { Timeout = 15000 });
+        var snackbar = Page.Locator("mat-snack-bar-container")
+            .Filter(new() { HasText = "Coach is up to date." });
+        await Expect(snackbar).ToBeVisibleAsync(new() { Timeout = 15000 });
 
         await Page.SetViewportSizeAsync(360, 640);
         await userMenuBtn.ClickAsync();

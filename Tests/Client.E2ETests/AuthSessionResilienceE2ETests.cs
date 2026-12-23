@@ -17,8 +17,8 @@ public sealed class AuthSessionResilienceE2ETests : E2ETestBase
         var storageSnapshot = await Page.EvaluateAsync<string>(
             """
             () => {
-                const token = localStorage.getItem('full-stack-template-token');
-                const userRaw = localStorage.getItem('full-stack-template-user');
+                const token = localStorage.getItem('coach-token');
+                const userRaw = localStorage.getItem('coach-user');
                 let hasExp = null;
                 if (token && token.split('.').length === 3) {
                     const b64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
@@ -98,7 +98,7 @@ public sealed class AuthSessionResilienceE2ETests : E2ETestBase
         await Page.SetViewportSizeAsync(1280, 720);
 
         var tokenDuringOutage = await Page.EvaluateAsync<string?>(
-            "() => localStorage.getItem('full-stack-template-token')"
+            "() => localStorage.getItem('coach-token')"
         );
         Assert.IsFalse(string.IsNullOrWhiteSpace(tokenDuringOutage));
 
@@ -114,18 +114,16 @@ public sealed class AuthSessionResilienceE2ETests : E2ETestBase
     {
         await RegisterAndLoginAsync();
 
-        await Page.EvaluateAsync(
-            "() => localStorage.setItem('full-stack-template-token', 'tampered.jwt.token')"
-        );
+        await Page.EvaluateAsync("() => localStorage.setItem('coach-token', 'tampered.jwt.token')");
         await Page.ReloadAsync();
 
         await Expect(Page).ToHaveURLAsync(new Regex(".*/login.*"), new() { Timeout = 10000 });
 
         var remainingToken = await Page.EvaluateAsync<string?>(
-            "() => localStorage.getItem('full-stack-template-token')"
+            "() => localStorage.getItem('coach-token')"
         );
         var remainingUser = await Page.EvaluateAsync<string?>(
-            "() => localStorage.getItem('full-stack-template-user')"
+            "() => localStorage.getItem('coach-user')"
         );
         Assert.IsNull(remainingToken);
         Assert.IsNull(remainingUser);

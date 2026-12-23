@@ -7,8 +7,8 @@
 - **Backend:** .NET 10 (`net10.0`), ASP.NET Core Web API, Entity Framework Core 10 (SQL Server in dev/prod, EF InMemory in integration tests), Serilog, Scalar OpenAPI (`/api/scalar`).
 - **Frontend:** Angular 22 (`Client/`), Angular Material 3 + Material Symbols Outlined (`material-symbols-outlined`), TypeScript (strict), Signals, SCSS.
 - **Ports:**
-  - Local SQL Server (Docker): `localhost,14333` (started via `.\scripts\ensure-local-infra.ps1`)
-  - Local .NET API: `http://localhost:5041` / `https://localhost:7127`
+  - Local SQL Server (Docker): `localhost,14874` (started via `.\scripts\ensure-local-infra.ps1`)
+  - Local .NET API: `http://localhost:5413` / `https://localhost:7609`
   - Local Angular Dev Server: `http://localhost:4200` (proxies `/api` to `http://localhost:5041`)
 
 ---

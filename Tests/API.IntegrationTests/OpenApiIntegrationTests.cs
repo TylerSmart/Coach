@@ -33,7 +33,7 @@ public sealed class OpenApiIntegrationTests
 
         var content = await response.Content.ReadAsStringAsync();
         Assert.IsFalse(string.IsNullOrWhiteSpace(content));
-        StringAssert.Contains(content, "FullStackTemplate");
+        StringAssert.Contains(content, "Coach");
         StringAssert.Contains(content, "/todos");
         StringAssert.Contains(content, "/auth");
         StringAssert.Contains(content, "/account");
@@ -129,7 +129,7 @@ public sealed class OpenApiIntegrationTests
             builder.UseEnvironment("Production");
             builder.UseSetting(
                 "Authentication:Jwt:Secret",
-                "FullStackTemplate_Default_Production_Secret_Must_Be_Overridden_Via_Env_Var!#$"
+                "Coach_Default_Production_Secret_Must_Be_Overridden_Via_Env_Var!#$"
             );
         });
 

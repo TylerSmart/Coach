@@ -1,20 +1,20 @@
 {
   "/api": {
-    "target": "http://127.0.0.1:5041",
+    "target": "http://127.0.0.1:5413",
     "secure": false,
     "changeOrigin": true,
     "xfwd": true,
     "logLevel": "silent"
   },
   "/.well-known": {
-    "target": "http://127.0.0.1:5041",
+    "target": "http://127.0.0.1:5413",
     "secure": false,
     "changeOrigin": true,
     "xfwd": true,
     "logLevel": "silent"
   },
   "/HealthCheck.svc": {
-    "target": "http://127.0.0.1:5041",
+    "target": "http://127.0.0.1:5413",
     "secure": false,
     "changeOrigin": true,
     "logLevel": "silent"

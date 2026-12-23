@@ -1,87 +1,78 @@
 <p align="center">
-  <img src="docs/branding/social-banner-1280x640.svg" alt="FullStackTemplate — Self-hosted .NET 10, Angular 22 &amp; Material 3 starter template" width="100%" />
+  <img src="docs/branding/social-banner-1280x640.svg" alt="Coach — Self-hosted habit &amp; goal tracker, Google Calendar scheduler, and optional local AI coach" width="100%" />
 </p>
 
-# FullStackTemplate (.NET 10 + Angular 22)
+# Coach
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Publish Docker](https://github.com/TylerSmart/FullStackTemplate/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/TylerSmart/FullStackTemplate/actions/workflows/docker-publish.yml)
+[![Publish Docker](https://github.com/TylerSmart/Coach/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/TylerSmart/Coach/actions/workflows/docker-publish.yml)
 
-**FullStackTemplate** is a production-ready, self-hostable full-stack starter template built with **ASP.NET Core 10**, **Entity Framework Core (SQL Server)**, and **Angular 22 (Material 3)**. It provides persistent authentication (local JWT + external OIDC/SSO with JWKS validation), account settings, Personal Access Tokens & an embedded MCP server, database-persisted Material 3 theming, installable PWA support, automatic database migrations, entity auditing, multi-arch Docker packaging, and NAS/homelab deployment guides out of the box.
+**Coach** is an open-source, self-hosted **personal habit, goal, and routine coaching app** with **two-way Google Calendar scheduling**, **anti-breaking behavioral guardrails**, and **optional local-LLM coaching** (`Ollama` or OpenAI-compatible `/v1` host) built for **TrueNAS Scale** and homelab environments.
 
-> [!IMPORTANT]
-> **Starting a new project from this template (or syncing an existing fork)?**
-> Follow the **[Template Usage & Project Rename Guide](docs/template-usage.md)** and **[Upstream Template Sync Guide](docs/template-sync.md)** — generic `App.*` project folders/namespaces stay intact while branding lives in `Client/src/app/app.branding.ts`, `API/appsettings*.json`, and `docker-compose.yml` so upstream template improvements merge cleanly via `.\scripts\merge-template.ps1`.
+Build habits that actually stick without fragile all-or-nothing streaks: link recurring habits to goals and milestones, chain them into Routine Stacks, protect consistency with Minimum Viable fallbacks and _"Never Miss Twice"_ recovery prompts, propose-and-confirm schedules on a dedicated `"Coach"` Google Calendar, and optionally connect a LAN LLM (plus external AI assistants over `/api/mcp`) for Goal Architecting, weekly coaching briefs, conflict advice, SOS rescue, and conversational coaching.
+
+- **[Product Requirements Document (PRD)](docs/prd.md)** — Full domain model, adherence math, Google Calendar & local-LLM architecture, MCP tools, and phased roadmap.
+- **[TrueNAS Scale Deployment Guide](docs/deployment/truenas-scale.md)** — Dataset setup, Docker Compose, and Nginx Proxy Manager / Caddy configuration.
+- **[Production Docker Deployment Guide](docs/deployment/docker-deployment.md)** — Docker Compose, reverse proxies, backups, and environment reference.
+- **[Contributing & Local Development Guide](docs/contributing.md)** — Local Docker SQL Server setup, EF migrations, and testing commands.
 
 ---
 
-## What's Included ("The Bones")
+## Core Capabilities
 
-- **Authentication, Resilience & Single Sign-On (SSO / OIDC)**:
-  - Local email/password registration & login with PBKDF2-SHA256 password hashing and persistent JWT sessions resilient across API restarts.
-  - External OIDC / OAuth 2.0 support (Google, Authentik, Keycloak, Microsoft Entra ID) with JWKS/discovery cryptographic token validation via `DualBearerAuthenticationHandler`.
-  - Self-service **Account Settings Dialog** for updating username, email, and password (including setting a password on external-only accounts).
-- **Personal Access Tokens & Embedded MCP Server (`/api/mcp`)**:
-  - Manage SHA-256 hashed `pat_...` tokens from Account Settings with expiration and revocation controls.
-  - Stateless Streamable HTTP Model Context Protocol server (`ModelContextProtocol.AspNetCore`) authenticated via `PersonalAccessTokenAuthenticationHandler`.
-- **Installable Progressive Web App (PWA)**:
-  - Angular Service Worker (`@angular/service-worker`), `site.webmanifest`, `SpaHosting` no-cache headers for SW control files, and a cross-platform install prompt dialog.
-- **Clean Architecture & EF Core Data Layer**:
-  - Generic `App.*` layout (`API/`, `Client/`, `Core/`, `Data/`, `Infrastructure/`, `Tests/`, `App.slnx`).
-  - Automatic startup database creation & schema migration (`db.Database.Migrate()`).
-  - Automatic `CreatedAt`/`CreatedBy`/`ModifiedAt`/`ModifiedBy` auditing via `IAuditable` and `AuditSaveChangesInterceptor`.
-- **Database-Synced Material 3 Theming**:
-  - Light, Dark, and System theme modes with a live **Theme Customizer Dialog** supporting custom primary/secondary/tertiary color palettes and typography persisted to `User.ThemeSettings` and `localStorage`.
-- **Sample End-to-End CRUD Vertical Slice (`TodoItem`)**:
-  - Reference implementation spanning Entity, EF Core Configuration, Core Service Interface, Data Service with ownership checks, REST Controller (`TodosController`), MCP Tools (`TodoMcpTools`), OpenAPI/Scalar docs, Angular Shell & Dashboard UI, and Unit/Integration/Playwright E2E tests.
-- **Unified Single-Container Deployment**:
-  - Multi-stage, native-platform cross-compiling `Dockerfile` (`$BUILDPLATFORM` + `ARG TARGETARCH`) publishing multi-arch (`linux/amd64`, `linux/arm64`) images to GitHub Container Registry (GHCR).
-- **Developer Experience, AI Workflows & Quality Gates**:
-  - Pre-commit hooks via Husky + `lint-staged` running ESLint, Prettier, and CSharpier automatically.
-  - Standardized AI agent rules (`.agents/rules/`) and two-phase planning/execution skills (`plan-phase` & `execute-phase`).
-  - Local SQL Server Docker container orchestration (`scripts/ensure-local-infra.ps1`).
+- **Unified Goals, Habits & Routine Stacks:** Model Goals with optional deadlines, numeric targets, and Milestone checkpoints alongside standalone or linked Habits (`Build`, `Quit/Avoid` with optional daily cap & auto-clean mode, and `Quantitative/Timed`), organized by customizable Life Areas and named Routine Stacks.
+- **Resilient Adherence & Anti-Breaking Guardrails:** Track rolling 30/90-day Consistency and Habit Strength alongside streaks, flexible cadences (`Daily`, `SpecificWeekdays`, `TimesPerWeek`, `EveryNDays`), planned Skip/Rest/Vacation passes, Minimum Viable fallbacks, _"Never Miss Twice"_ recovery prompts, slip/friction reason logging, Cues & If-Then plans, Morning/Evening rituals with energy/mood pulse, Urge/SOS Rescue mode, and user-confirmed Progressive Ramp-Up.
+- **Two-Way Google Calendar & "Propose & Confirm" Planner:** Read selected Google Calendars (plus optional private `.ics` feeds with SSRF protection) to spot conflicts, propose realistic daily/weekly schedules respecting preferred windows and buffers, and write/move Coach blocks **only** onto a dedicated `"Coach"` secondary Google Calendar with 1-click conflict rescue.
+- **Optional Local LLM Engine & Embedded MCP Server (`/api/mcp`):** Reuse LAN `Ollama` or OpenAI-compatible (`/v1`) connections and model profiles with SQL-backed offline-queue resilience (`MaxConcurrentRequests = 1` default) for Goal & Habit Architecting, Weekly Coaching Briefs, context-aware schedule advice, Coach Chat (zero silent mutations), and SOS/ritual briefings—plus full user-scoped MCP tools over `/api/mcp` (`pat_...`).
+- **Today Hub, Focus Timer, Live Sync & Offline Queue:** Unified Today timeline + checklist with built-in wake-locked Focus Timer (countdown, stopwatch, Pomodoro), SignalR real-time sync (`/api/hubs/coach`), IndexedDB offline check-in queue with idempotent replay, VAPID PWA Web Push nudges with quiet hours, and calm Material 3 progress analytics with JSON/CSV export.
+- **Strictly Private Per-User Accounts:** Every personal goal, habit, log, reflection, calendar connection, and AI conversation is strictly isolated by `UserId`, while instance admins configure shared LAN LLM connections and Google OAuth app credentials.
 
 ---
 
 ## Tech Stack
 
-| Layer          | Technology                                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Frontend**   | [Angular 22](https://angular.dev/), TypeScript, Angular Material 3, Signals, PWA Service Worker                          |
-| **Backend**    | [ASP.NET Core 10](https://dotnet.microsoft.com/), [Scalar](https://scalar.com/) OpenAPI, MCP Server, Serilog             |
-| **Data & ORM** | [Microsoft SQL Server 2022](https://www.microsoft.com/sql-server), Entity Framework Core 10                              |
-| **Testing**    | MSTest v4 (`Microsoft.Testing.Platform`) + `WebApplicationFactory`, Vitest, Playwright E2E with failure artifact bundles |
-| **Packaging**  | Docker, Docker Compose, Multi-Arch Container Images via GitHub Actions                                                   |
+| Layer               | Technology                                                                                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Frontend**        | [Angular 22](https://angular.dev/), TypeScript, Angular Material 3, RxJS, Signals, PWA Service Worker + IndexedDB offline queue                                |
+| **Backend**         | [ASP.NET Core 10](https://dotnet.microsoft.com/), SignalR, Model Context Protocol (`/api/mcp`), [Scalar](https://scalar.com/) OpenAPI (`/api/scalar`), Serilog |
+| **AI & Calendar**   | Optional local-first `Ollama` & OpenAI-compatible (`/v1`) LLM integration, Google Calendar API v3 (OAuth2), read-only ICS feeds                                |
+| **Data & ORM**      | [Microsoft SQL Server 2022](https://www.microsoft.com/sql-server), Entity Framework Core 10                                                                    |
+| **Testing**         | MSTest (`Microsoft.Testing.Platform`) + `WebApplicationFactory` (InMemory DB), Vitest, Playwright (E2E)                                                        |
+| **Packaging**       | Docker, Docker Compose, Multi-Arch Container Images via GitHub Actions                                                                                         |
 
 ---
 
-## Quick Start (Docker)
-
-You can launch the full stack in seconds using Docker Compose:
+## Quick Start (Docker Compose / TrueNAS Scale)
 
 ```yaml
-name: full-stack-template-prod
+name: coach-prod
 
 services:
   api:
-    image: ghcr.io/tylersmart/fullstacktemplate:latest
-    container_name: full-stack-template-api
+    image: ghcr.io/tylersmart/coach:latest
+    container_name: coach-api
     restart: unless-stopped
     ports:
-      # Randomized host port (62949 -> 8080) to avoid port collisions across multiple apps on your NAS/server.
-      - "62949:8080"
+      - "49758:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: 8080
-      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=FullStackTemplate;User Id=sa;Password=YourStrongPassword123!_MustIncludeCaps;TrustServerCertificate=True;"
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Coach;User Id=sa;Password=YourStrongPassword123!_MustIncludeCaps;TrustServerCertificate=True;"
       Authentication__Jwt__Secret: "ReplaceWithAStrongSecretKeyAtLeast32CharactersLong!"
+      # Optional: Google Calendar OAuth2 app credentials (for two-way sync to a dedicated "Coach" calendar)
+      # GoogleCalendar__ClientId: "your-client-id.apps.googleusercontent.com"
+      # GoogleCalendar__ClientSecret: "your-client-secret"
+      # GoogleCalendar__RedirectUri: "https://coach.yourdomain.com/api/calendar/google/callback"
+      # Optional: Seed defaults for your LAN Ollama / OpenAI-compatible host (editable in Admin UI)
+      # Llm__Provider: "Ollama"
+      # Llm__BaseUrl: "http://ollama.lan:11434"
     depends_on:
       sqlserver:
         condition: service_healthy
 
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: full-stack-template-sqlserver
+    container_name: coach-sqlserver
     restart: unless-stopped
     environment:
       ACCEPT_EULA: "Y"
@@ -104,24 +95,30 @@ volumes:
   sqlserver_data:
 ```
 
-Run `docker compose up -d` and open `http://localhost:62949` in your web browser.
+Run:
+
+```bash
+docker compose up -d
+```
+
+Open `http://localhost:49758` (or your reverse-proxied HTTPS domain) in your browser.
 
 ---
 
 ## Documentation
 
-- 🧩 **[Template Usage & Project Setup Guide](docs/template-usage.md)** — How to start a new project from this template while keeping `App.*` compatibility for future template syncs.
-- 🔄 **[Upstream Template Sync Guide](docs/template-sync.md)** — How to merge upstream `FullStackTemplate` updates cleanly into downstream forks using `scripts/merge-template.ps1`.
-- 🐳 **[Production Docker Deployment Guide](docs/deployment/docker-deployment.md)** — Step-by-step production deployment with reverse proxies, backups, and environment configuration.
-- 🚀 **[TrueNAS Scale Deployment Guide](docs/deployment/truenas-scale.md)** — Native Docker Compose setup for TrueNAS Scale and ZFS datasets.
-- 🔐 **[OIDC & SSO Authentication Guide](docs/deployment/oidc-authentication.md)** — Configure Single Sign-On with Google OAuth 2.0, Authentik, Keycloak, or Microsoft Entra ID.
-- 🎭 **[Playwright E2E Testing & Debugging Guide](docs/e2e-testing-and-debugging.md)** — Running, visually debugging, and inspecting failure artifacts for Playwright tests.
-- 🛠️ **[Contributing & Development Guide](docs/contributing.md)** — Workstation setup, EF Core migrations, code formatting, and test execution.
-- 🏷️ **[Versioning & Release Guide](docs/releasing.md)** — Cutting versioned `v*.*.*` releases via Git tags or GitHub Releases to publish GHCR images.
-- 🎨 **[Brand Assets & Monochrome Guidelines](docs/branding/README.md)** — VectorCraft master brand suite, monochrome SVG/PNG assets, and Material 3 adaptive tokens.
+- 📋 **[Product Requirements Document (`docs/prd.md`)](docs/prd.md)**
+- 🔄 **[Syncing Upstream Template Changes (`docs/template-sync.md`)](docs/template-sync.md)**
+- 🐳 **[Production Docker Deployment Guide (`docs/deployment/docker-deployment.md`)](docs/deployment/docker-deployment.md)**
+- 🚀 **[TrueNAS Scale Deployment Guide (`docs/deployment/truenas-scale.md`)](docs/deployment/truenas-scale.md)**
+- 🔐 **[OIDC & SSO Authentication Guide (`docs/deployment/oidc-authentication.md`)](docs/deployment/oidc-authentication.md)**
+- 🎨 **[Brand Assets & Monochrome Guidelines (`docs/branding/README.md`)](docs/branding/README.md)**
+- 🎭 **[Playwright E2E Testing & Debugging Guide (`docs/e2e-testing-and-debugging.md`)](docs/e2e-testing-and-debugging.md)**
+- 🛠️ **[Contributing & Development Guide (`docs/contributing.md`)](docs/contributing.md)**
+- 🏷️ **[Versioning & Release Guide (`docs/releasing.md`)](docs/releasing.md)** — Cutting versioned `v*.*.*` releases via Git tags or GitHub Releases to publish GHCR images.
 
 ---
 
 ## License
 
-This template is free and open-source software licensed under the **[MIT License](LICENSE)**.
+This project is free and open-source software licensed under the **[MIT License](LICENSE)**.

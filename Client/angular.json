@@ -91,7 +91,7 @@
             "host": "0.0.0.0",
             "allowedHosts": true,
             "proxyConfig": "proxy.conf.json",
-            "port": 4200
+            "port": 4585
           },
           "configurations": {
             "production": {
