@@ -68,4 +68,45 @@ public sealed class CoachLlmRequestGateTests
         );
         Assert.IsTrue(ex.IsQuotaExhausted);
     }
+
+    [TestMethod]
+    public async Task AcquireAsync_WhenRateLimitSafeguardsDisabled_AllowsRequestsBeyondDailyQuota()
+    {
+        var gate = new CoachLlmRequestGate();
+        var cfg = CreateConfig(Guid.NewGuid(), Guid.NewGuid(), maxConcurrent: 1, dailyQuota: 1) with
+        {
+            EnableRateLimitSafeguards = false,
+        };
+
+        using (await gate.AcquireAsync(cfg)) { }
+        using (await gate.AcquireAsync(cfg)) { }
+        using (await gate.AcquireAsync(cfg)) { }
+    }
+
+    [TestMethod]
+    public void GetCurrentQuotaDate_HonorsTimeZoneAndResetTimeBoundary()
+    {
+        // 2026-06-15 07:30 UTC = 2026-06-15 00:30 PDT (America/Los_Angeles, UTC-7)
+        // Before 01:00 PDT reset -> still belongs to 2026-06-14 quota day.
+        var beforeReset = new DateTimeOffset(2026, 6, 15, 7, 30, 0, TimeSpan.Zero);
+        Assert.AreEqual(
+            new DateOnly(2026, 6, 14),
+            App.Core.Ai.LlmQuotaSchedule.GetCurrentQuotaDate(
+                beforeReset,
+                "America/Los_Angeles",
+                "01:00"
+            )
+        );
+
+        // 2026-06-15 08:05 UTC = 2026-06-15 01:05 PDT -> rolled over to 2026-06-15 quota day.
+        var afterReset = new DateTimeOffset(2026, 6, 15, 8, 5, 0, TimeSpan.Zero);
+        Assert.AreEqual(
+            new DateOnly(2026, 6, 15),
+            App.Core.Ai.LlmQuotaSchedule.GetCurrentQuotaDate(
+                afterReset,
+                "America/Los_Angeles",
+                "01:00"
+            )
+        );
+    }
 }

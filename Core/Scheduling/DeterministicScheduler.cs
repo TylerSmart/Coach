@@ -6,7 +6,8 @@ public sealed record ScheduleBusyInterval(
     DateTimeOffset StartUtc,
     DateTimeOffset EndUtc,
     string SourceTitle,
-    int BufferMinutes = 0
+    int BufferMinutes = 0,
+    string? CalendarSourceKey = null
 );
 
 public sealed record ScheduleTimeWindow(TimeOnly StartLocal, TimeOnly? EndLocal);
@@ -23,7 +24,8 @@ public sealed record ScheduleCandidate(
     TimeOnly? PreferredWindowStartLocal,
     TimeOnly? PreferredWindowEndLocal,
     int PriorityRank,
-    IReadOnlyList<ScheduleTimeWindow>? PreferredWindows = null
+    IReadOnlyList<ScheduleTimeWindow>? PreferredWindows = null,
+    IReadOnlySet<string>? ApplicableCalendarSourceKeys = null
 );
 
 public sealed record ProposedSlotPlacement(
@@ -60,15 +62,16 @@ public static class DeterministicScheduler
             dayEndUtc = dayStartUtc.AddHours(12);
         }
 
-        var busy = existingBusy
+        var existingBusyIntervals = existingBusy
             .Select(b =>
                 (
                     Start: b.StartUtc.AddMinutes(-Math.Max(0, b.BufferMinutes)),
-                    End: b.EndUtc.AddMinutes(Math.Max(0, b.BufferMinutes))
+                    End: b.EndUtc.AddMinutes(Math.Max(0, b.BufferMinutes)),
+                    b.CalendarSourceKey
                 )
             )
-            .OrderBy(b => b.Start)
             .ToList();
+        var placedBusy = new List<(DateTimeOffset Start, DateTimeOffset End)>();
 
         var placements = new List<ProposedSlotPlacement>();
         var unplaced = new List<UnplacedScheduleItemDto>();
@@ -88,6 +91,16 @@ public static class DeterministicScheduler
         {
             var durationMins = Math.Clamp(candidate.EstimatedMinutes, 5, 480);
             DateTimeOffset? chosenStart = null;
+            var candidateBusy = existingBusyIntervals
+                .Where(b =>
+                    b.CalendarSourceKey is null
+                    || candidate.ApplicableCalendarSourceKeys is null
+                    || candidate.ApplicableCalendarSourceKeys.Contains(b.CalendarSourceKey)
+                )
+                .Select(b => (b.Start, b.End))
+                .Concat(placedBusy)
+                .OrderBy(b => b.Start)
+                .ToList();
 
             // 1. Try candidate's explicit preferred windows in priority order
             var preferredWindows = GetEffectivePreferredWindows(candidate);
@@ -120,7 +133,7 @@ public static class DeterministicScheduler
                     prefEndUtc,
                     durationMins,
                     candidate.BufferMinutes,
-                    busy
+                    candidateBusy
                 );
                 if (chosenStart.HasValue)
                 {
@@ -138,7 +151,7 @@ public static class DeterministicScheduler
                     peakEndUtc,
                     durationMins,
                     candidate.BufferMinutes,
-                    busy
+                    candidateBusy
                 );
             }
 
@@ -150,7 +163,7 @@ public static class DeterministicScheduler
                     dayEndUtc,
                     durationMins,
                     candidate.BufferMinutes,
-                    busy
+                    candidateBusy
                 );
             }
 
@@ -159,13 +172,12 @@ public static class DeterministicScheduler
                 var slotStart = chosenStart.Value;
                 var slotEnd = slotStart.AddMinutes(durationMins);
                 placements.Add(new ProposedSlotPlacement(candidate, localDate, slotStart, slotEnd));
-                busy.Add(
+                placedBusy.Add(
                     (
                         slotStart.AddMinutes(-candidate.BufferMinutes),
                         slotEnd.AddMinutes(candidate.BufferMinutes)
                     )
                 );
-                busy.Sort((a, b) => a.Start.CompareTo(b.Start));
             }
             else
             {

@@ -65,4 +65,73 @@ describe('CalendarSettingsPanelComponent', () => {
 
     expect(component['feedError']()).toContain('Local or private hostnames');
   });
+
+  it('submits goalOnlyCalendarIds for selected Google calendars and updates ICS default scope', () => {
+    const updateSelectedCalendars = vi.fn().mockReturnValue(
+      of({
+        id: 'conn-1',
+        provider: 'Google',
+        isConfiguredOnServer: true,
+        isConnected: true,
+        accountEmail: 'user@example.com',
+        coachCalendarId: 'coach-cal',
+        coachCalendarName: 'Coach',
+        selectedReadCalendarIds: ['primary', 'wife@example.com'],
+        goalOnlyCalendarIds: ['wife@example.com'],
+        availableCalendars: [],
+        lastSyncedAtUtc: null,
+        lastError: null,
+      }),
+    );
+    const updateIcsSubscription = vi.fn().mockReturnValue(
+      of({
+        id: 'ics-1',
+        name: 'Partner ICS',
+        maskedUrl: 'https://example.com/...',
+        colorToken: 'secondary',
+        isEnabled: true,
+        includeInDefaultConflicts: false,
+        lastSyncedAtUtc: null,
+        lastError: null,
+        eventCount: 0,
+        createdAt: '2026-12-01T00:00:00Z',
+        modifiedAt: '2026-12-01T00:00:00Z',
+      }),
+    );
+    Object.assign(mockCalendarService, {
+      updateSelectedCalendars,
+      updateIcsSubscription,
+    });
+
+    component['selectedCalendarIds'].set(['primary', 'wife@example.com']);
+    component['toggleGoalOnlyCalendar']('wife@example.com', true);
+    component['saveSelectedCalendars']();
+
+    expect(updateSelectedCalendars).toHaveBeenCalledWith({
+      selectedReadCalendarIds: ['primary', 'wife@example.com'],
+      goalOnlyCalendarIds: ['wife@example.com'],
+    });
+
+    component['setIcsDefaultScope'](
+      {
+        id: 'ics-1',
+        name: 'Partner ICS',
+        maskedUrl: 'https://example.com/...',
+        colorToken: 'secondary',
+        isEnabled: true,
+        includeInDefaultConflicts: true,
+        lastSyncedAtUtc: null,
+        lastError: null,
+        eventCount: 0,
+        createdAt: '2026-12-01T00:00:00Z',
+        modifiedAt: '2026-12-01T00:00:00Z',
+      },
+      false,
+    );
+
+    expect(updateIcsSubscription).toHaveBeenCalledWith(
+      'ics-1',
+      expect.objectContaining({ includeInDefaultConflicts: false }),
+    );
+  });
 });

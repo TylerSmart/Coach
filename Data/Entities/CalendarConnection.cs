@@ -24,6 +24,8 @@ public sealed class CalendarConnection : IAuditable
 
     public string SelectedReadCalendarIdsJson { get; set; } = "[]";
 
+    public string GoalOnlyCalendarIdsJson { get; set; } = "[]";
+
     public string AvailableCalendarsJson { get; set; } = "[]";
 
     public DateTimeOffset? LastSyncedAtUtc { get; set; }

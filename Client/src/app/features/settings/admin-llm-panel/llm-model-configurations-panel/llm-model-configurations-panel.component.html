@@ -1,0 +1,150 @@
+<div class="tab-body">
+  <div class="profiles-header-bar">
+    <div class="profiles-header-title">
+      <h3>Models</h3>
+      <p class="tab-description">
+        Save each model once per connection with optional GPU offload and per-model rate limits.
+        Each model starts with a Defaults profile; customize or add more on the Profiles tab and
+        assign them on Workflows.
+      </p>
+    </div>
+    <div class="profiles-header-actions">
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        (click)="startAdd()"
+        [disabled]="isSaving() || connections().length === 0"
+        data-testid="add-model-config-btn"
+      >
+        <mat-icon>add</mat-icon>
+        <span>Add Model</span>
+      </button>
+    </div>
+  </div>
+
+  @if (errorMessage(); as message) {
+    <div class="error-banner" role="alert">
+      <mat-icon>error_outline</mat-icon>
+      <span>{{ message }}</span>
+    </div>
+  }
+
+  @if (connections().length === 0) {
+    <div class="empty-profiles-state">
+      <mat-icon>dns</mat-icon>
+      <p>Add a connection first, then save the models you want to use from it.</p>
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="addConnectionRequested.emit()"
+        data-testid="go-to-connections-btn"
+      >
+        <mat-icon>add_link</mat-icon>
+        <span>Add a Connection</span>
+      </button>
+    </div>
+  }
+
+  <div class="profiles-list" data-testid="model-config-cards-list">
+    @for (config of configurations(); track config.id) {
+      <div
+        class="profile-card model-config-card"
+        [attr.data-testid]="'model-config-card-' + config.id"
+      >
+        <div class="profile-card-header">
+          <div class="profile-card-ident">
+            <h4 class="profile-card-title">{{ config.displayName }}</h4>
+            <span class="profile-card-tag">{{ config.modelName }}</span>
+          </div>
+          <div class="profile-card-header-trailing">
+            @if ((config.assignedWorkflows?.length ?? 0) > 0) {
+              <div class="card-badges">
+                @for (workflow of config.assignedWorkflows; track workflow) {
+                  <span class="workflow-badge">{{ workflow }}</span>
+                }
+              </div>
+            }
+            <button
+              mat-icon-button
+              type="button"
+              class="card-menu-btn"
+              [matMenuTriggerFor]="modelConfigMenu"
+              [attr.aria-label]="'Options for model ' + config.displayName"
+              matTooltip="Model options"
+              data-testid="model-config-actions-menu-btn"
+            >
+              <mat-icon>more_vert</mat-icon>
+            </button>
+            <mat-menu #modelConfigMenu="matMenu" xPosition="before">
+              <button
+                mat-menu-item
+                type="button"
+                (click)="startEdit(config)"
+                [attr.aria-label]="'Edit model configuration ' + config.displayName"
+                data-testid="edit-model-config-btn"
+              >
+                <mat-icon>edit</mat-icon>
+                <span>Edit Model</span>
+              </button>
+              <mat-divider></mat-divider>
+              <button
+                mat-menu-item
+                type="button"
+                class="delete-card-btn destructive-menu-item"
+                (click)="delete(config)"
+                [disabled]="isSaving()"
+                [attr.aria-label]="'Delete model configuration ' + config.displayName"
+                data-testid="delete-model-config-btn"
+              >
+                <mat-icon>delete</mat-icon>
+                <span>Delete Model</span>
+              </button>
+            </mat-menu>
+          </div>
+        </div>
+
+        <div class="profile-chips">
+          <span class="profile-chip">On: {{ config.connectionName }}</span>
+          <span class="profile-chip">
+            {{ config.profileCount ?? 1 }}
+            {{ (config.profileCount ?? 1) === 1 ? 'profile' : 'profiles' }}
+          </span>
+          @if (
+            config.provider === 'Ollama' &&
+            config.ollamaGpuLayers !== null &&
+            config.ollamaGpuLayers !== undefined
+          ) {
+            <span class="profile-chip">GPU layers: {{ config.ollamaGpuLayers }}</span>
+          }
+          @if (
+            config.maxConcurrentRequests !== null && config.maxConcurrentRequests !== undefined
+          ) {
+            <span class="profile-chip">Concurrent: {{ config.maxConcurrentRequests }}</span>
+          }
+          @if (config.requestsPerMinute !== null && config.requestsPerMinute !== undefined) {
+            <span class="profile-chip">RPM: {{ config.requestsPerMinute }}</span>
+          }
+          @if (config.dailyRequestQuota !== null && config.dailyRequestQuota !== undefined) {
+            <span class="profile-chip">RPD: {{ config.dailyRequestQuota }}</span>
+          }
+          @if (config.dailyQuotaResetTimezone || config.dailyQuotaResetTime) {
+            <span class="profile-chip">
+              Reset: {{ config.dailyQuotaResetTime || 'Inherit'
+              }}{{
+                config.dailyQuotaResetTimezone ? ' (' + config.dailyQuotaResetTimezone + ')' : ''
+              }}
+            </span>
+          }
+        </div>
+      </div>
+    } @empty {
+      @if (connections().length > 0) {
+        <div class="empty-profiles-state">
+          <mat-icon>memory</mat-icon>
+          <p>No saved models yet. Add one to use it in a workflow.</p>
+        </div>
+      }
+    }
+  </div>
+</div>

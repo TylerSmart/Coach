@@ -9,6 +9,7 @@ import {
   LlmModelProfileDto,
   LlmSettingsOverviewDto,
   LlmWorkflowAssignmentsDto,
+  TestLlmConnectionRequest,
   UpdateLlmWorkflowAssignmentsRequest,
   UpsertLlmConnectionRequest,
   UpsertLlmModelConfigurationRequest,
@@ -49,8 +50,22 @@ export class AdminLlmService {
     );
   }
 
+  testConnection(request: TestLlmConnectionRequest): Observable<LlmConnectionTestResultDto> {
+    return this.http.post<LlmConnectionTestResultDto>(
+      apiUrl('/admin/llm/connections/test'),
+      request,
+    );
+  }
+
   createModel(request: UpsertLlmModelConfigurationRequest): Observable<LlmModelConfigurationDto> {
     return this.http.post<LlmModelConfigurationDto>(apiUrl('/admin/llm/models'), request);
+  }
+
+  updateModel(
+    id: string,
+    request: UpsertLlmModelConfigurationRequest,
+  ): Observable<LlmModelConfigurationDto> {
+    return this.http.put<LlmModelConfigurationDto>(apiUrl(`/admin/llm/models/${id}`), request);
   }
 
   deleteModel(id: string): Observable<void> {
@@ -59,6 +74,10 @@ export class AdminLlmService {
 
   createProfile(request: UpsertLlmModelProfileRequest): Observable<LlmModelProfileDto> {
     return this.http.post<LlmModelProfileDto>(apiUrl('/admin/llm/profiles'), request);
+  }
+
+  updateProfile(id: string, request: UpsertLlmModelProfileRequest): Observable<LlmModelProfileDto> {
+    return this.http.put<LlmModelProfileDto>(apiUrl(`/admin/llm/profiles/${id}`), request);
   }
 
   deleteProfile(id: string): Observable<void> {

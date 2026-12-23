@@ -1,5 +1,14 @@
 import { CdkTextareaAutosize } from '@angular/cdk/text-field';
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   FormArray,
   FormBuilder,
@@ -20,10 +29,12 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatStepper, MatStepperModule } from '@angular/material/stepper';
 import { MatTimepickerModule } from '@angular/material/timepicker';
+import { apiErrorMessage } from '../../../core/api/api-error';
 import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
 import {
   fromDateOnly,
@@ -42,6 +53,7 @@ import {
   RoutineStackDto,
   UpsertHabitRequest,
 } from '../../../core/models/coach.models';
+import { HabitsService } from '../../../core/services/habits/habits.service';
 
 export interface HabitFieldHelpItem {
   readonly title: string;
@@ -151,6 +163,7 @@ export interface HabitDialogData {
     MatDatepickerModule,
     MatFormFieldModule,
     MatInputModule,
+    MatProgressSpinnerModule,
     MatSelectModule,
     MatSlideToggleModule,
     MatIconModule,
@@ -163,7 +176,9 @@ export interface HabitDialogData {
 })
 export class HabitDialogComponent {
   private readonly fb = inject(FormBuilder);
-  private readonly dialogRef = inject(MatDialogRef<HabitDialogComponent>);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly habitsService = inject(HabitsService);
+  private readonly dialogRef = inject(MatDialogRef<HabitDialogComponent, HabitDto | undefined>);
   protected readonly data = inject<HabitDialogData>(MAT_DIALOG_DATA);
 
   protected readonly stepper = viewChild<MatStepper>('habitStepper');
@@ -180,6 +195,8 @@ export class HabitDialogComponent {
   protected readonly expandedHelpKeys = signal<ReadonlySet<HabitHelpKey>>(new Set());
   protected readonly maxPreferredWindows = 6;
   protected readonly windowError = signal<string | null>(null);
+  protected readonly isSaving = signal<boolean>(false);
+  protected readonly saveError = signal<string | null>(null);
 
   protected readonly form = this.fb.nonNullable.group({
     title: [this.data.habit?.title ?? '', [Validators.required, Validators.maxLength(200)]],
@@ -190,14 +207,26 @@ export class HabitDialogComponent {
     ],
     routineStackId: [this.data.habit?.routineStackId ?? (null as string | null)],
     cadenceType: [this.data.habit?.cadenceType ?? ('Daily' as HabitCadenceType)],
-    timesPerWeekTarget: [this.data.habit?.timesPerWeekTarget ?? 3],
-    everyNDaysInterval: [this.data.habit?.everyNDaysInterval ?? 2],
+    timesPerWeekTarget: [
+      this.data.habit?.timesPerWeekTarget ?? 3,
+      [Validators.min(1), Validators.max(7)],
+    ],
+    everyNDaysInterval: [
+      this.data.habit?.everyNDaysInterval ?? 2,
+      [Validators.min(2), Validators.max(90)],
+    ],
     startDate: [fromDateOnly(this.data.habit?.startDate) ?? (new Date() as Date | null)],
-    targetValue: [this.data.habit?.targetValue ?? (null as number | null)],
+    targetValue: [this.data.habit?.targetValue ?? (null as number | null), [Validators.min(0)]],
     targetUnit: [this.data.habit?.targetUnit ?? ''],
     minimumViableTitle: [this.data.habit?.minimumViableTitle ?? ''],
-    minimumViableTarget: [this.data.habit?.minimumViableTarget ?? (null as number | null)],
-    maxAllowedValue: [this.data.habit?.maxAllowedValue ?? (null as number | null)],
+    minimumViableTarget: [
+      this.data.habit?.minimumViableTarget ?? (null as number | null),
+      [Validators.min(0)],
+    ],
+    maxAllowedValue: [
+      this.data.habit?.maxAllowedValue ?? (null as number | null),
+      [Validators.min(0)],
+    ],
     autoCleanMode: [this.data.habit?.autoCleanMode ?? false],
     cueText: [this.data.habit?.cueText ?? ''],
     stackedAfterHabitId: [this.data.habit?.stackedAfterHabitId ?? (null as string | null)],
@@ -206,13 +235,25 @@ export class HabitDialogComponent {
     preferredWindows: this.fb.array<
       FormGroup<{ startLocal: FormControl<Date | null>; endLocal: FormControl<Date | null> }>
     >(this.buildInitialWindowControls()),
-    estimatedMinutes: [this.data.habit?.estimatedMinutes ?? 20],
-    bufferMinutes: [this.data.habit?.bufferMinutes ?? 5],
+    estimatedMinutes: [
+      this.data.habit?.estimatedMinutes ?? 20,
+      [Validators.min(5), Validators.max(480)],
+    ],
+    bufferMinutes: [this.data.habit?.bufferMinutes ?? 5, [Validators.min(0), Validators.max(60)]],
     autoScheduleEnabled: [this.data.habit?.autoScheduleEnabled ?? false],
     rampEnabled: [this.data.habit?.rampEnabled ?? false],
-    rampStepDelta: [this.data.habit?.rampStepDelta ?? (null as number | null)],
-    rampIntervalWeeks: [this.data.habit?.rampIntervalWeeks ?? 2],
-    rampMaxTarget: [this.data.habit?.rampMaxTarget ?? (null as number | null)],
+    rampStepDelta: [
+      this.data.habit?.rampStepDelta ?? (null as number | null),
+      [Validators.min(0.01)],
+    ],
+    rampIntervalWeeks: [
+      this.data.habit?.rampIntervalWeeks ?? 2,
+      [Validators.min(1), Validators.max(26)],
+    ],
+    rampMaxTarget: [
+      this.data.habit?.rampMaxTarget ?? (null as number | null),
+      [Validators.min(0.01)],
+    ],
     isMutedForPush: [this.data.habit?.isMutedForPush ?? false],
     isArchived: [this.data.habit?.isArchived ?? false],
   });
@@ -311,13 +352,19 @@ export class HabitDialogComponent {
 
   protected submit(): void {
     this.windowError.set(null);
+    this.saveError.set(null);
+    if (this.isSaving()) {
+      return;
+    }
+
     if (this.form.invalid) {
       this.form.markAllAsTouched();
+      const stepIndex = this.firstInvalidStepIndex();
       const s = this.stepper();
       if (s) {
-        s.selectedIndex = 0;
+        s.selectedIndex = stepIndex;
       }
-      this.activeStepIndex.set(0);
+      this.activeStepIndex.set(stepIndex);
       return;
     }
 
@@ -358,8 +405,8 @@ export class HabitDialogComponent {
       routineStackId: v.routineStackId || null,
       cadenceType: v.cadenceType,
       weekdaysMask: v.cadenceType === 'SpecificWeekdays' ? this.weekdaysMask() : 127,
-      timesPerWeekTarget: v.cadenceType === 'TimesPerWeek' ? v.timesPerWeekTarget : null,
-      everyNDaysInterval: v.cadenceType === 'EveryNDays' ? v.everyNDaysInterval : null,
+      timesPerWeekTarget: v.cadenceType === 'TimesPerWeek' ? (v.timesPerWeekTarget ?? 3) : null,
+      everyNDaysInterval: v.cadenceType === 'EveryNDays' ? (v.everyNDaysInterval ?? 2) : null,
       startDate: toDateOnlyOrNull(v.startDate),
       targetValue: v.targetValue,
       targetUnit: v.targetUnit.trim() || null,
@@ -374,22 +421,73 @@ export class HabitDialogComponent {
       preferredWindowStartLocal: preferredWindows[0]?.startLocal ?? null,
       preferredWindowEndLocal: preferredWindows[0]?.endLocal ?? null,
       preferredWindows,
-      estimatedMinutes: v.estimatedMinutes,
-      bufferMinutes: v.bufferMinutes,
+      estimatedMinutes: v.estimatedMinutes ?? null,
+      bufferMinutes: v.bufferMinutes ?? 0,
       autoScheduleEnabled: v.autoScheduleEnabled,
       rampEnabled: v.rampEnabled,
       rampStepDelta: v.rampEnabled ? v.rampStepDelta : null,
-      rampIntervalWeeks: v.rampEnabled ? v.rampIntervalWeeks : null,
+      rampIntervalWeeks: v.rampEnabled ? (v.rampIntervalWeeks ?? 2) : null,
       rampMaxTarget: v.rampEnabled ? v.rampMaxTarget : null,
       isMutedForPush: v.isMutedForPush,
       isArchived: v.isArchived,
     };
 
-    this.dialogRef.close(payload);
+    this.isSaving.set(true);
+    this.dialogRef.disableClose = true;
+
+    const req$ = this.data.habit
+      ? this.habitsService.updateHabit(this.data.habit.id, payload)
+      : this.habitsService.createHabit(payload);
+
+    req$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (saved) => {
+        this.isSaving.set(false);
+        this.dialogRef.disableClose = false;
+        this.habitsService.notifyHabitsChanged();
+        this.dialogRef.close(saved);
+      },
+      error: (err) => {
+        this.isSaving.set(false);
+        this.dialogRef.disableClose = false;
+        this.saveError.set(
+          apiErrorMessage(err, 'Could not save habit. Please review your entries and try again.'),
+        );
+      },
+    });
   }
 
   protected close(): void {
+    if (this.isSaving()) {
+      return;
+    }
     this.dialogRef.close();
+  }
+
+  private firstInvalidStepIndex(): number {
+    const controls = this.form.controls;
+    if (
+      controls.title.invalid ||
+      controls.targetValue.invalid ||
+      controls.maxAllowedValue.invalid
+    ) {
+      return 0;
+    }
+    if (controls.timesPerWeekTarget.invalid || controls.everyNDaysInterval.invalid) {
+      return 1;
+    }
+    if (controls.minimumViableTarget.invalid) {
+      return 2;
+    }
+    if (
+      controls.estimatedMinutes.invalid ||
+      controls.bufferMinutes.invalid ||
+      controls.rampStepDelta.invalid ||
+      controls.rampIntervalWeeks.invalid ||
+      controls.rampMaxTarget.invalid
+    ) {
+      return 3;
+    }
+    return 0;
   }
 
   private buildInitialWindowControls(): FormGroup<{

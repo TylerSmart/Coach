@@ -1,3 +1,4 @@
+using App.Core.Scheduling;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -17,6 +18,10 @@ public sealed class GoalConfiguration : IEntityTypeConfiguration<Goal>
         builder.Property(g => g.TargetValue).HasPrecision(18, 4);
         builder.Property(g => g.CurrentValue).HasPrecision(18, 4);
         builder.Property(g => g.TargetUnit).HasMaxLength(40);
+        builder
+            .Property(g => g.CalendarConflictMode)
+            .HasDefaultValue(GoalCalendarScopeMode.Default);
+        builder.Property(g => g.ConflictCalendarIdsJson).HasMaxLength(4000);
         builder.Property(g => g.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(g => g.ModifiedBy).IsRequired().HasMaxLength(256);
 

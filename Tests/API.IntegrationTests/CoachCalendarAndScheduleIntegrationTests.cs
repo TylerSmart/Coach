@@ -351,6 +351,236 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         );
     }
 
+    [TestMethod]
+    public async Task TimeZoneHeaderSeedsNewUser_AndPerGoalCalendarScopingWorksEndToEnd()
+    {
+        // New user receives browser timezone from X-Coach-TimeZone header on first preferences read
+        using var denverRequest = new HttpRequestMessage(HttpMethod.Get, "/api/preferences");
+        await RegisterAndAuthorizeAsync(_client, "climbing@example.com", "climber");
+        denverRequest.Headers.Add("X-Coach-TimeZone", "America/Denver");
+        var prefsResp = await _client.SendAsync(denverRequest);
+        Assert.AreEqual(HttpStatusCode.OK, prefsResp.StatusCode);
+        var prefs = await prefsResp.Content.ReadFromJsonAsync<UserCoachPreferencesDto>();
+        Assert.IsNotNull(prefs);
+        Assert.AreEqual("America/Denver", prefs.TimeZoneId);
+
+        _factory.FakeGoogleClient.Calendars =
+        [
+            new("primary", "Personal", "#4285f4", true, false, "owner"),
+            new("wife@example.com", "Spouse Calendar", "#e67c73", false, false, "reader"),
+            new("coach-sub-cal-123", "Coach", "#33b679", false, true, "owner"),
+        ];
+
+        // Connect Google Calendar via OAuth
+        var startResp = await _client.PostAsJsonAsync("/api/calendar/google/start", new { });
+        var startDto = (await startResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>())!;
+        var state = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(startDto.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var callbackResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=mock-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, callbackResp.StatusCode);
+
+        // Include wife@example.com for reading, but mark it goal-only (excluded from default conflicts)
+        var updateCalResp = await _client.PutAsJsonAsync(
+            "/api/calendar/google/calendars",
+            new UpdateSelectedCalendarsRequest(
+                SelectedReadCalendarIds: ["primary", "wife@example.com"],
+                GoalOnlyCalendarIds: ["wife@example.com"]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateCalResp.StatusCode);
+        var updatedCal = (await updateCalResp.Content.ReadFromJsonAsync<CalendarConnectionDto>())!;
+        CollectionAssert.Contains(updatedCal.GoalOnlyCalendarIds!.ToList(), "wife@example.com");
+
+        // Add optional ICS feed excluded from default conflicts
+        var icsResp = await _client.PostAsJsonAsync(
+            "/api/calendar/ics",
+            new CreateIcsSubscriptionRequest(
+                "Optional Gym Events",
+                "https://calendar.example.com/gym.ics",
+                IncludeInDefaultConflicts: false
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, icsResp.StatusCode);
+        var ics = (await icsResp.Content.ReadFromJsonAsync<IcsSubscriptionDto>())!;
+        Assert.IsFalse(ics.IncludeInDefaultConflicts);
+
+        var sources = await _client.GetFromJsonAsync<List<AvailableCalendarSourceDto>>(
+            "/api/calendar/sources"
+        );
+        Assert.IsNotNull(sources);
+        var wifeSource = sources.FirstOrDefault(s => s.Key == "google:wife@example.com");
+        Assert.IsNotNull(wifeSource);
+        Assert.IsFalse(wifeSource.IsDefaultConflictSource);
+
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var today = await GetUserTodayAsync(_client);
+        var conflictDay = today.AddDays(1);
+        var proposeDay = today.AddDays(2);
+
+        DateTimeOffset LocalDenverToUtc(DateOnly d, int hour, int minute) =>
+            new DateTimeOffset(
+                d.ToDateTime(new TimeOnly(hour, minute)),
+                denverTz.GetUtcOffset(d.ToDateTime(new TimeOnly(hour, minute)))
+            ).ToUniversalTime();
+
+        var spouseConflictStart = LocalDenverToUtc(conflictDay, 19, 0);
+        var spouseConflictEnd = LocalDenverToUtc(conflictDay, 20, 0);
+        var spouseProposeStart = LocalDenverToUtc(proposeDay, 19, 0);
+        var spouseProposeEnd = LocalDenverToUtc(proposeDay, 20, 0);
+
+        _factory.FakeGoogleClient.EventsByCalendarId["wife@example.com"] =
+        [
+            new GoogleExternalEventItem(
+                "spouse-evt-1",
+                "wife@example.com",
+                "Wife Dinner",
+                spouseConflictStart,
+                spouseConflictEnd,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+            new GoogleExternalEventItem(
+                "spouse-evt-2",
+                "wife@example.com",
+                "Wife Evening Appointment",
+                spouseProposeStart,
+                spouseProposeEnd,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+
+        // Personal goal uses Default conflicts (ignores wife@example.com)
+        var personalGoalResp = await _client.PostAsJsonAsync(
+            "/api/goals",
+            new UpsertGoalRequest(
+                Title: "Personal Evening Calm",
+                CalendarConflictMode: GoalCalendarScopeMode.Default
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, personalGoalResp.StatusCode);
+        var personalGoal = (await personalGoalResp.Content.ReadFromJsonAsync<GoalDto>())!;
+
+        // Rock Climbing goal explicitly opts into wife@example.com
+        var climbingGoalResp = await _client.PostAsJsonAsync(
+            "/api/goals",
+            new UpsertGoalRequest(
+                Title: "Rock Climbing with Wife",
+                CalendarConflictMode: GoalCalendarScopeMode.DefaultPlusAdditional,
+                ConflictCalendarIds: ["google:wife@example.com"]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, climbingGoalResp.StatusCode);
+        var climbingGoal = (await climbingGoalResp.Content.ReadFromJsonAsync<GoalDto>())!;
+
+        var personalHabit = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/habits",
+                    new UpsertHabitRequest(
+                        Title: "Evening Journal",
+                        GoalId: personalGoal.Id,
+                        PreferredWindowStartLocal: "19:00",
+                        PreferredWindowEndLocal: "20:00",
+                        EstimatedMinutes: 60,
+                        BufferMinutes: 0,
+                        AutoScheduleEnabled: true
+                    )
+                )
+            ).Content.ReadFromJsonAsync<HabitDto>()
+        )!;
+
+        var climbingHabit = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/habits",
+                    new UpsertHabitRequest(
+                        Title: "Evening Climb",
+                        GoalId: climbingGoal.Id,
+                        PreferredWindowStartLocal: "19:00",
+                        PreferredWindowEndLocal: "20:00",
+                        EstimatedMinutes: 60,
+                        BufferMinutes: 0,
+                        AutoScheduleEnabled: true
+                    )
+                )
+            ).Content.ReadFromJsonAsync<HabitDto>()
+        )!;
+
+        // Create blocks overlapping spouse-evt-1 BEFORE sync
+        var personalBlock = await CreateBlockAsync(
+            _client,
+            "Evening Journal",
+            spouseConflictStart,
+            spouseConflictEnd,
+            personalHabit.Id
+        );
+        var climbingBlock = await CreateBlockAsync(
+            _client,
+            "Evening Climb",
+            spouseConflictStart,
+            spouseConflictEnd,
+            climbingHabit.Id
+        );
+
+        // Sync calendar events -> ONLY climbingBlock conflicts with wife@example.com
+        var syncResp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, syncResp.StatusCode);
+
+        var conflicts = await _client.GetFromJsonAsync<List<ScheduledBlockDto>>(
+            "/api/schedule/conflicts"
+        );
+        Assert.IsNotNull(conflicts);
+        Assert.IsTrue(conflicts.Any(c => c.Id == climbingBlock.Id));
+        Assert.IsFalse(conflicts.Any(c => c.Id == personalBlock.Id));
+
+        // External event carries goal-only badge metadata
+        var conflictDaySchedule = await _client.GetFromJsonAsync<DayScheduleDto>(
+            $"/api/schedule?startDate={conflictDay:yyyy-MM-dd}"
+        );
+        Assert.IsNotNull(conflictDaySchedule);
+        Assert.AreEqual("America/Denver", conflictDaySchedule.TimeZoneId);
+        var spouseDto = conflictDaySchedule.ExternalEvents.FirstOrDefault(e =>
+            e.Title == "Wife Dinner"
+        );
+        Assert.IsNotNull(spouseDto);
+        Assert.IsTrue(spouseDto.IsGoalOnlySource);
+        Assert.AreEqual("google:wife@example.com", spouseDto.CalendarSourceKey);
+
+        // Propose on proposeDay: Personal Evening Journal takes 19:00-20:00 Denver despite spouse-evt-2
+        var proposeResp = await _client.PostAsJsonAsync(
+            "/api/schedule/propose",
+            new ProposeScheduleRequest(StartDate: proposeDay, Days: 1)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, proposeResp.StatusCode);
+        var proposed = (await proposeResp.Content.ReadFromJsonAsync<DayScheduleDto>())!;
+        var journalProposal = proposed.Blocks.FirstOrDefault(b => b.HabitId == personalHabit.Id);
+        Assert.IsNotNull(journalProposal);
+        Assert.AreEqual(spouseProposeStart, journalProposal.StartUtc);
+        Assert.AreEqual(spouseProposeEnd, journalProposal.EndUtc);
+
+        // Updating Rock Climbing goal back to Default clears climbingBlock's spouse conflict
+        var clearScopeResp = await _client.PutAsJsonAsync(
+            $"/api/goals/{climbingGoal.Id}",
+            new UpsertGoalRequest(
+                Title: climbingGoal.Title,
+                CalendarConflictMode: GoalCalendarScopeMode.Default
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, clearScopeResp.StatusCode);
+
+        var remainingConflicts = await _client.GetFromJsonAsync<List<ScheduledBlockDto>>(
+            "/api/schedule/conflicts"
+        );
+        Assert.IsNotNull(remainingConflicts);
+        Assert.IsFalse(remainingConflicts.Any(c => c.Id == climbingBlock.Id));
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,
@@ -433,6 +663,17 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
     {
         public List<string> UpsertCalendarIds { get; } = [];
 
+        public IReadOnlyList<GoogleCalendarListItemDto> Calendars { get; set; } =
+        [
+            new("primary", "Personal", "#4285f4", true, false, "owner"),
+            new("coach-sub-cal-123", "Coach", "#33b679", false, true, "owner"),
+        ];
+
+        public Dictionary<
+            string,
+            IReadOnlyList<GoogleExternalEventItem>
+        > EventsByCalendarId { get; } = [];
+
         public string BuildAuthorizationUrl(string redirectUri, string stateToken) =>
             $"https://accounts.google.com/o/oauth2/v2/auth?client_id=test&redirect_uri={Uri.EscapeDataString(redirectUri)}&state={Uri.EscapeDataString(stateToken)}";
 
@@ -466,11 +707,7 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         public Task<IReadOnlyList<GoogleCalendarListItemDto>> ListCalendarsAsync(
             string accessToken,
             CancellationToken cancellationToken = default
-        ) =>
-            Task.FromResult<IReadOnlyList<GoogleCalendarListItemDto>>([
-                new("primary", "Personal", "#4285f4", true, false, "owner"),
-                new("coach-sub-cal-123", "Coach", "#33b679", false, true, "owner"),
-            ]);
+        ) => Task.FromResult(Calendars);
 
         public Task<GoogleCalendarListItemDto> EnsureCoachCalendarAsync(
             string accessToken,
@@ -495,7 +732,10 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
             DateTimeOffset timeMinUtc,
             DateTimeOffset timeMaxUtc,
             CancellationToken cancellationToken = default
-        ) => Task.FromResult<IReadOnlyList<GoogleExternalEventItem>>([]);
+        ) =>
+            Task.FromResult<IReadOnlyList<GoogleExternalEventItem>>(
+                EventsByCalendarId.TryGetValue(calendarId, out var events) ? events : []
+            );
 
         public Task<string> UpsertCoachEventAsync(
             string accessToken,

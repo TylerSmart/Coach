@@ -14,6 +14,7 @@
       type="button"
       class="close-btn"
       aria-label="Close habit dialog"
+      [disabled]="isSaving()"
       (click)="close()"
     >
       <mat-icon>close</mat-icon>
@@ -542,10 +543,22 @@
                     max="480"
                     formControlName="estimatedMinutes"
                   />
+                  @if (
+                    form.controls.estimatedMinutes.hasError('min') ||
+                    form.controls.estimatedMinutes.hasError('max')
+                  ) {
+                    <mat-error>Must be between 5 and 480 min</mat-error>
+                  }
                 </mat-form-field>
                 <mat-form-field appearance="outline">
                   <mat-label>Buffer minutes</mat-label>
                   <input matInput type="number" min="0" max="60" formControlName="bufferMinutes" />
+                  @if (
+                    form.controls.bufferMinutes.hasError('min') ||
+                    form.controls.bufferMinutes.hasError('max')
+                  ) {
+                    <mat-error>Must be between 0 and 60 min</mat-error>
+                  }
                 </mat-form-field>
               </div>
             </div>
@@ -748,6 +761,13 @@
       </mat-stepper>
     </mat-dialog-content>
 
+    @if (saveError(); as error) {
+      <div class="save-error-banner" role="alert" data-testid="habit-save-error">
+        <mat-icon aria-hidden="true">error_outline</mat-icon>
+        <span>{{ error }}</span>
+      </div>
+    }
+
     <mat-dialog-actions class="dialog-actions stepper-footer">
       <div class="footer-left">
         @if (activeStepIndex() > 0) {
@@ -755,13 +775,14 @@
             mat-button
             type="button"
             data-testid="habit-step-back-btn"
+            [disabled]="isSaving()"
             (click)="previousStep()"
           >
             <mat-icon aria-hidden="true">arrow_back</mat-icon>
             <span>Back</span>
           </button>
         } @else {
-          <button mat-button type="button" (click)="close()">Cancel</button>
+          <button mat-button type="button" [disabled]="isSaving()" (click)="close()">Cancel</button>
         }
       </div>
 
@@ -771,14 +792,28 @@
             mat-stroked-button
             type="button"
             data-testid="habit-step-next-btn"
+            [disabled]="isSaving()"
             (click)="nextStep()"
           >
             <span>Next</span>
             <mat-icon aria-hidden="true">arrow_forward</mat-icon>
           </button>
         }
-        <button mat-flat-button color="primary" type="submit" data-testid="habit-submit-btn">
-          {{ isEdit ? 'Save Habit' : 'Create Habit' }}
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          [disabled]="isSaving()"
+          data-testid="habit-submit-btn"
+        >
+          @if (isSaving()) {
+            <span class="btn-saving-content">
+              <mat-spinner diameter="16"></mat-spinner>
+              <span>Saving...</span>
+            </span>
+          } @else {
+            {{ isEdit ? 'Save Habit' : 'Create Habit' }}
+          }
         </button>
       </div>
     </mat-dialog-actions>

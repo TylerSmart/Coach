@@ -158,4 +158,124 @@ public sealed class DeterministicSchedulerTests
             result.Placements[0].EndUtc
         );
     }
+
+    [TestMethod]
+    public void ProposeSlotsForDay_InAmericaDenver_Places7To8PmWindowAtLocal7To8Pm()
+    {
+        var denver = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var day = new DateOnly(2026, 12, 22); // MST (UTC-7)
+
+        var candidate = new ScheduleCandidate(
+            ItemType: "Habit",
+            ItemId: Guid.NewGuid(),
+            HabitId: Guid.NewGuid(),
+            RoutineStackId: null,
+            GoalMilestoneId: null,
+            Title: "Evening Mobility",
+            EstimatedMinutes: 60,
+            BufferMinutes: 30,
+            PreferredWindowStartLocal: new TimeOnly(19, 0),
+            PreferredWindowEndLocal: new TimeOnly(20, 0),
+            PriorityRank: 1,
+            PreferredWindows: [new ScheduleTimeWindow(new TimeOnly(19, 0), new TimeOnly(20, 0))]
+        );
+
+        var result = DeterministicScheduler.ProposeSlotsForDay(
+            day,
+            denver,
+            new TimeOnly(6, 0),
+            new TimeOnly(22, 0),
+            EnergyPeakWindow.Evening,
+            [],
+            [candidate]
+        );
+
+        Assert.HasCount(1, result.Placements);
+        Assert.HasCount(0, result.Unplaced);
+        // 7:00 PM - 8:00 PM America/Denver (UTC-7) == 02:00 - 03:00 UTC next day
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 23, 2, 0, 0, TimeSpan.Zero),
+            result.Placements[0].StartUtc
+        );
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 23, 3, 0, 0, TimeSpan.Zero),
+            result.Placements[0].EndUtc
+        );
+    }
+
+    [TestMethod]
+    public void ProposeSlotsForDay_FiltersBusyIntervalsByApplicableCalendarSourceKeys()
+    {
+        var day = new DateOnly(2026, 12, 22);
+        var spouseBusy = new ScheduleBusyInterval(
+            StartUtc: new DateTimeOffset(2026, 12, 22, 19, 0, 0, TimeSpan.Zero),
+            EndUtc: new DateTimeOffset(2026, 12, 22, 20, 0, 0, TimeSpan.Zero),
+            SourceTitle: "Spouse Evening Class",
+            BufferMinutes: 0,
+            CalendarSourceKey: "google:wife@example.com"
+        );
+
+        var personalCandidate = new ScheduleCandidate(
+            ItemType: "Habit",
+            ItemId: Guid.NewGuid(),
+            HabitId: Guid.NewGuid(),
+            RoutineStackId: null,
+            GoalMilestoneId: null,
+            Title: "Personal Reading",
+            EstimatedMinutes: 60,
+            BufferMinutes: 0,
+            PreferredWindowStartLocal: new TimeOnly(19, 0),
+            PreferredWindowEndLocal: new TimeOnly(20, 0),
+            PriorityRank: 1,
+            PreferredWindows: [new ScheduleTimeWindow(new TimeOnly(19, 0), new TimeOnly(20, 0))],
+            ApplicableCalendarSourceKeys: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "google:primary",
+            }
+        );
+
+        var climbingCandidate = new ScheduleCandidate(
+            ItemType: "Habit",
+            ItemId: Guid.NewGuid(),
+            HabitId: Guid.NewGuid(),
+            RoutineStackId: null,
+            GoalMilestoneId: null,
+            Title: "Rock Climbing",
+            EstimatedMinutes: 60,
+            BufferMinutes: 0,
+            PreferredWindowStartLocal: new TimeOnly(19, 0),
+            PreferredWindowEndLocal: new TimeOnly(20, 0),
+            PriorityRank: 1,
+            PreferredWindows: [new ScheduleTimeWindow(new TimeOnly(19, 0), new TimeOnly(20, 0))],
+            ApplicableCalendarSourceKeys: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "google:primary",
+                "google:wife@example.com",
+            }
+        );
+
+        var personalResult = DeterministicScheduler.ProposeSlotsForDay(
+            day,
+            TimeZoneInfo.Utc,
+            new TimeOnly(19, 0),
+            new TimeOnly(20, 0),
+            EnergyPeakWindow.Evening,
+            [spouseBusy],
+            [personalCandidate]
+        );
+        Assert.HasCount(1, personalResult.Placements);
+        Assert.HasCount(0, personalResult.Unplaced);
+
+        var climbingResult = DeterministicScheduler.ProposeSlotsForDay(
+            day,
+            TimeZoneInfo.Utc,
+            new TimeOnly(19, 0),
+            new TimeOnly(20, 0),
+            EnergyPeakWindow.Evening,
+            [spouseBusy],
+            [climbingCandidate]
+        );
+        Assert.HasCount(0, climbingResult.Placements);
+        Assert.HasCount(1, climbingResult.Unplaced);
+    }
 }

@@ -1,0 +1,242 @@
+<div class="llm-settings-dialog-container" data-testid="profile-editor-form">
+  <div class="dialog-header">
+    <div class="header-icon-title">
+      <span class="dialog-icon-badge" aria-hidden="true">
+        <mat-icon>tune</mat-icon>
+      </span>
+      <h2 mat-dialog-title class="dialog-title">
+        {{ editingProfile() ? 'Edit Profile' : 'Add New Profile' }}
+      </h2>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      (click)="cancel()"
+      [disabled]="isSaving()"
+      aria-label="Close profile dialog"
+      class="close-button"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content">
+    @if (errorMessage(); as message) {
+      <div class="error-banner" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <span>{{ message }}</span>
+      </div>
+    }
+
+    @if (isDuplicateName()) {
+      <div class="error-banner" role="alert" data-testid="profile-duplicate-warning">
+        <mat-icon>warning_amber</mat-icon>
+        <span>This model already has a profile with that name.</span>
+      </div>
+    }
+
+    <form id="llm-model-profile-form" [formGroup]="form" class="editor-form" (ngSubmit)="save()">
+      <div class="form-row two-cols">
+        <mat-form-field appearance="outline" class="form-field">
+          <mat-label>Model</mat-label>
+          <mat-select
+            formControlName="modelConfigurationId"
+            required
+            data-testid="profile-form-model"
+          >
+            @for (group of configurationGroups(); track group.connectionId) {
+              <mat-optgroup [label]="group.connectionName">
+                @for (config of group.configurations; track config.id) {
+                  <mat-option [value]="config.id">{{ config.displayName }}</mat-option>
+                }
+              </mat-optgroup>
+            }
+          </mat-select>
+          @if (isEditingDefault()) {
+            <mat-hint>The Defaults profile is permanently tied to this model.</mat-hint>
+          } @else if (
+            form.controls.modelConfigurationId.invalid && form.controls.modelConfigurationId.touched
+          ) {
+            <mat-error>Select a saved model</mat-error>
+          }
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-field">
+          <mat-label>Display Name</mat-label>
+          <input
+            matInput
+            formControlName="name"
+            placeholder="e.g. Thinking, Fast, Low-temp"
+            required
+            data-testid="profile-form-name"
+          />
+          @if (isEditingDefault()) {
+            <mat-hint>The Defaults profile name cannot be changed.</mat-hint>
+          } @else if (form.controls.name.invalid && form.controls.name.touched) {
+            <mat-error>Display name is required</mat-error>
+          }
+        </mat-form-field>
+      </div>
+
+      <mat-form-field appearance="outline" class="form-field full-width">
+        <mat-label>Summary</mat-label>
+        <input
+          matInput
+          formControlName="summary"
+          placeholder="Short description of this tuning preset"
+          data-testid="profile-form-summary"
+        />
+      </mat-form-field>
+
+      @if (isOllamaModel()) {
+        <div class="context-window-section" data-testid="profile-context-section">
+          <div class="context-window-heading">
+            <label for="profileContextSlider">Context window</label>
+            <span>{{ form.controls.contextWindowTokens.value }} tokens</span>
+          </div>
+          <input
+            id="profileContextSlider"
+            class="context-window-slider"
+            type="range"
+            min="2048"
+            max="65536"
+            step="2048"
+            [value]="form.controls.contextWindowTokens.value"
+            (input)="onContextWindowSliderInput($event)"
+            aria-describedby="profileContextHint"
+          />
+          <mat-form-field appearance="outline" class="form-field context-window-number">
+            <mat-label>Context window (tokens)</mat-label>
+            <input
+              matInput
+              type="number"
+              formControlName="contextWindowTokens"
+              min="2048"
+              max="65536"
+              step="1"
+              required
+              aria-describedby="profileContextHint"
+              data-testid="profile-form-context"
+            />
+            @if (form.controls.contextWindowTokens.invalid) {
+              <mat-error>2048 to 65536</mat-error>
+            }
+          </mat-form-field>
+          <p id="profileContextHint" class="context-window-hint">
+            Used by Ollama (num_ctx). Larger windows fit more coaching history but use more memory.
+          </p>
+        </div>
+      }
+
+      <div class="form-row two-cols toggle-row">
+        <mat-form-field appearance="outline" class="form-field">
+          <mat-label>Timeout (seconds)</mat-label>
+          <input
+            matInput
+            type="number"
+            formControlName="requestTimeoutSeconds"
+            min="5"
+            max="1800"
+            required
+            data-testid="profile-form-timeout"
+          />
+          @if (form.controls.requestTimeoutSeconds.invalid) {
+            <mat-error>5 to 1800</mat-error>
+          }
+        </mat-form-field>
+
+        <mat-slide-toggle formControlName="enableThinking" data-testid="profile-form-thinking">
+          Enable Thinking
+        </mat-slide-toggle>
+      </div>
+
+      <div class="form-row three-cols">
+        <mat-form-field appearance="outline" class="form-field">
+          <mat-label>Temperature</mat-label>
+          <input
+            matInput
+            type="number"
+            formControlName="temperature"
+            min="0"
+            max="2"
+            step="0.05"
+            placeholder="Default"
+            data-testid="profile-form-temperature"
+          />
+          @if (form.controls.temperature.invalid) {
+            <mat-error>0 to 2</mat-error>
+          }
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-field">
+          <mat-label>Top P</mat-label>
+          <input
+            matInput
+            type="number"
+            formControlName="topP"
+            min="0"
+            max="1"
+            step="0.05"
+            placeholder="Default"
+            data-testid="profile-form-top-p"
+          />
+          @if (form.controls.topP.invalid) {
+            <mat-error>0 to 1</mat-error>
+          }
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="form-field">
+          <mat-label>Top K</mat-label>
+          <input
+            matInput
+            type="number"
+            formControlName="topK"
+            min="1"
+            max="1000"
+            step="1"
+            placeholder="Default"
+            data-testid="profile-form-top-k"
+          />
+          @if (form.controls.topK.invalid) {
+            <mat-error>Whole number 1 to 1000</mat-error>
+          }
+        </mat-form-field>
+      </div>
+
+      <mat-form-field appearance="outline" class="form-field full-width">
+        <mat-label>Notes (one per line)</mat-label>
+        <textarea
+          matInput
+          rows="2"
+          formControlName="notes"
+          placeholder="Helpful reminders or caveats"
+          data-testid="profile-form-notes"
+        ></textarea>
+      </mat-form-field>
+    </form>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end" class="dialog-actions">
+    <button
+      mat-button
+      type="button"
+      (click)="cancel()"
+      [disabled]="isSaving()"
+      data-testid="cancel-profile-btn"
+    >
+      Cancel
+    </button>
+    <button
+      mat-flat-button
+      type="submit"
+      form="llm-model-profile-form"
+      [disabled]="form.invalid || isDuplicateName() || isSaving()"
+      data-testid="save-profile-btn"
+    >
+      @if (isSaving()) {
+        <mat-spinner diameter="18" class="inline-spinner"></mat-spinner>
+      }
+      <span>Save Profile</span>
+    </button>
+  </mat-dialog-actions>
+</div>

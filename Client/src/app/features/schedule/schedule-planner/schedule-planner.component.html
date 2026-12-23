@@ -100,6 +100,29 @@
       <button mat-stroked-button type="button" (click)="loadSchedule()">Retry</button>
     </div>
   } @else if (schedule(); as s) {
+    @if (isTimeZoneMismatch() && browserTimeZone) {
+      <div class="timezone-banner" data-testid="timezone-mismatch-banner" role="status">
+        <div class="banner-copy">
+          <mat-icon aria-hidden="true">schedule</mat-icon>
+          <span>
+            <strong>Time zone mismatch:</strong> Schedule is using <code>{{ s.timeZoneId }}</code
+            >, while your browser is in <code>{{ browserTimeZone }}</code
+            >.
+          </span>
+        </div>
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          data-testid="switch-browser-tz-btn"
+          [disabled]="isUpdatingTimeZone()"
+          (click)="switchToBrowserTimeZone()"
+        >
+          Switch to {{ browserTimeZone }}
+        </button>
+      </div>
+    }
+
     @if (s.proposedCount > 0) {
       <div class="confirm-banner" data-testid="confirm-drafts-banner">
         <div class="banner-copy">
@@ -185,12 +208,21 @@
       </div>
     }
 
-    <div class="days-stack">
+    <div
+      class="days-stack"
+      [class.days-board]="viewDays() === 7"
+      data-testid="schedule-days-container"
+    >
       @for (day of groupedDays(); track day.localDate) {
-        <mat-card class="day-card">
+        <mat-card class="day-card" [class.is-today]="day.isToday">
           <div class="day-card-head">
             <div>
-              <h2>{{ day.label }}</h2>
+              <div class="day-title-row">
+                <h2>{{ day.label }}</h2>
+                @if (day.isToday) {
+                  <span class="today-chip">Today</span>
+                }
+              </div>
               <span class="day-iso">{{ day.localDate }}</span>
             </div>
             <button mat-button type="button" (click)="openCreateBlock({ date: day.localDate })">
@@ -222,7 +254,12 @@
                     </div>
                     <div class="detail-col">
                       <strong>{{ ev.title }}</strong>
-                      <span class="busy-tag">{{ ev.busyState }} · Read-only</span>
+                      <div class="busy-tag-row">
+                        <span class="busy-tag">{{ ev.busyState }} · Read-only</span>
+                        @if (ev.isGoalOnlySource) {
+                          <span class="goal-only-chip">Goal-only</span>
+                        }
+                      </div>
                     </div>
                   </div>
                 } @else if (entry.kind === 'block' && entry.block; as block) {

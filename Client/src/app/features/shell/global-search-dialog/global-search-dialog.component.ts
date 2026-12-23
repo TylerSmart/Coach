@@ -357,54 +357,41 @@ export class GlobalSearchDialogComponent implements OnInit {
   private async openEditHabitDialog(habit: HabitDto): Promise<void> {
     const { HabitDialogComponent } =
       await import('../../goals/habit-dialog/habit-dialog.component');
-    const ref = this.dialog.open(HabitDialogComponent, {
-      width: '660px',
-      maxWidth: '95vw',
-      data: { habit, goals: this.goals(), otherHabits: this.habits() },
-    });
-    ref.afterClosed().subscribe((result) => {
-      if (!result) {
+    const ref = this.dialog.open<InstanceType<typeof HabitDialogComponent>, unknown, HabitDto>(
+      HabitDialogComponent,
+      {
+        width: '660px',
+        maxWidth: '95vw',
+        data: { habit, goals: this.goals(), otherHabits: this.habits() },
+      },
+    );
+    ref.afterClosed().subscribe((updated) => {
+      if (!updated) {
         return;
       }
-      this.habitsService.updateHabit(habit.id, result).subscribe({
-        next: (updated) => {
-          this.habitsService.notifyHabitsChanged();
-          this.snackBar.open(`Habit "${updated.title}" updated`, 'Close', { duration: 3000 });
-        },
-        error: (err) => {
-          this.snackBar.open(err?.error?.detail || 'Failed to update habit', 'Close', {
-            duration: 4000,
-          });
-        },
-      });
+      this.snackBar.open(`Habit "${updated.title}" updated`, 'Close', { duration: 3000 });
     });
   }
 
   private async openCreateHabitDialog(): Promise<void> {
     const { HabitDialogComponent } =
       await import('../../goals/habit-dialog/habit-dialog.component');
-    const createRef = this.dialog.open(HabitDialogComponent, {
+    const createRef = this.dialog.open<
+      InstanceType<typeof HabitDialogComponent>,
+      unknown,
+      HabitDto
+    >(HabitDialogComponent, {
       width: '660px',
       maxWidth: '95vw',
       data: { goals: this.goals(), otherHabits: this.habits() },
     });
 
-    createRef.afterClosed().subscribe((result) => {
-      if (!result) {
+    createRef.afterClosed().subscribe((created) => {
+      if (!created) {
         return;
       }
-      this.habitsService.createHabit(result).subscribe({
-        next: (created) => {
-          this.habitsService.notifyHabitsChanged();
-          this.snackBar.open(`Habit "${created.title}" created`, 'Close', { duration: 3000 });
-          void this.router.navigate(['/today']);
-        },
-        error: (err) => {
-          this.snackBar.open(err?.error?.detail || 'Failed to create habit', 'Close', {
-            duration: 4000,
-          });
-        },
-      });
+      this.snackBar.open(`Habit "${created.title}" created`, 'Close', { duration: 3000 });
+      void this.router.navigate(['/today']);
     });
   }
 

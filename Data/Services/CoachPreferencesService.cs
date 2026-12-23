@@ -7,7 +7,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace App.Data.Services;
 
-public sealed class CoachPreferencesService(AppDbContext dbContext) : ICoachPreferencesService
+public sealed class CoachPreferencesService(
+    AppDbContext dbContext,
+    IClientTimeZoneAccessor? clientTimeZoneAccessor = null
+) : ICoachPreferencesService
 {
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> EnsureLocks = new();
 
@@ -151,15 +154,14 @@ public sealed class CoachPreferencesService(AppDbContext dbContext) : ICoachPref
                 .Select(n => n.TimeZoneId)
                 .FirstOrDefaultAsync(cancellationToken);
 
+            var clientTz = clientTimeZoneAccessor?.GetClientTimeZoneId();
+            var initialTimeZone = ResolveInitialTimeZone(notifTz, clientTz);
+
             var created = new UserCoachPreferences
             {
                 Id = Guid.NewGuid(),
                 UserId = userId,
-                TimeZoneId =
-                    !string.IsNullOrWhiteSpace(notifTz)
-                    && TimeZoneInfo.TryFindSystemTimeZoneById(notifTz, out _)
-                        ? notifTz
-                        : "UTC",
+                TimeZoneId = initialTimeZone,
             };
             dbContext.UserCoachPreferences.Add(created);
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -169,6 +171,42 @@ public sealed class CoachPreferencesService(AppDbContext dbContext) : ICoachPref
         {
             userLock.Release();
         }
+    }
+
+    private static string ResolveInitialTimeZone(string? notifTz, string? clientTz)
+    {
+        if (IsRecognizedNonUtc(notifTz))
+        {
+            return notifTz!.Trim();
+        }
+
+        if (IsRecognizedNonUtc(clientTz))
+        {
+            return clientTz!.Trim();
+        }
+
+        if (
+            !string.IsNullOrWhiteSpace(notifTz)
+            && TimeZoneInfo.TryFindSystemTimeZoneById(notifTz.Trim(), out _)
+        )
+        {
+            return notifTz.Trim();
+        }
+
+        return "UTC";
+    }
+
+    private static bool IsRecognizedNonUtc(string? timeZoneId)
+    {
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            return false;
+        }
+
+        var trimmed = timeZoneId.Trim();
+        return !string.Equals(trimmed, "UTC", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(trimmed, "Etc/UTC", StringComparison.OrdinalIgnoreCase)
+            && TimeZoneInfo.TryFindSystemTimeZoneById(trimmed, out _);
     }
 
     private static UserCoachPreferencesDto MapDto(UserCoachPreferences p) =>

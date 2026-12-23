@@ -20,6 +20,7 @@ import {
   UnplacedScheduleItemDto,
 } from '../../../core/models/coach.models';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
+import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
 import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
@@ -40,6 +41,7 @@ interface TimelineEntry {
 interface DayGroup {
   localDate: string;
   label: string;
+  isToday: boolean;
   entries: TimelineEntry[];
 }
 
@@ -52,6 +54,7 @@ interface DayGroup {
 export class SchedulePlannerComponent implements OnInit {
   private readonly scheduleService = inject(ScheduleService);
   private readonly calendarService = inject(CalendarService);
+  private readonly preferencesService = inject(CoachPreferencesService);
   private readonly coachAiService = inject(CoachAiService);
   private readonly habitsService = inject(HabitsService);
   private readonly routinesService = inject(RoutinesService);
@@ -68,6 +71,44 @@ export class SchedulePlannerComponent implements OnInit {
   protected readonly loadError = signal<string | null>(null);
   protected readonly scheduleAdvice = signal<ScheduleAdviceResponseDto | null>(null);
   protected readonly isLoadingAdvice = signal<boolean>(false);
+  protected readonly isUpdatingTimeZone = signal<boolean>(false);
+  protected readonly browserTimeZone = this.detectBrowserTimeZone();
+
+  protected readonly isTimeZoneMismatch = computed<boolean>(() => {
+    const scheduleTz = this.schedule()?.timeZoneId?.trim();
+    const browserTz = this.browserTimeZone?.trim();
+    if (!scheduleTz || !browserTz || scheduleTz === browserTz) {
+      return false;
+    }
+
+    const safeScheduleTz = this.safeIntlTimeZone(scheduleTz);
+    const safeBrowserTz = this.safeIntlTimeZone(browserTz);
+    if (!safeScheduleTz || !safeBrowserTz) {
+      return true;
+    }
+
+    const samples = [Date.UTC(2026, 0, 15, 12, 0, 0), Date.UTC(2026, 6, 15, 12, 0, 0)];
+    return samples.some((ms) => {
+      const date = new Date(ms);
+      const fmtA = new Intl.DateTimeFormat('en-US', {
+        timeZone: safeScheduleTz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(date);
+      const fmtB = new Intl.DateTimeFormat('en-US', {
+        timeZone: safeBrowserTz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(date);
+      return fmtA !== fmtB;
+    });
+  });
 
   private habitsCache: HabitDto[] = [];
   private routinesCache: RoutineStackDto[] = [];
@@ -92,11 +133,16 @@ export class SchedulePlannerComponent implements OnInit {
       byDate.set(d, []);
     }
 
+    const tz = s.timeZoneId;
+    const todayIso = this.toDateOnlyInTimeZone(new Date(), tz);
+
     for (const ev of s.externalEvents) {
       if (ev.isCoachOwned) {
         continue;
       }
-      const evDate = toDateOnly(new Date(ev.startUtc));
+      const evDate = ev.isAllDay
+        ? ev.startUtc.slice(0, 10)
+        : this.toDateOnlyInTimeZone(new Date(ev.startUtc), tz);
       const targetList = byDate.get(evDate) ?? byDate.get(dates[0]);
       if (targetList) {
         targetList.push({
@@ -123,6 +169,7 @@ export class SchedulePlannerComponent implements OnInit {
       return {
         localDate: d,
         label: this.formatDayHeader(d),
+        isToday: d === todayIso,
         entries,
       };
     });
@@ -424,14 +471,119 @@ export class SchedulePlannerComponent implements OnInit {
     });
   }
 
+  protected switchToBrowserTimeZone(): void {
+    const browserTz = this.browserTimeZone;
+    if (!browserTz || this.isUpdatingTimeZone()) {
+      return;
+    }
+
+    this.isUpdatingTimeZone.set(true);
+    this.preferencesService.getPreferences().subscribe({
+      next: (prefs) => {
+        this.preferencesService
+          .updatePreferences({
+            timeZoneId: browserTz,
+            activeDayStartLocal: prefs.activeDayStartLocal,
+            activeDayEndLocal: prefs.activeDayEndLocal,
+            quietHoursStartLocal: prefs.quietHoursStartLocal,
+            quietHoursEndLocal: prefs.quietHoursEndLocal,
+            energyPeakWindow: prefs.energyPeakWindow,
+            aiEnabled: prefs.aiEnabled,
+            personaPreset: prefs.personaPreset,
+            personalContextNote: prefs.personalContextNote,
+            morningRitualTimeLocal: prefs.morningRitualTimeLocal,
+            eveningRitualTimeLocal: prefs.eveningRitualTimeLocal,
+            enableMorningPush: prefs.enableMorningPush,
+            enableEveningPush: prefs.enableEveningPush,
+            enableAtRiskNudgePush: prefs.enableAtRiskNudgePush,
+            enableCalendarConflictPush: prefs.enableCalendarConflictPush,
+            enableWeeklyBriefPush: prefs.enableWeeklyBriefPush,
+            defaultBufferMinutes: prefs.defaultBufferMinutes,
+          })
+          .subscribe({
+            next: () => {
+              this.isUpdatingTimeZone.set(false);
+              const hasProposals = (this.schedule()?.proposedCount ?? 0) > 0;
+              this.loadSchedule(false);
+              const snackRef = this.snackBar.open(
+                hasProposals
+                  ? `Time zone updated to ${browserTz}. Re-run Propose Schedule for draft blocks.`
+                  : `Time zone updated to ${browserTz}.`,
+                hasProposals ? 'Re-propose' : 'Close',
+                { duration: 5000 },
+              );
+              if (hasProposals) {
+                snackRef.onAction().subscribe(() => this.proposeSchedule());
+              }
+            },
+            error: (err) => {
+              this.isUpdatingTimeZone.set(false);
+              this.snackBar.open(err?.error?.detail || 'Could not update time zone.', 'Close', {
+                duration: 3500,
+              });
+            },
+          });
+      },
+      error: (err) => {
+        this.isUpdatingTimeZone.set(false);
+        this.snackBar.open(err?.error?.detail || 'Could not load preferences.', 'Close', {
+          duration: 3500,
+        });
+      },
+    });
+  }
+
   protected formatTimeRange(startUtc: string, endUtc: string, isAllDay = false): string {
     if (isAllDay) {
       return 'All day';
     }
     const start = new Date(startUtc);
     const end = new Date(endUtc);
-    const opts: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+    const timeZone = this.safeIntlTimeZone(this.schedule()?.timeZoneId);
+    const opts: Intl.DateTimeFormatOptions = {
+      hour: 'numeric',
+      minute: '2-digit',
+      ...(timeZone ? { timeZone } : {}),
+    };
     return `${start.toLocaleTimeString(undefined, opts)} – ${end.toLocaleTimeString(undefined, opts)}`;
+  }
+
+  private detectBrowserTimeZone(): string | null {
+    try {
+      return Intl?.DateTimeFormat?.().resolvedOptions().timeZone ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private safeIntlTimeZone(tz: string | null | undefined): string | undefined {
+    const trimmed = tz?.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    try {
+      new Intl.DateTimeFormat(undefined, { timeZone: trimmed });
+      return trimmed;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private toDateOnlyInTimeZone(date: Date, timeZoneId?: string | null): string {
+    const safeTz = this.safeIntlTimeZone(timeZoneId);
+    if (!safeTz) {
+      return toDateOnly(date);
+    }
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: safeTz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(date);
+    } catch {
+      return toDateOnly(date);
+    }
   }
 
   private formatDayHeader(isoDate: string): string {

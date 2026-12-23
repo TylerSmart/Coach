@@ -108,14 +108,21 @@ public sealed class GoogleCalendarClient(
         }
 
         return payload
-            .Items.Select(i => new GoogleCalendarListItemDto(
-                i.Id,
-                i.Summary ?? i.Id,
-                i.BackgroundColor,
-                i.Primary ?? false,
-                false,
-                i.AccessRole
-            ))
+            .Items.Select(i =>
+            {
+                var summary =
+                    !string.IsNullOrWhiteSpace(i.SummaryOverride) ? i.SummaryOverride.Trim()
+                    : !string.IsNullOrWhiteSpace(i.Summary) ? i.Summary.Trim()
+                    : i.Id;
+                return new GoogleCalendarListItemDto(
+                    i.Id,
+                    summary,
+                    i.BackgroundColor,
+                    i.Primary ?? false,
+                    false,
+                    i.AccessRole
+                );
+            })
             .ToList();
     }
 
@@ -571,6 +578,7 @@ public sealed class GoogleCalendarClient(
     {
         public string Id { get; set; } = string.Empty;
         public string? Summary { get; set; }
+        public string? SummaryOverride { get; set; }
         public string? BackgroundColor { get; set; }
         public bool? Primary { get; set; }
         public string? AccessRole { get; set; }

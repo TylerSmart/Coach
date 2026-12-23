@@ -16,7 +16,13 @@ public sealed record LlmConnectionDto(
     int? DailyRequestQuota,
     string? LastTestStatus,
     DateTimeOffset? LastTestedAt,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? ApiKeyMasked,
+    bool EnableRateLimitSafeguards,
+    string DailyQuotaResetTimezone,
+    string DailyQuotaResetTime,
+    int ModelConfigurationCount,
+    DateTimeOffset ModifiedAt
 );
 
 public sealed record UpsertLlmConnectionRequest(
@@ -30,7 +36,19 @@ public sealed record UpsertLlmConnectionRequest(
     bool OllamaCpuOnly = false,
     [Range(1, 5)] int MaxConcurrentRequests = 1,
     [Range(1, 10000)] int? RequestsPerMinute = null,
-    [Range(1, 1000000)] int? DailyRequestQuota = null
+    [Range(1, 1000000)] int? DailyRequestQuota = null,
+    bool EnableRateLimitSafeguards = true,
+    [MaxLength(64)] string DailyQuotaResetTimezone = "UTC",
+    [MaxLength(10)] string DailyQuotaResetTime = "00:00"
+);
+
+public sealed record TestLlmConnectionRequest(
+    Guid? ConnectionId = null,
+    LlmProvider? Provider = null,
+    [MaxLength(500)] string? BaseUrl = null,
+    [MaxLength(1000)] string? ApiKey = null,
+    bool ClearApiKey = false,
+    int? TimeoutSeconds = null
 );
 
 public sealed record LlmModelConfigurationDto(
@@ -42,7 +60,15 @@ public sealed record LlmModelConfigurationDto(
     bool IsEnabled,
     int? MaxConcurrentRequests,
     int? RequestsPerMinute,
-    int? DailyRequestQuota
+    int? DailyRequestQuota,
+    LlmProvider Provider,
+    Guid DefaultProfileId,
+    int ProfileCount,
+    IReadOnlyList<CoachLlmWorkflow>? AssignedWorkflows,
+    int? OllamaGpuLayers,
+    string? DailyQuotaResetTimezone,
+    string? DailyQuotaResetTime,
+    DateTimeOffset ModifiedAt
 );
 
 public sealed record UpsertLlmModelConfigurationRequest(
@@ -52,7 +78,10 @@ public sealed record UpsertLlmModelConfigurationRequest(
     bool IsEnabled = true,
     [Range(1, 5)] int? MaxConcurrentRequests = null,
     [Range(1, 10000)] int? RequestsPerMinute = null,
-    [Range(1, 1000000)] int? DailyRequestQuota = null
+    [Range(1, 1000000)] int? DailyRequestQuota = null,
+    [Range(0, int.MaxValue)] int? OllamaGpuLayers = null,
+    [MaxLength(64)] string? DailyQuotaResetTimezone = null,
+    [MaxLength(10)] string? DailyQuotaResetTime = null
 );
 
 public sealed record LlmModelProfileDto(
@@ -66,18 +95,28 @@ public sealed record LlmModelProfileDto(
     double? TopP,
     int? TopK,
     int ContextWindowTokens,
-    int RequestTimeoutSeconds
+    int RequestTimeoutSeconds,
+    Guid ConnectionId,
+    LlmProvider Provider,
+    string Model,
+    string Summary,
+    IReadOnlyList<string>? Notes,
+    bool IsDefault,
+    IReadOnlyList<CoachLlmWorkflow>? AssignedWorkflows,
+    DateTimeOffset ModifiedAt
 );
 
 public sealed record UpsertLlmModelProfileRequest(
     [Required] Guid ModelConfigurationId,
-    [Required, MaxLength(120)] string Name,
+    [Required, MaxLength(150)] string Name,
     bool EnableThinking = false,
-    [Range(0.0, 2.0)] double? Temperature = 0.3,
+    [Range(0.0, 2.0)] double? Temperature = null,
     [Range(0.0, 1.0)] double? TopP = null,
-    [Range(1, 200)] int? TopK = null,
-    [Range(512, 131072)] int ContextWindowTokens = 8192,
-    [Range(10, 900)] int RequestTimeoutSeconds = 120
+    [Range(1, 1000)] int? TopK = null,
+    [Range(512, 131072)] int ContextWindowTokens = LlmProfileDefaults.DefaultContextWindowTokens,
+    [Range(5, 1800)] int RequestTimeoutSeconds = LlmProfileDefaults.DefaultRequestTimeoutSeconds,
+    [MaxLength(500)] string? Summary = null,
+    IReadOnlyList<string>? Notes = null
 );
 
 public sealed record LlmWorkflowAssignmentsDto(Guid? FastProfileId, Guid? ReasoningProfileId);
@@ -114,7 +153,7 @@ public sealed record EffectiveLlmProfileConfig(
     string OllamaKeepAlive,
     bool OllamaCpuOnly,
     bool EnableThinking,
-    double Temperature,
+    double? Temperature,
     double? TopP,
     int? TopK,
     int ContextWindowTokens,
@@ -124,7 +163,13 @@ public sealed record EffectiveLlmProfileConfig(
     int? DailyRequestQuota,
     int? ModelMaxConcurrentRequests,
     int? ModelRequestsPerMinute,
-    int? ModelDailyRequestQuota
+    int? ModelDailyRequestQuota,
+    bool EnableRateLimitSafeguards = true,
+    int? OllamaGpuLayers = null,
+    string DailyQuotaResetTimezone = "UTC",
+    string DailyQuotaResetTime = "00:00",
+    string? ModelDailyQuotaResetTimezone = null,
+    string? ModelDailyQuotaResetTime = null
 );
 
 public sealed record LlmChatMessage(string Role, string Content);
@@ -158,6 +203,11 @@ public interface ILlmSettingsService
 
     Task<LlmConnectionTestResultDto> ProbeAdHocAsync(
         UpsertLlmConnectionRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<LlmConnectionTestResultDto> TestConnectionAsync(
+        TestLlmConnectionRequest request,
         CancellationToken cancellationToken = default
     );
 

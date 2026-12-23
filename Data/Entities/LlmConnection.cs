@@ -20,11 +20,17 @@ public sealed class LlmConnection : IAuditable
 
     public bool OllamaCpuOnly { get; set; }
 
+    public bool EnableRateLimitSafeguards { get; set; } = true;
+
     public int MaxConcurrentRequests { get; set; } = 1;
 
     public int? RequestsPerMinute { get; set; }
 
     public int? DailyRequestQuota { get; set; }
+
+    public string DailyQuotaResetTimezone { get; set; } = "UTC";
+
+    public string DailyQuotaResetTime { get; set; } = "00:00";
 
     public string? LastTestStatus { get; set; }
 

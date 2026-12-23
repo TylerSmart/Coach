@@ -34,3 +34,11 @@ public enum ConflictResolutionAction
     SwitchToMinimumViable = 1,
     MarkPlannedSkip = 2,
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum GoalCalendarScopeMode
+{
+    Default = 0,
+    DefaultPlusAdditional = 1,
+    CustomOnly = 2,
+}

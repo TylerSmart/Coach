@@ -356,4 +356,34 @@ public sealed class CoachCoreIntegrationTests
         Assert.AreEqual("06:30", reloaded.PreferredWindows[0].StartLocal);
         Assert.AreEqual("22:30", reloaded.PreferredWindows[1].EndLocal);
     }
+
+    [TestMethod]
+    public async Task CreateHabit_AllowsExplicitNullBufferMinutes_DefaultsToZero()
+    {
+        await RegisterAndAuthenticateAsync(_client, "nullbuf@example.com", "nullbufuser");
+
+        using var content = new StringContent(
+            """
+            {
+              "title": "Nightly Prayer & Scripture Study",
+              "kind": "Build",
+              "cadenceType": "Daily",
+              "estimatedMinutes": 5,
+              "bufferMinutes": null,
+              "autoScheduleEnabled": true
+            }
+            """,
+            System.Text.Encoding.UTF8,
+            "application/json"
+        );
+
+        var resp = await _client.PostAsync("/api/habits", content);
+        Assert.AreEqual(HttpStatusCode.Created, resp.StatusCode);
+
+        var created = await resp.Content.ReadFromJsonAsync<HabitDto>();
+        Assert.IsNotNull(created);
+        Assert.AreEqual("Nightly Prayer & Scripture Study", created.Title);
+        Assert.AreEqual(0, created.BufferMinutes);
+        Assert.AreEqual(5, created.EstimatedMinutes);
+    }
 }

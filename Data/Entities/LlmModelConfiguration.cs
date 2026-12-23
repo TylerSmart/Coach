@@ -12,11 +12,17 @@ public sealed class LlmModelConfiguration : IAuditable
 
     public bool IsEnabled { get; set; } = true;
 
+    public int? OllamaGpuLayers { get; set; }
+
     public int? MaxConcurrentRequests { get; set; }
 
     public int? RequestsPerMinute { get; set; }
 
     public int? DailyRequestQuota { get; set; }
+
+    public string? DailyQuotaResetTimezone { get; set; }
+
+    public string? DailyQuotaResetTime { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 

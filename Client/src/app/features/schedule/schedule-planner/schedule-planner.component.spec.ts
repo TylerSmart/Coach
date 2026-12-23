@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { DayScheduleDto } from '../../../core/models/coach.models';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
+import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
 import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
@@ -75,12 +76,42 @@ describe('SchedulePlannerComponent', () => {
       notifyScheduleChanged: vi.fn(),
     };
 
+    const defaultPrefs = {
+      timeZoneId: 'UTC',
+      activeDayStartLocal: '07:00',
+      activeDayEndLocal: '22:00',
+      quietHoursStartLocal: '22:30',
+      quietHoursEndLocal: '06:30',
+      energyPeakWindow: 'Morning',
+      aiEnabled: true,
+      personaPreset: 'SupportivePragmatic',
+      personalContextNote: null,
+      morningRitualTimeLocal: '07:30',
+      eveningRitualTimeLocal: '20:30',
+      enableMorningPush: true,
+      enableEveningPush: true,
+      enableAtRiskNudgePush: true,
+      enableCalendarConflictPush: true,
+      enableWeeklyBriefPush: true,
+      defaultBufferMinutes: 5,
+      modifiedAt: '2026-12-01T00:00:00Z',
+    };
+
     await TestBed.configureTestingModule({
       imports: [SchedulePlannerComponent],
       providers: [
         provideRouter([]),
         { provide: ScheduleService, useValue: mockScheduleService },
         { provide: CalendarService, useValue: { syncNow: vi.fn().mockReturnValue(of({})) } },
+        {
+          provide: CoachPreferencesService,
+          useValue: {
+            getPreferences: vi.fn().mockReturnValue(of(defaultPrefs)),
+            updatePreferences: vi
+              .fn()
+              .mockReturnValue(of({ ...defaultPrefs, timeZoneId: 'America/Denver' })),
+          },
+        },
         {
           provide: CoachAiService,
           useValue: { getScheduleAdvice: vi.fn(), respondToProposal: vi.fn() },
@@ -115,5 +146,82 @@ describe('SchedulePlannerComponent', () => {
       blockIds: ['b-1'],
       syncToGoogleCalendar: true,
     });
+  });
+
+  it('switches 7-day mode to horizontal board with 7 day columns', () => {
+    const scheduleSvc = TestBed.inject(ScheduleService) as unknown as {
+      getSchedule: ReturnType<typeof vi.fn>;
+    };
+    const start = component['startDate']();
+    const baseParts = start.split('-').map(Number);
+    const endDt = new Date(baseParts[0], baseParts[1] - 1, baseParts[2] + 6);
+    const end = `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${String(endDt.getDate()).padStart(2, '0')}`;
+    scheduleSvc.getSchedule.mockReturnValue(
+      of({
+        startDate: start,
+        endDate: end,
+        timeZoneId: 'America/Denver',
+        blocks: [],
+        externalEvents: [],
+        unplacedItems: [],
+        proposedCount: 0,
+        conflictCount: 0,
+      }),
+    );
+
+    component['setViewDays'](7);
+    fixture.detectChanges();
+
+    const container = fixture.nativeElement.querySelector(
+      '[data-testid="schedule-days-container"]',
+    ) as HTMLElement;
+    expect(container.classList.contains('days-board')).toBe(true);
+    expect(fixture.nativeElement.querySelectorAll('.day-card').length).toBe(7);
+  });
+
+  it('formats times in schedule timeZoneId and updates timezone from mismatch banner', () => {
+    const prefsSvc = TestBed.inject(CoachPreferencesService) as unknown as {
+      updatePreferences: ReturnType<typeof vi.fn>;
+    };
+    component['schedule'].set({
+      startDate: '2026-12-22',
+      endDate: '2026-12-22',
+      timeZoneId: 'America/Denver',
+      blocks: [],
+      externalEvents: [],
+      unplacedItems: [],
+      proposedCount: 0,
+      conflictCount: 0,
+    });
+    const formatted = component['formatTimeRange'](
+      '2026-12-23T02:00:00Z',
+      '2026-12-23T03:00:00Z',
+    ).replace(/\s+/g, ' ');
+    expect(formatted).toContain('7:00 PM');
+    expect(formatted).toContain('8:00 PM');
+
+    // Simulate backend on UTC while browser is America/Denver
+    (component as unknown as { browserTimeZone: string | null }).browserTimeZone = 'America/Denver';
+    component['schedule'].set({
+      startDate: '2026-12-22',
+      endDate: '2026-12-22',
+      timeZoneId: 'UTC',
+      blocks: [],
+      externalEvents: [],
+      unplacedItems: [],
+      proposedCount: 0,
+      conflictCount: 0,
+    });
+    fixture.detectChanges();
+
+    const switchBtn = fixture.nativeElement.querySelector(
+      '[data-testid="switch-browser-tz-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(switchBtn).toBeTruthy();
+    switchBtn!.click();
+
+    expect(prefsSvc.updatePreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ timeZoneId: 'America/Denver' }),
+    );
   });
 });

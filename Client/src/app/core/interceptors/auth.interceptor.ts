@@ -45,6 +45,12 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   if (token) {
     setHeaders['Authorization'] = `Bearer ${token}`;
   }
+  if (isApiRequest) {
+    const tz = Intl?.DateTimeFormat?.().resolvedOptions().timeZone;
+    if (tz) {
+      setHeaders['X-Coach-TimeZone'] = tz;
+    }
+  }
   if (bypassSw) {
     setHeaders['ngsw-bypass'] = 'true';
   }

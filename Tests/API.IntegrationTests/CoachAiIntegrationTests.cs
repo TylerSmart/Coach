@@ -123,6 +123,105 @@ public sealed class CoachAiIntegrationTests
     }
 
     [TestMethod]
+    public async Task LocalRoastParity_AutoCreatesUndeletableDefaultsProfile_MasksApiKey_AndSupportsConnectionTest()
+    {
+        await RegisterAndAuthorizeAsync(_adminClient, "parityadmin@example.com", "parityadmin");
+
+        var connResp = await _adminClient.PostAsJsonAsync(
+            "/api/admin/llm/connections",
+            new UpsertLlmConnectionRequest(
+                Name: "Local Studio",
+                Provider: LlmProvider.OpenAiCompatible,
+                BaseUrl: "http://192.168.1.50:1234",
+                ApiKey: "secret-key-9876",
+                MaxConcurrentRequests: 2,
+                EnableRateLimitSafeguards: false,
+                DailyQuotaResetTimezone: "America/Los_Angeles",
+                DailyQuotaResetTime: "01:00"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, connResp.StatusCode);
+        var conn = (await connResp.Content.ReadFromJsonAsync<LlmConnectionDto>())!;
+        Assert.IsNotNull(conn.ApiKeyMasked);
+        StringAssert.Contains(conn.ApiKeyMasked, "9876");
+        Assert.DoesNotContain("secret-key-", conn.ApiKeyMasked);
+        Assert.IsFalse(conn.EnableRateLimitSafeguards);
+        Assert.AreEqual("America/Los_Angeles", conn.DailyQuotaResetTimezone);
+        Assert.AreEqual("01:00", conn.DailyQuotaResetTime);
+
+        // Test connection endpoint using saved ConnectionId
+        var testResp = await _adminClient.PostAsJsonAsync(
+            "/api/admin/llm/connections/test",
+            new TestLlmConnectionRequest(
+                ConnectionId: conn.Id,
+                Provider: LlmProvider.OpenAiCompatible,
+                BaseUrl: "http://192.168.1.50:1234"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, testResp.StatusCode);
+        var testResult = (await testResp.Content.ReadFromJsonAsync<LlmConnectionTestResultDto>())!;
+        Assert.IsTrue(testResult.IsReachable);
+        CollectionAssert.Contains(testResult.Models.ToList(), "qwen2.5:14b");
+
+        // Creating a model auto-creates the undeletable "Defaults" profile + preserves GPU layers & quota schedule
+        var modelResp = await _adminClient.PostAsJsonAsync(
+            "/api/admin/llm/models",
+            new UpsertLlmModelConfigurationRequest(
+                conn.Id,
+                "qwen2.5:14b",
+                "Qwen 14B",
+                OllamaGpuLayers: 24,
+                DailyQuotaResetTimezone: "America/Denver",
+                DailyQuotaResetTime: "02:30"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, modelResp.StatusCode);
+        var model = (await modelResp.Content.ReadFromJsonAsync<LlmModelConfigurationDto>())!;
+        Assert.AreNotEqual(Guid.Empty, model.DefaultProfileId);
+        Assert.AreEqual(1, model.ProfileCount);
+        Assert.AreEqual(24, model.OllamaGpuLayers);
+        Assert.AreEqual("America/Denver", model.DailyQuotaResetTimezone);
+        Assert.AreEqual("02:30", model.DailyQuotaResetTime);
+
+        var overview = await _adminClient.GetFromJsonAsync<LlmSettingsOverviewDto>(
+            "/api/admin/llm"
+        );
+        Assert.IsNotNull(overview);
+        var defaultsProfile = overview.Profiles.FirstOrDefault(p => p.Id == model.DefaultProfileId);
+        Assert.IsNotNull(defaultsProfile);
+        Assert.IsTrue(defaultsProfile.IsDefault);
+        Assert.AreEqual(LlmProfileDefaults.DefaultDisplayName, defaultsProfile.Name);
+
+        // Cannot delete Defaults profile -> 409 Conflict
+        var delDefaultResp = await _adminClient.DeleteAsync(
+            $"/api/admin/llm/profiles/{defaultsProfile.Id}"
+        );
+        Assert.AreEqual(HttpStatusCode.Conflict, delDefaultResp.StatusCode);
+
+        // Cannot rename Defaults profile -> 400 BadRequest
+        var renameDefaultResp = await _adminClient.PutAsJsonAsync(
+            $"/api/admin/llm/profiles/{defaultsProfile.Id}",
+            new UpsertLlmModelProfileRequest(model.Id, "Renamed Profile")
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, renameDefaultResp.StatusCode);
+
+        // Tuning updates on Defaults profile (keeping "Defaults" name) succeed -> 200 OK
+        var tuneDefaultResp = await _adminClient.PutAsJsonAsync(
+            $"/api/admin/llm/profiles/{defaultsProfile.Id}",
+            new UpsertLlmModelProfileRequest(
+                model.Id,
+                LlmProfileDefaults.DefaultDisplayName,
+                Temperature: 0.45,
+                Summary: "Tuned defaults"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, tuneDefaultResp.StatusCode);
+        var tuned = (await tuneDefaultResp.Content.ReadFromJsonAsync<LlmModelProfileDto>())!;
+        Assert.AreEqual(0.45, tuned.Temperature);
+        Assert.AreEqual("Tuned defaults", tuned.Summary);
+    }
+
+    [TestMethod]
     public async Task OfflineLlmHostResilience_ArchitectReview_BriefProposals_AndChatProposalsWorkSafely()
     {
         await RegisterAndAuthorizeAsync(_adminClient, "aiowner@example.com", "aiowner");

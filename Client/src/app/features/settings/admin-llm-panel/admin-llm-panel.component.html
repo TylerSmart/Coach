@@ -1,271 +1,380 @@
-<div class="admin-llm-stack" data-testid="admin-llm-panel">
+<div class="admin-llm-wrapper" data-testid="admin-llm-panel">
   @if (isLoading()) {
-    <div class="loading-box">
-      <mat-spinner diameter="28"></mat-spinner>
-      <span>Loading local LLM connections...</span>
+    <div class="loading-state">
+      <mat-spinner diameter="36"></mat-spinner>
+      <p>Loading LLM configuration...</p>
     </div>
-  } @else if (overview(); as data) {
-    <!-- Workflow Assignments -->
-    <mat-card class="llm-card">
-      <h2>Workflow Assignments</h2>
-      <p class="subtitle">
-        Assign profiles for <strong>Fast</strong> (Coach Chat, SOS Rescue, Ritual Briefings,
-        Schedule Advice) and <strong>Reasoning</strong> (Goal Architect, Weekly Coaching Briefs).
-      </p>
+  } @else {
+    <mat-card class="llm-workspace-card">
+      @if (errorMessage()) {
+        <div class="error-banner" role="alert">
+          <mat-icon>error_outline</mat-icon>
+          <span>{{ errorMessage() }}</span>
+        </div>
+      }
 
-      <form class="workflow-grid" [formGroup]="workflowForm" (ngSubmit)="saveWorkflows()">
-        <mat-form-field appearance="outline">
-          <mat-label>Fast Workflow Profile</mat-label>
-          <mat-select formControlName="fastProfileId" data-testid="fast-workflow-select">
-            <mat-option [value]="null">Unassigned</mat-option>
-            @for (p of data.profiles; track p.id) {
-              <mat-option [value]="p.id"
-                >{{ p.connectionName }} · {{ p.modelName }} ({{ p.name }})</mat-option
-              >
-            }
-          </mat-select>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline">
-          <mat-label>Reasoning Workflow Profile</mat-label>
-          <mat-select formControlName="reasoningProfileId" data-testid="reasoning-workflow-select">
-            <mat-option [value]="null">Fallback to Fast / Unassigned</mat-option>
-            @for (p of data.profiles; track p.id) {
-              <mat-option [value]="p.id"
-                >{{ p.connectionName }} · {{ p.modelName }} ({{ p.name }})</mat-option
-              >
-            }
-          </mat-select>
-        </mat-form-field>
-
-        <button mat-flat-button color="primary" type="submit" data-testid="save-workflows-btn">
-          Save Workflow Assignments
-        </button>
-      </form>
-    </mat-card>
-
-    <!-- Connections -->
-    <mat-card class="llm-card">
-      <h2>LLM Connections (Ollama / OpenAI-Compatible LAN Hosts)</h2>
-      <form
-        class="form-grid"
-        [formGroup]="connForm"
-        #connFormDir="ngForm"
-        (ngSubmit)="createConnection(connFormDir)"
+      <mat-tab-group
+        animationDuration="150ms"
+        [selectedIndex]="selectedTabIndex()"
+        (selectedIndexChange)="selectedTabIndex.set($event)"
+        mat-stretch-tabs="false"
+        class="settings-tabs"
       >
-        <mat-form-field appearance="outline">
-          <mat-label>Connection name</mat-label>
-          <input
-            matInput
-            formControlName="name"
-            data-testid="llm-conn-name"
-            placeholder="e.g. Home GPU Ollama"
-          />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Provider</mat-label>
-          <mat-select formControlName="provider">
-            <mat-option value="Ollama">Ollama</mat-option>
-            <mat-option value="OpenAiCompatible">OpenAI-Compatible (/v1)</mat-option>
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="span-2">
-          <mat-label>Base URL</mat-label>
-          <input
-            matInput
-            formControlName="baseUrl"
-            data-testid="llm-conn-url"
-            placeholder="http://192.168.1.50:11434"
-          />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>API key (optional)</mat-label>
-          <input matInput type="password" formControlName="apiKey" />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Max concurrent requests</mat-label>
-          <input matInput type="number" min="1" max="5" formControlName="maxConcurrentRequests" />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Ollama keep_alive</mat-label>
-          <input matInput formControlName="ollamaKeepAlive" />
-        </mat-form-field>
-        <div class="toggle-cell">
-          <mat-slide-toggle formControlName="ollamaCpuOnly">Ollama CPU-only mode</mat-slide-toggle>
-        </div>
-
-        <div class="span-2 action-end">
-          <button
-            mat-flat-button
-            color="primary"
-            type="submit"
-            data-testid="add-llm-conn-btn"
-            [disabled]="isWorking()"
+        <!-- TAB 1: Workflows -->
+        <mat-tab label="Workflows">
+          <form
+            [formGroup]="workflowForm"
+            class="tab-body settings-form"
+            (ngSubmit)="saveWorkflows()"
           >
-            <mat-icon>add</mat-icon>
-            <span>Add Connection</span>
-          </button>
-        </div>
-      </form>
+            <p class="tab-description">
+              Choose which saved model profile handles each Coach AI workflow. Profiles are grouped
+              by model and connection so both workflows can share one connection's rate limits with
+              different thinking, temperature, or timeout presets.
+            </p>
 
-      @if (data.connections.length > 0) {
-        <div class="item-list">
-          @for (conn of data.connections; track conn.id) {
-            <div class="item-row" [attr.data-testid]="'llm-conn-row-' + conn.name">
-              <div class="item-copy">
-                <strong>{{ conn.name }} · {{ conn.provider }}</strong>
-                <span class="meta">
-                  {{ conn.baseUrl }} · Concurrency {{ conn.maxConcurrentRequests }} ·
-                  {{ conn.hasApiKey ? 'API Key stored' : 'No key' }}
-                </span>
-                @if (conn.lastTestStatus) {
-                  <span class="meta">
-                    Last test: {{ conn.lastTestStatus }} ({{ conn.lastTestedAt | date: 'short' }})
-                  </span>
-                }
+            @if (configurations().length === 0) {
+              <div class="empty-profiles-state">
+                <mat-icon>tune</mat-icon>
+                <p>No saved models yet. Add a connection, then save a model from it.</p>
+                <div class="empty-state-actions">
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="selectedTabIndex.set(tabs.connections)"
+                    data-testid="workflows-go-connections-btn"
+                  >
+                    <mat-icon>dns</mat-icon>
+                    <span>Connections</span>
+                  </button>
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="selectedTabIndex.set(tabs.models)"
+                    data-testid="workflows-go-models-btn"
+                  >
+                    <mat-icon>memory</mat-icon>
+                    <span>Models</span>
+                  </button>
+                </div>
               </div>
-              <div class="item-actions">
-                <button
-                  mat-stroked-button
-                  type="button"
-                  [disabled]="isWorking()"
-                  (click)="probeConnection(conn)"
+            }
+
+            <!-- Fast Workflow -->
+            <div class="workflow-assignment">
+              <mat-form-field appearance="outline" class="form-field full-width">
+                <mat-label>Fast workflow</mat-label>
+                <mat-select formControlName="fastProfileId" data-testid="fast-workflow-select">
+                  <mat-select-trigger>
+                    @if (fastProfile(); as selected) {
+                      {{ selected.modelName }} &mdash; {{ selected.name }}
+                    } @else {
+                      Not assigned (AI coaching off)
+                    }
+                  </mat-select-trigger>
+                  <mat-option value="">Not assigned (AI coaching off)</mat-option>
+                  @for (group of profileGroups(); track group.configuration.id) {
+                    <mat-optgroup [label]="group.configuration.displayName">
+                      @for (profile of group.profiles; track profile.id) {
+                        <mat-option [value]="profile.id">{{ profile.name }}</mat-option>
+                      }
+                    </mat-optgroup>
+                  }
+                </mat-select>
+                <mat-hint>
+                  Powers quick Coach Chat replies, SOS Rescue pep talks, ritual briefings, and
+                  schedule advice.
+                </mat-hint>
+              </mat-form-field>
+              @if (fastProfile(); as profile) {
+                <p class="assignment-detail" data-testid="workflow-fast-detail">
+                  {{ profile.model || profile.modelName }} on {{ profile.connectionName }} &middot;
+                  Profile: {{ profile.name }}
+                </p>
+              }
+            </div>
+
+            <!-- Reasoning Workflow -->
+            <div class="workflow-assignment">
+              <mat-form-field appearance="outline" class="form-field full-width">
+                <mat-label>Reasoning workflow (optional)</mat-label>
+                <mat-select
+                  formControlName="reasoningProfileId"
+                  data-testid="reasoning-workflow-select"
                 >
-                  <mat-icon>network_check</mat-icon>
-                  <span>Test &amp; Fetch Models</span>
-                </button>
+                  <mat-select-trigger>
+                    @if (reasoningProfile(); as selected) {
+                      {{ selected.modelName }} &mdash; {{ selected.name }}
+                    } @else {
+                      Not assigned (falls back to Fast)
+                    }
+                  </mat-select-trigger>
+                  <mat-option value="">Not assigned (falls back to Fast)</mat-option>
+                  @for (group of profileGroups(); track group.configuration.id) {
+                    <mat-optgroup [label]="group.configuration.displayName">
+                      @for (profile of group.profiles; track profile.id) {
+                        <mat-option [value]="profile.id">{{ profile.name }}</mat-option>
+                      }
+                    </mat-optgroup>
+                  }
+                </mat-select>
+                <mat-hint>
+                  Handles deep planning for Goal Architect and Weekly Coaching Briefs. Falls back to
+                  Fast when unassigned.
+                </mat-hint>
+              </mat-form-field>
+              @if (reasoningProfile(); as profile) {
+                <p class="assignment-detail" data-testid="workflow-reasoning-detail">
+                  {{ profile.model || profile.modelName }} on {{ profile.connectionName }} &middot;
+                  Profile: {{ profile.name }}
+                </p>
+              }
+              @if (reasoningMatchesFast()) {
+                <p class="assignment-detail" role="status">
+                  Reasoning uses the same profile as Fast. Pick a stronger model or enable thinking
+                  on a separate profile for deeper planning.
+                </p>
+              }
+            </div>
+
+            <div class="workflow-actions">
+              <button
+                mat-flat-button
+                color="primary"
+                type="submit"
+                [disabled]="workflowForm.invalid || isSaving()"
+                data-testid="save-workflows-btn"
+              >
+                @if (isSaving()) {
+                  <mat-spinner diameter="18" class="inline-spinner"></mat-spinner>
+                }
+                <span>{{ isSaving() ? 'Saving...' : 'Save Workflows' }}</span>
+              </button>
+            </div>
+          </form>
+        </mat-tab>
+
+        <!-- TAB 2: Connections -->
+        <mat-tab label="Connections">
+          <app-llm-connections-panel
+            [connections]="connections()"
+            [configurations]="configurations()"
+            (changed)="reloadCatalog()"
+          />
+        </mat-tab>
+
+        <!-- TAB 3: Models -->
+        <mat-tab label="Models">
+          <app-llm-model-configurations-panel
+            [connections]="connections()"
+            [configurations]="configurations()"
+            (changed)="reloadCatalog()"
+            (addConnectionRequested)="selectedTabIndex.set(tabs.connections)"
+          />
+        </mat-tab>
+
+        <!-- TAB 4: Profiles -->
+        <mat-tab label="Profiles">
+          <div class="tab-body">
+            <div class="profiles-header-bar">
+              <div class="profiles-header-title">
+                <h3>Model Profiles</h3>
+                <p class="tab-description">
+                  Each saved model gets its own undeletable Defaults profile automatically. Add
+                  custom profiles under any model for specialized thinking, temperature, or timeout
+                  settings.
+                </p>
+              </div>
+              <div class="profiles-header-actions">
                 <button
-                  mat-icon-button
+                  mat-flat-button
+                  color="primary"
                   type="button"
-                  class="btn-destructive-icon"
-                  aria-label="Delete connection"
-                  (click)="deleteConnection(conn.id)"
+                  (click)="startAddProfile()"
+                  [disabled]="isSavingProfile() || configurations().length === 0"
+                  data-testid="add-profile-btn"
                 >
-                  <mat-icon>delete</mat-icon>
+                  <mat-icon>add</mat-icon>
+                  <span>Add Profile</span>
                 </button>
               </div>
             </div>
 
-            @if (probeResult()?.connectionId === conn.id && probeResult()?.result; as pr) {
-              @if (pr.models.length > 0) {
-                <div class="discovered-box">
-                  <span class="meta">Discovered models (click to add):</span>
-                  <div class="discovered-chips">
-                    @for (m of pr.models; track m) {
-                      <button
-                        mat-stroked-button
-                        type="button"
-                        (click)="quickAddDiscoveredModel(conn.id, m)"
-                      >
-                        + {{ m }}
-                      </button>
+            @if (profileCrudError()) {
+              <div class="error-banner" role="alert">
+                <mat-icon>error_outline</mat-icon>
+                <span>{{ profileCrudError() }}</span>
+              </div>
+            }
+
+            <div class="profiles-list" data-testid="profile-cards-list">
+              @for (section of modelProfileSections(); track section.configuration.id) {
+                <section
+                  class="profile-model-group"
+                  [attr.data-testid]="'profile-model-group-' + section.configuration.id"
+                >
+                  <div class="profile-model-group-header">
+                    <div class="profile-model-group-ident">
+                      <h4 class="profile-model-group-title">
+                        {{ section.configuration.displayName }}
+                      </h4>
+                      <span class="profile-model-group-tag">{{
+                        section.configuration.modelName
+                      }}</span>
+                    </div>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      (click)="startAddProfile(section.configuration.id)"
+                      [disabled]="isSavingProfile()"
+                      [attr.data-testid]="'add-profile-for-model-' + section.configuration.id"
+                    >
+                      <mat-icon>add</mat-icon>
+                      <span>Add Profile</span>
+                    </button>
+                  </div>
+
+                  <div class="profile-model-group-cards">
+                    @for (profile of section.profiles; track profile.id) {
+                      <div class="profile-card" [attr.data-testid]="'profile-card-' + profile.id">
+                        <div class="profile-card-header">
+                          <div class="profile-card-ident">
+                            <h5 class="profile-card-title">{{ profile.name }}</h5>
+                          </div>
+                          <div class="profile-card-header-trailing">
+                            <div class="card-badges">
+                              @if (profile.isDefault) {
+                                <span class="profile-badge-default profile-badge-standard">
+                                  Default
+                                </span>
+                              }
+                              @for (workflow of profile.assignedWorkflows; track workflow) {
+                                <span class="workflow-badge">{{ workflow }}</span>
+                              }
+                            </div>
+                            <button
+                              mat-icon-button
+                              type="button"
+                              class="card-menu-btn"
+                              [matMenuTriggerFor]="profileMenu"
+                              [attr.aria-label]="'Options for profile ' + profile.name"
+                              matTooltip="Profile options"
+                              [attr.data-testid]="'profile-actions-menu-' + profile.id"
+                            >
+                              <mat-icon>more_vert</mat-icon>
+                            </button>
+                            <mat-menu #profileMenu="matMenu" xPosition="before">
+                              <button
+                                mat-menu-item
+                                type="button"
+                                class="duplicate-card-btn"
+                                (click)="duplicateProfile(profile)"
+                                [attr.aria-label]="'Duplicate profile ' + profile.name"
+                                [attr.data-testid]="'duplicate-profile-' + profile.id"
+                              >
+                                <mat-icon>content_copy</mat-icon>
+                                <span>Duplicate Profile</span>
+                              </button>
+                              <button
+                                mat-menu-item
+                                type="button"
+                                class="edit-card-btn"
+                                (click)="startEditProfile(profile)"
+                                [attr.aria-label]="'Edit profile ' + profile.name"
+                                [attr.data-testid]="'edit-profile-' + profile.id"
+                              >
+                                <mat-icon>edit</mat-icon>
+                                <span>Edit Profile</span>
+                              </button>
+                              @if (!profile.isDefault) {
+                                <mat-divider></mat-divider>
+                                <button
+                                  mat-menu-item
+                                  type="button"
+                                  class="delete-card-btn destructive-menu-item"
+                                  (click)="deleteProfile(profile)"
+                                  [attr.aria-label]="'Delete profile ' + profile.name"
+                                  [attr.data-testid]="'delete-profile-' + profile.id"
+                                >
+                                  <mat-icon>delete</mat-icon>
+                                  <span>Delete Profile</span>
+                                </button>
+                              }
+                            </mat-menu>
+                          </div>
+                        </div>
+
+                        @if (profile.summary) {
+                          <p class="profile-card-summary">{{ profile.summary }}</p>
+                        }
+
+                        <div class="profile-chips">
+                          @if (!profile.provider || profile.provider === 'Ollama') {
+                            <span class="profile-chip">
+                              Context: {{ profile.contextWindowTokens }}
+                            </span>
+                          }
+                          <span class="profile-chip">
+                            Timeout: {{ profile.requestTimeoutSeconds }}s
+                          </span>
+                          <span class="profile-chip">
+                            Thinking: {{ profile.enableThinking ? 'On' : 'Off' }}
+                          </span>
+                          @if (profile.temperature !== null && profile.temperature !== undefined) {
+                            <span class="profile-chip">Temp: {{ profile.temperature }}</span>
+                          }
+                          @if (profile.topP !== null && profile.topP !== undefined) {
+                            <span class="profile-chip">Top P: {{ profile.topP }}</span>
+                          }
+                          @if (profile.topK !== null && profile.topK !== undefined) {
+                            <span class="profile-chip">Top K: {{ profile.topK }}</span>
+                          }
+                        </div>
+
+                        @if (profile.notes && profile.notes.length > 0) {
+                          <ul class="profile-card-notes">
+                            @for (note of profile.notes; track note) {
+                              <li>{{ note }}</li>
+                            }
+                          </ul>
+                        }
+                      </div>
                     }
+                  </div>
+                </section>
+              } @empty {
+                <div class="empty-profiles-state" data-testid="profiles-empty-state">
+                  <mat-icon>tune</mat-icon>
+                  <p>
+                    No profiles yet. Add a saved model first and its Defaults profile will be
+                    created automatically.
+                  </p>
+                  <div class="empty-state-actions">
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      (click)="selectedTabIndex.set(tabs.connections)"
+                      data-testid="profiles-go-connections-btn"
+                    >
+                      <mat-icon>dns</mat-icon>
+                      <span>Connections</span>
+                    </button>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      (click)="selectedTabIndex.set(tabs.models)"
+                      data-testid="profiles-go-models-btn"
+                    >
+                      <mat-icon>memory</mat-icon>
+                      <span>Models</span>
+                    </button>
                   </div>
                 </div>
               }
-            }
-          }
-        </div>
-      }
-    </mat-card>
-
-    <!-- Model Configurations & Profiles -->
-    <mat-card class="llm-card">
-      <h2>Models &amp; Inference Profiles</h2>
-
-      <form
-        class="inline-form"
-        [formGroup]="modelForm"
-        #modelFormDir="ngForm"
-        (ngSubmit)="createModel(modelFormDir)"
-      >
-        <mat-form-field appearance="outline">
-          <mat-label>Connection</mat-label>
-          <mat-select formControlName="llmConnectionId">
-            @for (conn of data.connections; track conn.id) {
-              <mat-option [value]="conn.id">{{ conn.name }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Model identifier</mat-label>
-          <input
-            matInput
-            formControlName="modelName"
-            data-testid="llm-model-name"
-            placeholder="e.g. qwen2.5:14b"
-          />
-        </mat-form-field>
-        <button matButton="tonal" type="submit" data-testid="add-llm-model-btn">Add Model</button>
-      </form>
-
-      <form
-        class="form-grid"
-        [formGroup]="profileForm"
-        #profileFormDir="ngForm"
-        (ngSubmit)="createProfile(profileFormDir)"
-      >
-        <mat-form-field appearance="outline">
-          <mat-label>Model</mat-label>
-          <mat-select formControlName="modelConfigurationId">
-            @for (m of data.models; track m.id) {
-              <mat-option [value]="m.id">{{ m.connectionName }} · {{ m.displayName }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Profile name</mat-label>
-          <input
-            matInput
-            formControlName="name"
-            data-testid="llm-profile-name"
-            placeholder="e.g. Fast Chat"
-          />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Temperature</mat-label>
-          <input matInput type="number" step="0.1" formControlName="temperature" />
-        </mat-form-field>
-        <mat-form-field appearance="outline">
-          <mat-label>Context window (tokens)</mat-label>
-          <input matInput type="number" formControlName="contextWindowTokens" />
-        </mat-form-field>
-        <div class="toggle-cell">
-          <mat-slide-toggle formControlName="enableThinking">
-            Enable reasoning tokens (think)
-          </mat-slide-toggle>
-        </div>
-        <div class="action-end">
-          <button matButton="tonal" type="submit" data-testid="add-llm-profile-btn">
-            Add Profile
-          </button>
-        </div>
-      </form>
-
-      @if (data.profiles.length > 0) {
-        <div class="item-list">
-          @for (p of data.profiles; track p.id) {
-            <div class="item-row">
-              <div class="item-copy">
-                <strong>{{ p.name }}</strong>
-                <span class="meta">
-                  {{ p.connectionName }} · {{ p.modelName }} · Temp {{ p.temperature }} · Ctx
-                  {{ p.contextWindowTokens }} · {{ p.enableThinking ? 'Thinking ON' : 'Direct' }}
-                </span>
-              </div>
-              <button
-                mat-icon-button
-                type="button"
-                class="btn-destructive-icon"
-                aria-label="Delete profile"
-                (click)="deleteProfile(p.id)"
-              >
-                <mat-icon>delete</mat-icon>
-              </button>
             </div>
-          }
-        </div>
-      }
+          </div>
+        </mat-tab>
+      </mat-tab-group>
     </mat-card>
   }
 </div>

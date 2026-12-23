@@ -107,6 +107,23 @@
                         </span>
                       }
                       <span class="pill-chip">{{ goal.status }}</span>
+                      @if (goal.calendarConflictMode === 'DefaultPlusAdditional') {
+                        <span
+                          class="pill-chip"
+                          [attr.data-testid]="'goal-calendar-badge-' + goal.id"
+                        >
+                          <mat-icon aria-hidden="true">calendar_month</mat-icon>
+                          +{{ goal.conflictCalendarIds?.length ?? 0 }} calendar(s)
+                        </span>
+                      } @else if (goal.calendarConflictMode === 'CustomOnly') {
+                        <span
+                          class="pill-chip"
+                          [attr.data-testid]="'goal-calendar-badge-' + goal.id"
+                        >
+                          <mat-icon aria-hidden="true">calendar_month</mat-icon>
+                          {{ goal.conflictCalendarIds?.length ?? 0 }} custom cal(s)
+                        </span>
+                      }
                     </div>
                     <div class="card-btns">
                       <button

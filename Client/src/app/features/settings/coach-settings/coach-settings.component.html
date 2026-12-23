@@ -28,6 +28,12 @@
               <mat-form-field appearance="outline" class="tz-field">
                 <mat-label>Time zone</mat-label>
                 <input matInput formControlName="timeZoneId" />
+                @if (showUtcMismatchHint() && browserTimeZone) {
+                  <mat-hint>
+                    Browser time zone is <strong>{{ browserTimeZone }}</strong
+                    >. Click &ldquo;Use Browser Time Zone&rdquo; so habits schedule in local time.
+                  </mat-hint>
+                }
               </mat-form-field>
               <button mat-stroked-button type="button" (click)="detectBrowserTimeZone()">
                 Use Browser Time Zone

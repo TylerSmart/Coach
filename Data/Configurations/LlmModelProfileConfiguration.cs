@@ -11,7 +11,10 @@ public sealed class LlmModelProfileConfiguration : IEntityTypeConfiguration<LlmM
         builder.ToTable("LlmModelProfiles");
         builder.HasKey(p => p.Id);
 
-        builder.Property(p => p.Name).IsRequired().HasMaxLength(120);
+        builder.Property(p => p.Name).IsRequired().HasMaxLength(150);
+        builder.Property(p => p.Summary).IsRequired().HasMaxLength(500).HasDefaultValue("");
+        builder.Property(p => p.NotesJson).IsRequired().HasDefaultValue("[]");
+        builder.Property(p => p.IsDefault).HasDefaultValue(false);
         builder.Property(p => p.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(p => p.ModifiedBy).IsRequired().HasMaxLength(256);
 

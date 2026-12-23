@@ -46,7 +46,8 @@ public sealed class CalendarIntegrationService(
                 [],
                 [],
                 null,
-                null
+                null,
+                []
             );
         }
 
@@ -242,7 +243,21 @@ public sealed class CalendarIntegrationService(
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
+        var selectedSet = selected.ToHashSet(StringComparer.Ordinal);
+        var goalOnly = request.GoalOnlyCalendarIds is not null
+            ? request
+                .GoalOnlyCalendarIds.Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
+                .Where(selectedSet.Contains)
+                .Distinct(StringComparer.Ordinal)
+                .ToList()
+            : DeserializeList(conn.GoalOnlyCalendarIdsJson)
+                .Where(selectedSet.Contains)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
         conn.SelectedReadCalendarIdsJson = JsonSerializer.Serialize(selected);
+        conn.GoalOnlyCalendarIdsJson = JsonSerializer.Serialize(goalOnly);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await SyncUserCalendarsAsync(userId, cancellationToken);
@@ -353,6 +368,7 @@ public sealed class CalendarIntegrationService(
                 ? "secondary"
                 : request.ColorToken.Trim(),
             IsEnabled = true,
+            IncludeInDefaultConflicts = request.IncludeInDefaultConflicts,
         };
 
         dbContext.IcsSubscriptions.Add(entity);
@@ -395,11 +411,15 @@ public sealed class CalendarIntegrationService(
             );
         }
 
+        var wasEnabled = entity.IsEnabled;
+        var wasDefault = entity.IncludeInDefaultConflicts;
+
         entity.Name = name;
         entity.ColorToken = string.IsNullOrWhiteSpace(request.ColorToken)
             ? entity.ColorToken
             : request.ColorToken.Trim();
         entity.IsEnabled = request.IsEnabled;
+        entity.IncludeInDefaultConflicts = request.IncludeInDefaultConflicts;
 
         if (!string.IsNullOrWhiteSpace(request.Url))
         {
@@ -412,7 +432,27 @@ public sealed class CalendarIntegrationService(
             entity.UrlHostPreview = CalendarUrlValidator.MaskUrl(normalizedUrl);
         }
 
+        if (!entity.IsEnabled && wasEnabled)
+        {
+            var staleEvents = await dbContext
+                .ExternalCalendarEvents.Where(e => e.IcsSubscriptionId == id)
+                .ToListAsync(cancellationToken);
+            if (staleEvents.Count > 0)
+            {
+                dbContext.ExternalCalendarEvents.RemoveRange(staleEvents);
+            }
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (wasEnabled != entity.IsEnabled || wasDefault != entity.IncludeInDefaultConflicts)
+        {
+            await scheduleService.RecalculateConflictsAsync(
+                userId,
+                notifyUser: false,
+                cancellationToken
+            );
+        }
 
         var count = await dbContext
             .ExternalCalendarEvents.AsNoTracking()
@@ -698,6 +738,76 @@ public sealed class CalendarIntegrationService(
         return googleUserIds.Concat(icsUserIds).Distinct().ToList();
     }
 
+    public async Task<IReadOnlyList<AvailableCalendarSourceDto>> GetAvailableConflictSourcesAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var sources = new List<AvailableCalendarSourceDto>();
+
+        var conn = await dbContext
+            .CalendarConnections.AsNoTracking()
+            .FirstOrDefaultAsync(
+                c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+                cancellationToken
+            );
+
+        if (conn is not null && !string.IsNullOrWhiteSpace(conn.EncryptedAccessToken))
+        {
+            var available = DeserializeCalendars(conn.AvailableCalendarsJson);
+            var calMap = available.ToDictionary(c => c.Id, c => c, StringComparer.Ordinal);
+            var selectedIds = DeserializeList(conn.SelectedReadCalendarIdsJson);
+            var goalOnlyIds = DeserializeList(conn.GoalOnlyCalendarIdsJson)
+                .ToHashSet(StringComparer.Ordinal);
+
+            foreach (var calId in selectedIds.Distinct(StringComparer.Ordinal))
+            {
+                if (string.Equals(calId, conn.CoachCalendarId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var hasMeta = calMap.TryGetValue(calId, out var calInfo);
+                if (hasMeta && calInfo!.IsCoachCalendar)
+                {
+                    continue;
+                }
+
+                sources.Add(
+                    new AvailableCalendarSourceDto(
+                        Key: CalendarSourceKey.ForGoogle(calId),
+                        Label: calInfo?.Summary ?? calId,
+                        SourceType: "Google",
+                        IsDefaultConflictSource: !goalOnlyIds.Contains(calId),
+                        IsPrimary: calInfo?.IsPrimary
+                            ?? string.Equals(calId, "primary", StringComparison.Ordinal)
+                    )
+                );
+            }
+        }
+
+        var icsSubs = await dbContext
+            .IcsSubscriptions.AsNoTracking()
+            .Where(s => s.UserId == userId && s.IsEnabled)
+            .OrderBy(s => s.Name)
+            .ToListAsync(cancellationToken);
+
+        foreach (var sub in icsSubs)
+        {
+            sources.Add(
+                new AvailableCalendarSourceDto(
+                    Key: CalendarSourceKey.ForIcs(sub.Id),
+                    Label: sub.Name,
+                    SourceType: "Ics",
+                    IsDefaultConflictSource: sub.IncludeInDefaultConflicts,
+                    IsPrimary: false
+                )
+            );
+        }
+
+        return sources;
+    }
+
     private async Task<string> EnsureValidAccessTokenAsync(
         CalendarConnection conn,
         CancellationToken cancellationToken
@@ -752,7 +862,8 @@ public sealed class CalendarIntegrationService(
             DeserializeList(conn.SelectedReadCalendarIdsJson),
             DeserializeCalendars(conn.AvailableCalendarsJson),
             conn.LastSyncedAtUtc,
-            conn.LastError
+            conn.LastError,
+            DeserializeList(conn.GoalOnlyCalendarIdsJson)
         );
 
     private static IcsSubscriptionDto MapIcsDto(IcsSubscription sub, int eventCount) =>
@@ -766,7 +877,8 @@ public sealed class CalendarIntegrationService(
             sub.LastError,
             eventCount,
             sub.CreatedAt,
-            sub.ModifiedAt
+            sub.ModifiedAt,
+            sub.IncludeInDefaultConflicts
         );
 
     private static List<string> DeserializeList(string json)

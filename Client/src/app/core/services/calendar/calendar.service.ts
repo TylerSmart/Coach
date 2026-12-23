@@ -3,6 +3,7 @@ import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
 import {
+  AvailableCalendarSourceDto,
   CalendarConnectionDto,
   CalendarSyncResultDto,
   CreateIcsSubscriptionRequest,
@@ -18,6 +19,10 @@ export class CalendarService {
 
   getStatus(): Observable<CalendarConnectionDto> {
     return this.http.get<CalendarConnectionDto>(apiUrl('/calendar/status'));
+  }
+
+  getConflictSources(): Observable<AvailableCalendarSourceDto[]> {
+    return this.http.get<AvailableCalendarSourceDto[]>(apiUrl('/calendar/sources'));
   }
 
   startGoogleOAuth(): Observable<GoogleOAuthStartResponse> {

@@ -35,6 +35,8 @@ builder.Host.UseSerilog(
 
 builder.Services.AddProblemDetails();
 
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IClientTimeZoneAccessor, HttpContextClientTimeZoneAccessor>();
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<ICoachRealtimeNotifier, SignalRCoachRealtimeNotifier>();

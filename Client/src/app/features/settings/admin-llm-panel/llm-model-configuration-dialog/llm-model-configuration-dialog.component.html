@@ -1,0 +1,290 @@
+<div class="llm-settings-dialog-container" data-testid="model-config-editor-form">
+  <div class="dialog-header">
+    <div class="header-icon-title">
+      <span class="dialog-icon-badge" aria-hidden="true">
+        <mat-icon>memory</mat-icon>
+      </span>
+      <h2 mat-dialog-title class="dialog-title">
+        {{
+          editingConfiguration()
+            ? 'Edit ' + editingConfiguration()!.displayName
+            : 'Add Model Configuration'
+        }}
+      </h2>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      (click)="cancel()"
+      [disabled]="isSaving()"
+      aria-label="Close model configuration dialog"
+      class="close-button"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content">
+    @if (errorMessage(); as message) {
+      <div class="error-banner" role="alert">
+        <mat-icon>error_outline</mat-icon>
+        <span>{{ message }}</span>
+      </div>
+    }
+
+    <form id="llm-model-config-form" [formGroup]="form" class="editor-form" (ngSubmit)="save()">
+      <div class="model-picker-row">
+        <mat-form-field appearance="outline" class="form-field">
+          <mat-label>Connection</mat-label>
+          <mat-select formControlName="llmConnectionId" data-testid="model-config-connection">
+            @for (connection of connections(); track connection.id) {
+              <mat-option [value]="connection.id">
+                {{ connection.name }} ({{ providerLabel(connection.provider) }})
+              </mat-option>
+            }
+          </mat-select>
+          @if (selectedConnection(); as connection) {
+            <mat-hint>{{ connection.baseUrl }}</mat-hint>
+          }
+        </mat-form-field>
+        <button
+          mat-stroked-button
+          type="button"
+          class="refresh-models-btn"
+          (click)="refreshModels()"
+          [disabled]="!selectedConnection() || isLoadingModels()"
+          aria-label="Refresh the model list from this connection"
+          data-testid="refresh-models-btn"
+        >
+          @if (isLoadingModels()) {
+            <mat-spinner diameter="18" class="inline-spinner"></mat-spinner>
+          } @else {
+            <mat-icon>refresh</mat-icon>
+          }
+          <span>Refresh Models</span>
+        </button>
+      </div>
+
+      @if (modelsError(); as message) {
+        <div class="error-banner" role="status">
+          <mat-icon>warning</mat-icon>
+          <span>{{ message }} You can still type a model name.</span>
+        </div>
+      }
+
+      <mat-form-field appearance="outline" class="form-field full-width">
+        <mat-label>Model</mat-label>
+        <input
+          matInput
+          formControlName="modelName"
+          [matAutocomplete]="modelAuto"
+          placeholder="e.g. qwen2.5:14b, gemini-2.5-flash"
+          required
+          data-testid="model-config-model"
+        />
+        <mat-autocomplete #modelAuto="matAutocomplete">
+          @for (m of filteredModels(); track m) {
+            <mat-option [value]="m" [disabled]="isModelAlreadySaved(m)">
+              {{ m }}
+              @if (isModelAlreadySaved(m)) {
+                (already saved)
+              }
+            </mat-option>
+          } @empty {
+            @if (availableModels().length > 0) {
+              <mat-option disabled>No models match</mat-option>
+            }
+          }
+        </mat-autocomplete>
+        @if (form.controls.modelName.invalid && form.controls.modelName.touched) {
+          <mat-error>Model is required</mat-error>
+        } @else {
+          <mat-hint>
+            {{ availableModels().length }} model(s) found on this connection. Each model can be
+            saved once per connection.
+          </mat-hint>
+        }
+      </mat-form-field>
+
+      @if (isDuplicateModelOnConnection()) {
+        <div class="error-banner" role="alert" data-testid="duplicate-model-warning">
+          <mat-icon>error_outline</mat-icon>
+          <span>
+            This model is already configured on {{ selectedConnection()?.name }}. Assign different
+            profiles per workflow instead of saving the same model twice.
+          </span>
+        </div>
+      }
+
+      <mat-form-field appearance="outline" class="form-field full-width">
+        <mat-label>Configuration name</mat-label>
+        <input
+          matInput
+          formControlName="displayName"
+          [placeholder]="defaultName() || 'e.g. Qwen 14B on Home GPU'"
+          data-testid="model-config-name"
+        />
+        <mat-hint>Shown in the workflow dropdowns</mat-hint>
+      </mat-form-field>
+
+      @if (selectedConnection()?.provider === 'Ollama') {
+        <mat-form-field
+          appearance="outline"
+          class="form-field full-width"
+          subscriptSizing="dynamic"
+        >
+          <mat-label>GPU layers (optional)</mat-label>
+          <input
+            matInput
+            type="number"
+            formControlName="ollamaGpuLayers"
+            min="0"
+            max="2147483647"
+            step="1"
+            placeholder="Automatic"
+            data-testid="model-config-gpu-layers"
+          />
+          @if (form.controls.ollamaGpuLayers.invalid) {
+            <mat-error>Enter a non-negative whole number</mat-error>
+          } @else if (selectedConnection()?.ollamaCpuOnly) {
+            <mat-hint
+              >Connection CPU-only mode overrides this setting and sends 0 GPU layers.</mat-hint
+            >
+          } @else {
+            <mat-hint>
+              Blank uses Ollama's defaults. Sends num_gpu per request: 0 uses CPU only; positive
+              values offload that many layers to the GPU.
+            </mat-hint>
+          }
+        </mat-form-field>
+      }
+
+      <div class="profile-section" role="group" aria-labelledby="modelRateLimitsHeading">
+        <div id="modelRateLimitsHeading" class="sampling-heading">
+          Model Concurrency &amp; Rate Limits (optional)
+        </div>
+        <p class="sampling-hint">
+          Enforced alongside {{ selectedConnection()?.name || 'the connection' }}'s host limits.
+          Leave any field blank to inherit from the connection or apply no extra per-model cap.
+        </p>
+
+        <mat-form-field appearance="outline" class="form-field full-width">
+          <mat-label>Max concurrent requests (optional)</mat-label>
+          <input
+            matInput
+            type="number"
+            formControlName="maxConcurrentRequests"
+            min="1"
+            max="5"
+            step="1"
+            [placeholder]="
+              'Inherit from connection (' + (selectedConnection()?.maxConcurrentRequests ?? 1) + ')'
+            "
+            data-testid="model-config-max-concurrent"
+          />
+          @if (form.controls.maxConcurrentRequests.invalid) {
+            <mat-error>1 to 5 whole number</mat-error>
+          } @else {
+            <mat-hint>
+              Caps concurrent calls to this specific model without exceeding the connection limit.
+            </mat-hint>
+          }
+        </mat-form-field>
+
+        <div class="form-row two-cols">
+          <mat-form-field appearance="outline" class="form-field">
+            <mat-label>Requests Per Minute (RPM)</mat-label>
+            <input
+              matInput
+              type="number"
+              formControlName="requestsPerMinute"
+              min="1"
+              max="1000"
+              step="1"
+              placeholder="No model limit"
+              data-testid="model-config-rpm"
+            />
+            @if (form.controls.requestsPerMinute.invalid) {
+              <mat-error>1 to 1000 whole number</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="form-field">
+            <mat-label>Daily Request Quota (RPD)</mat-label>
+            <input
+              matInput
+              type="number"
+              formControlName="dailyRequestQuota"
+              min="1"
+              max="100000"
+              step="1"
+              placeholder="No model limit"
+              data-testid="model-config-rpd"
+            />
+            @if (form.controls.dailyRequestQuota.invalid) {
+              <mat-error>1 to 100000 whole number</mat-error>
+            }
+          </mat-form-field>
+        </div>
+
+        <div class="form-row two-cols">
+          <mat-form-field appearance="outline" class="form-field">
+            <mat-label>Daily Quota Reset Timezone</mat-label>
+            <mat-select
+              formControlName="dailyQuotaResetTimezone"
+              data-testid="model-config-reset-timezone"
+            >
+              <mat-option value="">
+                Inherit from connection ({{
+                  selectedConnection()?.dailyQuotaResetTimezone || 'UTC'
+                }})
+              </mat-option>
+              @for (tz of timezoneOptions; track tz.value) {
+                <mat-option [value]="tz.value">{{ tz.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="form-field">
+            <mat-label>Reset Time of Day (HH:mm)</mat-label>
+            <input
+              matInput
+              formControlName="dailyQuotaResetTime"
+              [placeholder]="
+                'Inherit (' + (selectedConnection()?.dailyQuotaResetTime || '00:00') + ')'
+              "
+              data-testid="model-config-reset-time"
+            />
+            @if (form.controls.dailyQuotaResetTime.invalid) {
+              <mat-error>24-hour time in HH:mm format</mat-error>
+            }
+          </mat-form-field>
+        </div>
+      </div>
+    </form>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end" class="dialog-actions">
+    <button
+      mat-button
+      type="button"
+      (click)="cancel()"
+      [disabled]="isSaving()"
+      data-testid="cancel-model-config-btn"
+    >
+      Cancel
+    </button>
+    <button
+      mat-flat-button
+      type="submit"
+      form="llm-model-config-form"
+      [disabled]="form.invalid || isDuplicateModelOnConnection() || !effectiveName() || isSaving()"
+      data-testid="save-model-config-btn"
+    >
+      @if (isSaving()) {
+        <mat-spinner diameter="18" class="inline-spinner"></mat-spinner>
+      }
+      <span>Save Model</span>
+    </button>
+  </mat-dialog-actions>
+</div>

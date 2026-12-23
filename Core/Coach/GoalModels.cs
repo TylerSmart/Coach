@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using App.Core.Scheduling;
 
 namespace App.Core.Coach;
 
@@ -55,7 +56,9 @@ public sealed record GoalDto(
     IReadOnlyList<GoalMilestoneDto> Milestones,
     IReadOnlyList<GoalLinkedHabitSummaryDto> LinkedHabits,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    GoalCalendarScopeMode CalendarConflictMode = GoalCalendarScopeMode.Default,
+    IReadOnlyList<string>? ConflictCalendarIds = null
 );
 
 public sealed record UpsertGoalRequest(
@@ -68,7 +71,9 @@ public sealed record UpsertGoalRequest(
     [Range(0, 100000000)] decimal? TargetValue = null,
     [MaxLength(40)] string? TargetUnit = null,
     [Range(0, 100000000)] decimal? CurrentValue = null,
-    [Range(0, 1000)] int SortOrder = 0
+    [Range(0, 1000)] int SortOrder = 0,
+    GoalCalendarScopeMode CalendarConflictMode = GoalCalendarScopeMode.Default,
+    IReadOnlyList<string>? ConflictCalendarIds = null
 );
 
 public interface IGoalService

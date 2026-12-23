@@ -8,9 +8,11 @@ public sealed class LlmModelProfile : IAuditable
 
     public string Name { get; set; } = string.Empty;
 
+    public string Summary { get; set; } = string.Empty;
+
     public bool EnableThinking { get; set; }
 
-    public double? Temperature { get; set; } = 0.3;
+    public double? Temperature { get; set; }
 
     public double? TopP { get; set; }
 
@@ -19,6 +21,10 @@ public sealed class LlmModelProfile : IAuditable
     public int ContextWindowTokens { get; set; } = 8192;
 
     public int RequestTimeoutSeconds { get; set; } = 120;
+
+    public string NotesJson { get; set; } = "[]";
+
+    public bool IsDefault { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 

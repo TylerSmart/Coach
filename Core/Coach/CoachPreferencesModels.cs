@@ -43,6 +43,11 @@ public sealed record UpdateCoachPreferencesRequest(
     [Range(0, 60)] int DefaultBufferMinutes = 5
 );
 
+public interface IClientTimeZoneAccessor
+{
+    string? GetClientTimeZoneId();
+}
+
 public interface ICoachPreferencesService
 {
     Task<UserCoachPreferencesDto> GetAsync(

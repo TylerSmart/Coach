@@ -15,6 +15,7 @@ public sealed class IcsSubscriptionConfiguration : IEntityTypeConfiguration<IcsS
         builder.Property(s => s.EncryptedUrl).IsRequired().HasMaxLength(4000);
         builder.Property(s => s.UrlHostPreview).IsRequired().HasMaxLength(256);
         builder.Property(s => s.ColorToken).IsRequired().HasMaxLength(40);
+        builder.Property(s => s.IncludeInDefaultConflicts).HasDefaultValue(true);
         builder.Property(s => s.LastError).HasMaxLength(1000);
         builder.Property(s => s.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(s => s.ModifiedBy).IsRequired().HasMaxLength(256);

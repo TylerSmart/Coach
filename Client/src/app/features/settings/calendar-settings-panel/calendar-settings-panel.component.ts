@@ -8,6 +8,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute } from '@angular/router';
@@ -27,6 +28,7 @@ import { CalendarService } from '../../../core/services/calendar/calendar.servic
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
+    MatSelectModule,
     MatSlideToggleModule,
   ],
   templateUrl: './calendar-settings-panel.component.html',
@@ -41,6 +43,7 @@ export class CalendarSettingsPanelComponent implements OnInit {
   protected readonly connection = signal<CalendarConnectionDto | null>(null);
   protected readonly icsFeeds = signal<IcsSubscriptionDto[]>([]);
   protected readonly selectedCalendarIds = signal<string[]>([]);
+  protected readonly goalOnlyCalendarIds = signal<string[]>([]);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isSyncing = signal<boolean>(false);
   protected readonly isSavingFeed = signal<boolean>(false);
@@ -76,6 +79,7 @@ export class CalendarSettingsPanelComponent implements OnInit {
       next: ({ status, ics }) => {
         this.connection.set(status);
         this.selectedCalendarIds.set([...status.selectedReadCalendarIds]);
+        this.goalOnlyCalendarIds.set([...(status.goalOnlyCalendarIds ?? [])]);
         this.icsFeeds.set(ics);
         this.isLoading.set(false);
       },
@@ -107,18 +111,37 @@ export class CalendarSettingsPanelComponent implements OnInit {
   }
 
   protected toggleReadCalendar(calendarId: string): void {
+    const currentlySelected = this.selectedCalendarIds().includes(calendarId);
     this.selectedCalendarIds.update((curr) =>
-      curr.includes(calendarId) ? curr.filter((id) => id !== calendarId) : [...curr, calendarId],
+      currentlySelected ? curr.filter((id) => id !== calendarId) : [...curr, calendarId],
     );
+    if (currentlySelected) {
+      this.goalOnlyCalendarIds.update((curr) => curr.filter((id) => id !== calendarId));
+    }
+  }
+
+  protected toggleGoalOnlyCalendar(calendarId: string, isGoalOnly: boolean): void {
+    this.goalOnlyCalendarIds.update((curr) => {
+      const next = curr.filter((id) => id !== calendarId);
+      if (isGoalOnly) {
+        next.push(calendarId);
+      }
+      return next;
+    });
   }
 
   protected saveSelectedCalendars(): void {
     this.isSyncing.set(true);
     this.calendarService
-      .updateSelectedCalendars({ selectedReadCalendarIds: this.selectedCalendarIds() })
+      .updateSelectedCalendars({
+        selectedReadCalendarIds: this.selectedCalendarIds(),
+        goalOnlyCalendarIds: this.goalOnlyCalendarIds(),
+      })
       .subscribe({
         next: (conn) => {
           this.connection.set(conn);
+          this.selectedCalendarIds.set([...conn.selectedReadCalendarIds]);
+          this.goalOnlyCalendarIds.set([...(conn.goalOnlyCalendarIds ?? [])]);
           this.isSyncing.set(false);
           this.snackBar.open('Selected calendars saved and synced.', 'Close', { duration: 2500 });
         },
@@ -203,10 +226,38 @@ export class CalendarSettingsPanelComponent implements OnInit {
         name: feed.name,
         colorToken: feed.colorToken,
         isEnabled: !feed.isEnabled,
+        includeInDefaultConflicts: feed.includeInDefaultConflicts ?? true,
       })
       .subscribe({
         next: () => this.loadData(false),
         error: () => undefined,
+      });
+  }
+
+  protected setIcsDefaultScope(feed: IcsSubscriptionDto, includeInDefaultConflicts: boolean): void {
+    this.calendarService
+      .updateIcsSubscription(feed.id, {
+        name: feed.name,
+        colorToken: feed.colorToken,
+        isEnabled: feed.isEnabled,
+        includeInDefaultConflicts,
+      })
+      .subscribe({
+        next: () => {
+          this.loadData(false);
+          this.snackBar.open(
+            includeInDefaultConflicts
+              ? `"${feed.name}" will block all goals by default.`
+              : `"${feed.name}" will only block goals that opt in.`,
+            'Close',
+            { duration: 2800 },
+          );
+        },
+        error: (err) => {
+          this.snackBar.open(err?.error?.detail || 'Could not update feed scope.', 'Close', {
+            duration: 3500,
+          });
+        },
       });
   }
 

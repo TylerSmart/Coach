@@ -12,7 +12,9 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
+import { catchError, of } from 'rxjs';
 import {
+  AvailableCalendarSourceDto,
   GoalDto,
   GoalMilestoneDto,
   HabitDto,
@@ -20,13 +22,12 @@ import {
   LifeAreaDto,
   RoutineStackDto,
   UpsertGoalMilestoneRequest,
-  UpsertGoalRequest,
-  UpsertHabitRequest,
   UpsertLifeAreaRequest,
   UpsertRoutineStackRequest,
   UpsertVacationPassRequest,
   VacationPassDto,
 } from '../../../core/models/coach.models';
+import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
@@ -63,6 +64,7 @@ export class GoalsWorkspaceComponent implements OnInit {
   private readonly habitsService = inject(HabitsService);
   private readonly routinesService = inject(RoutinesService);
   private readonly lifeAreasService = inject(LifeAreasService);
+  private readonly calendarService = inject(CalendarService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -73,6 +75,7 @@ export class GoalsWorkspaceComponent implements OnInit {
   protected readonly selectedKindFilter = signal<HabitKind | null>(null);
 
   protected readonly lifeAreas = signal<LifeAreaDto[]>([]);
+  protected readonly calendarSources = signal<AvailableCalendarSourceDto[]>([]);
   protected readonly goals = signal<GoalDto[]>([]);
   protected readonly habits = signal<HabitDto[]>([]);
   protected readonly routines = signal<RoutineStackDto[]>([]);
@@ -137,35 +140,25 @@ export class GoalsWorkspaceComponent implements OnInit {
       .subscribe((habits) => this.habits.set(habits));
     this.routinesService.getAll().subscribe((routines) => this.routines.set(routines));
     this.habitsService.getVacationPasses().subscribe((passes) => this.vacationPasses.set(passes));
+    this.calendarService
+      .getConflictSources()
+      .pipe(catchError(() => of([] as AvailableCalendarSourceDto[])))
+      .subscribe((sources) => this.calendarSources.set(sources));
   }
 
   protected openGoalDialog(goal?: GoalDto): void {
-    const ref = this.dialog.open<GoalDialogComponent, unknown, UpsertGoalRequest>(
-      GoalDialogComponent,
-      {
-        width: '560px',
-        maxWidth: '95vw',
-        data: { goal, lifeAreas: this.lifeAreas() },
-      },
-    );
+    const ref = this.dialog.open<GoalDialogComponent, unknown, GoalDto>(GoalDialogComponent, {
+      width: '580px',
+      maxWidth: '95vw',
+      data: { goal, lifeAreas: this.lifeAreas(), calendarSources: this.calendarSources() },
+    });
 
-    ref.afterClosed().subscribe((result) => {
-      if (!result) {
+    ref.afterClosed().subscribe((saved) => {
+      if (!saved) {
         return;
       }
-      const req$ = goal
-        ? this.goalsService.updateGoal(goal.id, result)
-        : this.goalsService.createGoal(result);
-      req$.subscribe({
-        next: () => {
-          this.snackBar.open(goal ? 'Goal updated.' : 'Goal created.', 'Close', { duration: 2500 });
-          this.loadAll();
-        },
-        error: (err) =>
-          this.snackBar.open(err?.error?.detail || 'Could not save goal.', 'Close', {
-            duration: 3500,
-          }),
-      });
+      this.snackBar.open(goal ? 'Goal updated.' : 'Goal created.', 'Close', { duration: 2500 });
+      this.loadAll();
     });
   }
 
@@ -220,42 +213,27 @@ export class GoalsWorkspaceComponent implements OnInit {
   }
 
   protected openHabitDialog(habit?: HabitDto, defaultGoalId?: string): void {
-    const ref = this.dialog.open<HabitDialogComponent, unknown, UpsertHabitRequest>(
-      HabitDialogComponent,
-      {
-        width: '660px',
-        maxWidth: '95vw',
-        data: {
-          habit,
-          goals: this.goals(),
-          lifeAreas: this.lifeAreas(),
-          routines: this.routines(),
-          otherHabits: this.habits(),
-          defaultGoalId: defaultGoalId ?? null,
-        },
+    const ref = this.dialog.open<HabitDialogComponent, unknown, HabitDto>(HabitDialogComponent, {
+      width: '660px',
+      maxWidth: '95vw',
+      data: {
+        habit,
+        goals: this.goals(),
+        lifeAreas: this.lifeAreas(),
+        routines: this.routines(),
+        otherHabits: this.habits(),
+        defaultGoalId: defaultGoalId ?? null,
       },
-    );
+    });
 
-    ref.afterClosed().subscribe((result) => {
-      if (!result) {
+    ref.afterClosed().subscribe((saved) => {
+      if (!saved) {
         return;
       }
-      const req$ = habit
-        ? this.habitsService.updateHabit(habit.id, result)
-        : this.habitsService.createHabit(result);
-      req$.subscribe({
-        next: () => {
-          this.habitsService.notifyHabitsChanged();
-          this.snackBar.open(habit ? 'Habit updated.' : 'Habit created.', 'Close', {
-            duration: 2500,
-          });
-          this.loadAll();
-        },
-        error: (err) =>
-          this.snackBar.open(err?.error?.detail || 'Could not save habit.', 'Close', {
-            duration: 3500,
-          }),
+      this.snackBar.open(habit ? 'Habit updated.' : 'Habit created.', 'Close', {
+        duration: 2500,
       });
+      this.loadAll();
     });
   }
 

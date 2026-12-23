@@ -1,20 +1,37 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { of, throwError } from 'rxjs';
 import { fromDateOnly, fromLocalTime } from '../../../core/api/iso-date';
+import type { HabitDto } from '../../../core/models/coach.models';
+import { HabitsService } from '../../../core/services/habits/habits.service';
 import { HabitDialogComponent } from './habit-dialog.component';
 
 describe('HabitDialogComponent', () => {
   let fixture: ComponentFixture<HabitDialogComponent>;
   let component: HabitDialogComponent;
-  let mockDialogRef: { close: ReturnType<typeof vi.fn> };
+  let mockDialogRef: { close: ReturnType<typeof vi.fn>; disableClose: boolean };
+  let mockHabitsService: {
+    createHabit: ReturnType<typeof vi.fn>;
+    updateHabit: ReturnType<typeof vi.fn>;
+    notifyHabitsChanged: ReturnType<typeof vi.fn>;
+  };
+
+  const savedHabit = { id: 'hab-1', title: 'Saved Habit' } as HabitDto;
 
   beforeEach(async () => {
-    mockDialogRef = { close: vi.fn() };
+    mockDialogRef = { close: vi.fn(), disableClose: false };
+    mockHabitsService = {
+      createHabit: vi.fn().mockReturnValue(of(savedHabit)),
+      updateHabit: vi.fn().mockReturnValue(of(savedHabit)),
+      notifyHabitsChanged: vi.fn(),
+    };
     await TestBed.configureTestingModule({
       imports: [HabitDialogComponent],
       providers: [
         { provide: MatDialogRef, useValue: mockDialogRef },
         { provide: MAT_DIALOG_DATA, useValue: {} },
+        { provide: HabitsService, useValue: mockHabitsService },
       ],
     }).compileComponents();
 
@@ -33,7 +50,7 @@ describe('HabitDialogComponent', () => {
     });
     component['submit']();
 
-    expect(mockDialogRef.close).toHaveBeenCalledWith(
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Cap Caffeine After Noon',
         kind: 'QuitAvoid',
@@ -42,6 +59,8 @@ describe('HabitDialogComponent', () => {
         autoCleanMode: true,
       }),
     );
+    expect(mockHabitsService.notifyHabitsChanged).toHaveBeenCalled();
+    expect(mockDialogRef.close).toHaveBeenCalledWith(savedHabit);
   });
 
   it('supports SpecificWeekdays bitmask toggling', () => {
@@ -114,7 +133,7 @@ describe('HabitDialogComponent', () => {
     });
     component['submit']();
 
-    expect(mockDialogRef.close).toHaveBeenCalledWith(
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Evening Walk',
         startDate: '2026-12-20',
@@ -129,6 +148,7 @@ describe('HabitDialogComponent', () => {
         whyStatement: 'Unwind without screens',
       }),
     );
+    expect(mockDialogRef.close).toHaveBeenCalledWith(savedHabit);
 
     expect(
       fixture.nativeElement.querySelector('textarea[formcontrolname="cueText"]'),
@@ -139,5 +159,46 @@ describe('HabitDialogComponent', () => {
     expect(
       fixture.nativeElement.querySelector('textarea[formcontrolname="whyStatement"]'),
     ).not.toBeNull();
+  });
+
+  it('keeps dialog open with inline error on failure, normalizes cleared bufferMinutes, and retries', () => {
+    mockHabitsService.createHabit.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 400,
+            error: {
+              title: 'One or more validation errors occurred.',
+              errors: {
+                request: ['The request field is required.'],
+                '$.bufferMinutes': ['BufferMinutes must be between 0 and 60.'],
+              },
+            },
+          }),
+      ),
+    );
+
+    component['form'].patchValue({
+      title: 'Nightly Prayer & Scripture Study',
+      bufferMinutes: null as unknown as number,
+    });
+    component['submit']();
+    fixture.detectChanges();
+
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Nightly Prayer & Scripture Study',
+        bufferMinutes: 0,
+      }),
+    );
+    expect(mockDialogRef.close).not.toHaveBeenCalled();
+    expect(mockDialogRef.disableClose).toBe(false);
+    expect(component['form'].controls.title.value).toBe('Nightly Prayer & Scripture Study');
+    const errorEl = fixture.nativeElement.querySelector('[data-testid="habit-save-error"]');
+    expect(errorEl?.textContent).toContain('BufferMinutes must be between 0 and 60.');
+
+    component['submit']();
+    fixture.detectChanges();
+    expect(mockDialogRef.close).toHaveBeenCalledWith(savedHabit);
   });
 });

@@ -91,6 +91,16 @@ public sealed class AdminLlmController(ILlmSettingsService llmSettingsService)
             Ok(await llmSettingsService.ProbeAdHocAsync(request, cancellationToken))
         );
 
+    [HttpPost("connections/test")]
+    [ProducesResponseType(typeof(LlmConnectionTestResultDto), StatusCodes.Status200OK)]
+    public Task<IActionResult> TestConnection(
+        [FromBody] TestLlmConnectionRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteDomainAsync(async () =>
+            Ok(await llmSettingsService.TestConnectionAsync(request, cancellationToken))
+        );
+
     [HttpPost("models")]
     [ProducesResponseType(typeof(LlmModelConfigurationDto), StatusCodes.Status201Created)]
     public Task<IActionResult> CreateModel(

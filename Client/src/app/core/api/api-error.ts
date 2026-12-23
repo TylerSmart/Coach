@@ -11,11 +11,28 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
     return fallback;
   }
 
-  const validationMessage = Object.values(error.error.errors ?? {})
-    .flat()
-    .find((message) => message.length > 0);
+  const entries = Object.entries(error.error.errors ?? {});
+  const specificError = entries
+    .filter(([key]) => key.toLowerCase() !== 'request')
+    .flatMap(([, messages]) => messages)
+    .find((message) => typeof message === 'string' && message.trim().length > 0);
 
-  return validationMessage ?? error.error.detail ?? error.error.title ?? fallback;
+  const anyValidationError =
+    specificError ??
+    entries
+      .flatMap(([, messages]) => messages)
+      .find((message) => typeof message === 'string' && message.trim().length > 0);
+
+  const detail =
+    typeof error.error.detail === 'string' && error.error.detail.trim().length > 0
+      ? error.error.detail
+      : undefined;
+  const title =
+    typeof error.error.title === 'string' && error.error.title.trim().length > 0
+      ? error.error.title
+      : undefined;
+
+  return anyValidationError ?? detail ?? title ?? fallback;
 }
 
 function isProblemDetails(value: unknown): value is ProblemDetails {

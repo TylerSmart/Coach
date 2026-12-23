@@ -1,3 +1,4 @@
+using System.Text.Json;
 using App.Core.Coach;
 using App.Core.Exceptions;
 using App.Core.Notifications;
@@ -94,10 +95,13 @@ public sealed class ScheduleService(
 
         var habits = await dbContext
             .Habits.AsNoTracking()
+            .Include(h => h.Goal)
             .Where(h => h.UserId == userId && !h.IsArchived)
             .OrderBy(h => h.RoutineOrder ?? int.MaxValue)
             .ThenBy(h => h.CreatedAt)
             .ToListAsync(cancellationToken);
+
+        var scopeContext = await LoadCalendarScopeContextAsync(userId, cancellationToken);
 
         var routines = await dbContext
             .RoutineStacks.AsNoTracking()
@@ -183,7 +187,8 @@ public sealed class ScheduleService(
                 milestones,
                 vacationWindows,
                 recentLogs,
-                dayBlocks
+                dayBlocks,
+                scopeContext.DefaultSourceKeys
             );
 
             if (candidates.Count == 0)
@@ -200,7 +205,17 @@ public sealed class ScheduleService(
 
             var busy = externalEvents
                 .Where(e => e.StartUtc < dayEndUtc && e.EndUtc > dayStartUtc)
-                .Select(e => new ScheduleBusyInterval(e.StartUtc, e.EndUtc, e.Title, 0))
+                .Select(e => new ScheduleBusyInterval(
+                    e.StartUtc,
+                    e.EndUtc,
+                    e.Title,
+                    0,
+                    CalendarSourceKey.ForEvent(
+                        e.SourceType,
+                        e.ExternalCalendarId,
+                        e.IcsSubscriptionId
+                    )
+                ))
                 .Concat(
                     dayBlocks.Select(b => new ScheduleBusyInterval(
                         b.StartUtc,
@@ -570,8 +585,10 @@ public sealed class ScheduleService(
 
         var entity = await dbContext
             .ScheduledBlocks.Include(b => b.Habit)
+                .ThenInclude(h => h!.Goal)
             .Include(b => b.RoutineStack)
             .Include(b => b.GoalMilestone)
+                .ThenInclude(m => m!.Goal)
             .FirstOrDefaultAsync(b => b.Id == blockId, cancellationToken);
         if (entity is null)
         {
@@ -675,11 +692,19 @@ public sealed class ScheduleService(
                 entity.EndUtc = entity.StartUtc.AddMinutes(shrunkMinutes);
 
                 // If shrunk slot still overlaps busy events, move shrunk slot to next open slot.
+                var scopeContext = await LoadCalendarScopeContextAsync(userId, cancellationToken);
+                var applicableKeys = await ResolveBlockApplicableKeysAsync(
+                    userId,
+                    entity,
+                    scopeContext,
+                    cancellationToken
+                );
                 var busyToday = await GetBusyForRangeAsync(
                     userId,
                     entity.Id,
                     entity.StartUtc.AddHours(-1),
                     entity.EndUtc.AddHours(1),
+                    applicableKeys,
                     cancellationToken
                 );
                 if (
@@ -786,7 +811,11 @@ public sealed class ScheduleService(
         );
 
         var blocks = await dbContext
-            .ScheduledBlocks.Where(b =>
+            .ScheduledBlocks.Include(b => b.Habit)
+                .ThenInclude(h => h!.Goal)
+            .Include(b => b.GoalMilestone)
+                .ThenInclude(m => m!.Goal)
+            .Where(b =>
                 b.UserId == userId
                 && b.LocalDate >= today.AddDays(-1)
                 && b.Status != ScheduledBlockStatus.Skipped
@@ -800,10 +829,17 @@ public sealed class ScheduleService(
             return 0;
         }
 
+        var scopeContext = await LoadCalendarScopeContextAsync(userId, cancellationToken);
+        var routineGoalsById = await LoadRoutineGoalsMapAsync(
+            userId,
+            blocks.Where(b => b.RoutineStackId.HasValue).Select(b => b.RoutineStackId!.Value),
+            cancellationToken
+        );
+
         var minStart = blocks.Min(b => b.StartUtc).AddHours(-1);
         var maxEnd = blocks.Max(b => b.EndUtc).AddHours(1);
 
-        var externalBusy = await dbContext
+        var externalEvents = await dbContext
             .ExternalCalendarEvents.AsNoTracking()
             .Where(e =>
                 e.UserId == userId
@@ -812,18 +848,47 @@ public sealed class ScheduleService(
                 && e.BusyState != ExternalEventBusyState.Free
                 && !e.IsCoachOwned
             )
-            .Select(e => new ScheduleBusyInterval(e.StartUtc, e.EndUtc, e.Title, 0))
+            .Select(e => new
+            {
+                e.SourceType,
+                e.ExternalCalendarId,
+                e.IcsSubscriptionId,
+                e.StartUtc,
+                e.EndUtc,
+                e.Title,
+            })
             .ToListAsync(cancellationToken);
+
+        var scopedExternalBusy = externalEvents
+            .Select(e => new ScheduleBusyInterval(
+                e.StartUtc,
+                e.EndUtc,
+                e.Title,
+                0,
+                CalendarSourceKey.ForEvent(e.SourceType, e.ExternalCalendarId, e.IcsSubscriptionId)
+            ))
+            .ToList();
 
         var newlyConflicted = new List<ScheduledBlock>();
         var totalConflicted = 0;
 
         foreach (var block in blocks)
         {
+            var applicableKeys = ResolveBlockApplicableKeysFromLoaded(
+                block,
+                scopeContext.DefaultSourceKeys,
+                routineGoalsById
+            );
+            var matchingExternalBusy = scopedExternalBusy
+                .Where(e =>
+                    e.CalendarSourceKey is null || applicableKeys.Contains(e.CalendarSourceKey)
+                )
+                .ToList();
+
             var reason = DeterministicScheduler.FindConflictReason(
                 block.StartUtc,
                 block.EndUtc,
-                externalBusy
+                matchingExternalBusy
             );
 
             if (reason is not null)
@@ -910,23 +975,51 @@ public sealed class ScheduleService(
             userTz
         );
 
-        var externalEvents = await dbContext
+        var scopeContext = await LoadCalendarScopeContextAsync(userId, cancellationToken);
+        var rawExternalEvents = await dbContext
             .ExternalCalendarEvents.AsNoTracking()
             .Where(e => e.UserId == userId && e.StartUtc < rangeEndUtc && e.EndUtc > rangeStartUtc)
             .OrderBy(e => e.StartUtc)
-            .Select(e => new ExternalCalendarEventDto(
+            .Select(e => new
+            {
                 e.Id,
                 e.SourceType,
                 e.SourceLabel,
                 e.ExternalCalendarId,
+                e.IcsSubscriptionId,
                 e.Title,
                 e.StartUtc,
                 e.EndUtc,
                 e.IsAllDay,
                 e.BusyState,
-                e.IsCoachOwned
-            ))
+                e.IsCoachOwned,
+            })
             .ToListAsync(cancellationToken);
+
+        var externalEvents = rawExternalEvents
+            .Select(e =>
+            {
+                var sourceKey = CalendarSourceKey.ForEvent(
+                    e.SourceType,
+                    e.ExternalCalendarId,
+                    e.IcsSubscriptionId
+                );
+                return new ExternalCalendarEventDto(
+                    e.Id,
+                    e.SourceType,
+                    e.SourceLabel,
+                    e.ExternalCalendarId,
+                    e.Title,
+                    e.StartUtc,
+                    e.EndUtc,
+                    e.IsAllDay,
+                    e.BusyState,
+                    e.IsCoachOwned,
+                    sourceKey,
+                    !e.IsCoachOwned && scopeContext.GoalOnlySourceKeys.Contains(sourceKey)
+                );
+            })
+            .ToList();
 
         var blocks = await dbContext
             .ScheduledBlocks.AsNoTracking()
@@ -977,11 +1070,19 @@ public sealed class ScheduleService(
             userTz
         );
 
+        var scopeContext = await LoadCalendarScopeContextAsync(userId, cancellationToken);
+        var applicableKeys = await ResolveBlockApplicableKeysAsync(
+            userId,
+            block,
+            scopeContext,
+            cancellationToken
+        );
         var allBusy = await GetBusyForRangeAsync(
             userId,
             block.Id,
             windowStart,
             windowEnd,
+            applicableKeys,
             cancellationToken
         );
 
@@ -1017,10 +1118,11 @@ public sealed class ScheduleService(
         Guid excludeBlockId,
         DateTimeOffset startUtc,
         DateTimeOffset endUtc,
+        IReadOnlySet<string> applicableCalendarSourceKeys,
         CancellationToken cancellationToken
     )
     {
-        var ext = await dbContext
+        var extRaw = await dbContext
             .ExternalCalendarEvents.AsNoTracking()
             .Where(e =>
                 e.UserId == userId
@@ -1029,8 +1131,30 @@ public sealed class ScheduleService(
                 && e.BusyState != ExternalEventBusyState.Free
                 && !e.IsCoachOwned
             )
-            .Select(e => new ScheduleBusyInterval(e.StartUtc, e.EndUtc, e.Title, 0))
+            .Select(e => new
+            {
+                e.SourceType,
+                e.ExternalCalendarId,
+                e.IcsSubscriptionId,
+                e.StartUtc,
+                e.EndUtc,
+                e.Title,
+            })
             .ToListAsync(cancellationToken);
+
+        var ext = extRaw
+            .Select(e => new
+            {
+                SourceKey = CalendarSourceKey.ForEvent(
+                    e.SourceType,
+                    e.ExternalCalendarId,
+                    e.IcsSubscriptionId
+                ),
+                Interval = new ScheduleBusyInterval(e.StartUtc, e.EndUtc, e.Title, 0),
+            })
+            .Where(x => applicableCalendarSourceKeys.Contains(x.SourceKey))
+            .Select(x => x.Interval)
+            .ToList();
 
         var blocks = await dbContext
             .ScheduledBlocks.AsNoTracking()
@@ -1055,7 +1179,8 @@ public sealed class ScheduleService(
         List<GoalMilestone> milestones,
         List<VacationPass> vacations,
         List<HabitLog> logs,
-        List<ScheduledBlock> existingDayBlocks
+        List<ScheduledBlock> existingDayBlocks,
+        IReadOnlySet<string> defaultSourceKeys
     )
     {
         var candidates = new List<ScheduleCandidate>();
@@ -1098,6 +1223,10 @@ public sealed class ScheduleService(
 
             var totalMins = Math.Max(10, dueMembers.Sum(h => h.EstimatedMinutes ?? 15));
             var minBuffer = dueMembers.Max(h => h.BufferMinutes);
+            var routineKeys = ResolveEffectiveCalendarKeysForGoals(
+                dueMembers.Select(h => h.Goal),
+                defaultSourceKeys
+            );
             candidates.Add(
                 new ScheduleCandidate(
                     "Routine",
@@ -1110,7 +1239,8 @@ public sealed class ScheduleService(
                     minBuffer,
                     ParseTimeOrNull(routine.PreferredWindowStartLocal),
                     ParseTimeOrNull(routine.PreferredWindowEndLocal),
-                    PriorityRank: 1
+                    PriorityRank: 1,
+                    ApplicableCalendarSourceKeys: routineKeys
                 )
             );
             foreach (var mh in dueMembers)
@@ -1157,7 +1287,11 @@ public sealed class ScheduleService(
                     ParseTimeOrNull(habit.PreferredWindowStartLocal),
                     ParseTimeOrNull(habit.PreferredWindowEndLocal),
                     PriorityRank: 2,
-                    PreferredWindows: habitWindows
+                    PreferredWindows: habitWindows,
+                    ApplicableCalendarSourceKeys: ResolveEffectiveCalendarKeys(
+                        habit.Goal,
+                        defaultSourceKeys
+                    )
                 )
             );
         }
@@ -1187,7 +1321,11 @@ public sealed class ScheduleService(
                     5,
                     null,
                     null,
-                    PriorityRank: 3
+                    PriorityRank: 3,
+                    ApplicableCalendarSourceKeys: ResolveEffectiveCalendarKeys(
+                        ms.Goal,
+                        defaultSourceKeys
+                    )
                 )
             );
         }
@@ -1428,6 +1566,223 @@ public sealed class ScheduleService(
 
     private static TimeOnly? ParseTimeOrNull(string? raw) =>
         !string.IsNullOrWhiteSpace(raw) && TimeOnly.TryParse(raw, out var t) ? t : null;
+
+    private sealed record CalendarScopeContext(
+        HashSet<string> DefaultSourceKeys,
+        HashSet<string> GoalOnlySourceKeys
+    );
+
+    private async Task<CalendarScopeContext> LoadCalendarScopeContextAsync(
+        Guid userId,
+        CancellationToken cancellationToken
+    )
+    {
+        var defaultKeys = new HashSet<string>(StringComparer.Ordinal);
+        var goalOnlyKeys = new HashSet<string>(StringComparer.Ordinal);
+
+        var conn = await dbContext
+            .CalendarConnections.AsNoTracking()
+            .FirstOrDefaultAsync(
+                c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+                cancellationToken
+            );
+
+        if (conn is not null)
+        {
+            var selected = DeserializeStringList(conn.SelectedReadCalendarIdsJson);
+            var goalOnly = DeserializeStringList(conn.GoalOnlyCalendarIdsJson)
+                .ToHashSet(StringComparer.Ordinal);
+
+            foreach (var calId in selected)
+            {
+                var key = CalendarSourceKey.ForGoogle(calId);
+                if (goalOnly.Contains(calId))
+                {
+                    goalOnlyKeys.Add(key);
+                }
+                else
+                {
+                    defaultKeys.Add(key);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(conn.CoachCalendarId))
+            {
+                defaultKeys.Add(CalendarSourceKey.ForGoogle(conn.CoachCalendarId));
+            }
+        }
+
+        var icsSubs = await dbContext
+            .IcsSubscriptions.AsNoTracking()
+            .Where(s => s.UserId == userId && s.IsEnabled)
+            .Select(s => new { s.Id, s.IncludeInDefaultConflicts })
+            .ToListAsync(cancellationToken);
+
+        foreach (var sub in icsSubs)
+        {
+            var key = CalendarSourceKey.ForIcs(sub.Id);
+            if (sub.IncludeInDefaultConflicts)
+            {
+                defaultKeys.Add(key);
+            }
+            else
+            {
+                goalOnlyKeys.Add(key);
+            }
+        }
+
+        return new CalendarScopeContext(defaultKeys, goalOnlyKeys);
+    }
+
+    private async Task<Dictionary<Guid, List<Goal>>> LoadRoutineGoalsMapAsync(
+        Guid userId,
+        IEnumerable<Guid> routineIds,
+        CancellationToken cancellationToken
+    )
+    {
+        var idList = routineIds.Distinct().ToList();
+        if (idList.Count == 0)
+        {
+            return [];
+        }
+
+        var habits = await dbContext
+            .Habits.AsNoTracking()
+            .Include(h => h.Goal)
+            .Where(h =>
+                h.UserId == userId
+                && h.RoutineStackId != null
+                && idList.Contains(h.RoutineStackId.Value)
+                && !h.IsArchived
+            )
+            .ToListAsync(cancellationToken);
+
+        var map = new Dictionary<Guid, List<Goal>>();
+        foreach (var h in habits)
+        {
+            if (h.RoutineStackId is null || h.Goal is null)
+            {
+                continue;
+            }
+            if (!map.TryGetValue(h.RoutineStackId.Value, out var list))
+            {
+                list = [];
+                map[h.RoutineStackId.Value] = list;
+            }
+            list.Add(h.Goal);
+        }
+
+        return map;
+    }
+
+    private async Task<IReadOnlySet<string>> ResolveBlockApplicableKeysAsync(
+        Guid userId,
+        ScheduledBlock block,
+        CalendarScopeContext scopeContext,
+        CancellationToken cancellationToken
+    )
+    {
+        Dictionary<Guid, List<Goal>> routineGoalsById = block.RoutineStackId.HasValue
+            ? await LoadRoutineGoalsMapAsync(
+                userId,
+                [block.RoutineStackId.Value],
+                cancellationToken
+            )
+            : [];
+        return ResolveBlockApplicableKeysFromLoaded(
+            block,
+            scopeContext.DefaultSourceKeys,
+            routineGoalsById
+        );
+    }
+
+    private static IReadOnlySet<string> ResolveBlockApplicableKeysFromLoaded(
+        ScheduledBlock block,
+        IReadOnlySet<string> defaultSourceKeys,
+        Dictionary<Guid, List<Goal>> routineGoalsById
+    )
+    {
+        if (block.Habit?.Goal is not null)
+        {
+            return ResolveEffectiveCalendarKeys(block.Habit.Goal, defaultSourceKeys);
+        }
+
+        if (block.GoalMilestone?.Goal is not null)
+        {
+            return ResolveEffectiveCalendarKeys(block.GoalMilestone.Goal, defaultSourceKeys);
+        }
+
+        if (
+            block.RoutineStackId.HasValue
+            && routineGoalsById.TryGetValue(block.RoutineStackId.Value, out var routineGoals)
+            && routineGoals.Count > 0
+        )
+        {
+            return ResolveEffectiveCalendarKeysForGoals(routineGoals, defaultSourceKeys);
+        }
+
+        return defaultSourceKeys;
+    }
+
+    private static HashSet<string> ResolveEffectiveCalendarKeys(
+        Goal? goal,
+        IReadOnlySet<string> defaultSourceKeys
+    )
+    {
+        if (goal is null || goal.CalendarConflictMode == GoalCalendarScopeMode.Default)
+        {
+            return new HashSet<string>(defaultSourceKeys, StringComparer.Ordinal);
+        }
+
+        var selected = DeserializeStringList(goal.ConflictCalendarIdsJson);
+        if (goal.CalendarConflictMode == GoalCalendarScopeMode.CustomOnly)
+        {
+            return new HashSet<string>(selected, StringComparer.Ordinal);
+        }
+
+        var merged = new HashSet<string>(defaultSourceKeys, StringComparer.Ordinal);
+        foreach (var key in selected)
+        {
+            merged.Add(key);
+        }
+        return merged;
+    }
+
+    private static HashSet<string> ResolveEffectiveCalendarKeysForGoals(
+        IEnumerable<Goal?> goals,
+        IReadOnlySet<string> defaultSourceKeys
+    )
+    {
+        var merged = new HashSet<string>(StringComparer.Ordinal);
+        var any = false;
+        foreach (var g in goals)
+        {
+            any = true;
+            foreach (var key in ResolveEffectiveCalendarKeys(g, defaultSourceKeys))
+            {
+                merged.Add(key);
+            }
+        }
+
+        return any ? merged : new HashSet<string>(defaultSourceKeys, StringComparer.Ordinal);
+    }
+
+    private static List<string> DeserializeStringList(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 
     private static ScheduledBlockDto MapBlockDto(ScheduledBlock b) =>
         new(

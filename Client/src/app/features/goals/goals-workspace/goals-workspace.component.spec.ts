@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { of, Subject } from 'rxjs';
+import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
@@ -35,6 +36,10 @@ describe('GoalsWorkspaceComponent', () => {
         },
         { provide: LifeAreasService, useValue: { getAll: vi.fn().mockReturnValue(of([])) } },
         { provide: RoutinesService, useValue: { getAll: vi.fn().mockReturnValue(of([])) } },
+        {
+          provide: CalendarService,
+          useValue: { getConflictSources: vi.fn().mockReturnValue(of([])) },
+        },
         {
           provide: MatDialog,
           useValue: { open: vi.fn().mockReturnValue({ afterClosed: () => of(null) }) },

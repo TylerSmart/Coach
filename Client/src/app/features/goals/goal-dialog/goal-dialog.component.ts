@@ -1,7 +1,17 @@
 import { CdkTextareaAutosize } from '@angular/cdk/text-field';
-import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import {
   MAT_DIALOG_DATA,
@@ -13,16 +23,21 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatStepper, MatStepperModule } from '@angular/material/stepper';
+import { apiErrorMessage } from '../../../core/api/api-error';
 import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
 import { fromDateOnly, toDateOnlyOrNull } from '../../../core/api/iso-date';
 import {
+  AvailableCalendarSourceDto,
+  GoalCalendarScopeMode,
   GoalDto,
   GoalStatus,
   LifeAreaDto,
   UpsertGoalRequest,
 } from '../../../core/models/coach.models';
+import { GoalsService } from '../../../core/services/goals/goals.service';
 
 export interface GoalFieldHelpItem {
   readonly title: string;
@@ -61,6 +76,11 @@ export const GOAL_FIELD_HELP = {
     body: 'Optional context, boundaries, or what "done" looks like. Also gives Coach AI clearer context when generating advice or weekly briefs.',
     example: 'Finish a local 10K comfortably while running 3 days a week.',
   },
+  calendars: {
+    title: 'Calendar conflict scoping',
+    body: 'Choose whether habits and milestones under this goal check only your default calendars, add extra goal-specific calendars (like a partner calendar), or use a custom calendar subset.',
+    example: 'Default calendars + Spouse calendar for Rock Climbing',
+  },
 } as const satisfies Record<string, GoalFieldHelpItem>;
 
 export type GoalHelpKey = keyof typeof GOAL_FIELD_HELP;
@@ -70,6 +90,7 @@ const ALL_HELP_KEYS = Object.keys(GOAL_FIELD_HELP) as GoalHelpKey[];
 export interface GoalDialogData {
   goal?: GoalDto;
   lifeAreas: LifeAreaDto[];
+  calendarSources?: AvailableCalendarSourceDto[];
 }
 
 @Component({
@@ -81,9 +102,11 @@ export interface GoalDialogData {
     MatDialogContent,
     MatDialogActions,
     MatButtonModule,
+    MatCheckboxModule,
     MatDatepickerModule,
     MatFormFieldModule,
     MatInputModule,
+    MatProgressSpinnerModule,
     MatSelectModule,
     MatIconModule,
     MatStepperModule,
@@ -94,7 +117,9 @@ export interface GoalDialogData {
 })
 export class GoalDialogComponent {
   private readonly fb = inject(FormBuilder);
-  private readonly dialogRef = inject(MatDialogRef<GoalDialogComponent>);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly goalsService = inject(GoalsService);
+  private readonly dialogRef = inject(MatDialogRef<GoalDialogComponent, GoalDto | undefined>);
   protected readonly data = inject<GoalDialogData>(MAT_DIALOG_DATA);
 
   protected readonly stepper = viewChild<MatStepper>('goalStepper');
@@ -108,23 +133,88 @@ export class GoalDialogComponent {
     'Archived',
   ];
   protected readonly activeStepIndex = signal<number>(0);
-  protected readonly totalSteps = 3;
+  protected readonly totalSteps = 4;
 
+  protected readonly calendarSources = this.data.calendarSources ?? [];
   protected readonly helpContent = GOAL_FIELD_HELP;
   protected readonly showAllHelp = signal<boolean>(false);
   protected readonly expandedHelpKeys = signal<ReadonlySet<GoalHelpKey>>(new Set());
+  protected readonly isSaving = signal<boolean>(false);
+  protected readonly saveError = signal<string | null>(null);
 
   protected readonly form = this.fb.nonNullable.group({
     title: [this.data.goal?.title ?? '', [Validators.required, Validators.maxLength(200)]],
     lifeAreaId: [this.data.goal?.lifeAreaId ?? (null as string | null)],
     status: [this.data.goal?.status ?? ('Active' as GoalStatus)],
     targetDate: [fromDateOnly(this.data.goal?.targetDate) as Date | null],
-    targetValue: [this.data.goal?.targetValue ?? (null as number | null)],
+    targetValue: [this.data.goal?.targetValue ?? (null as number | null), [Validators.min(0)]],
     targetUnit: [this.data.goal?.targetUnit ?? ''],
-    currentValue: [this.data.goal?.currentValue ?? (null as number | null)],
+    currentValue: [this.data.goal?.currentValue ?? (null as number | null), [Validators.min(0)]],
     whyStatement: [this.data.goal?.whyStatement ?? ''],
     description: [this.data.goal?.description ?? ''],
+    calendarConflictMode: [
+      this.data.goal?.calendarConflictMode ?? ('Default' as GoalCalendarScopeMode),
+    ],
+    conflictCalendarIds: [
+      this.data.goal?.conflictCalendarIds
+        ? [...this.data.goal.conflictCalendarIds]
+        : ([] as string[]),
+    ],
   });
+
+  protected readonly calendarConflictModeValue = toSignal(
+    this.form.controls.calendarConflictMode.valueChanges,
+    { initialValue: this.form.controls.calendarConflictMode.value },
+  );
+
+  protected readonly additionalSelectableSources = computed<AvailableCalendarSourceDto[]>(() => {
+    const selectedKeys = new Set(this.form.controls.conflictCalendarIds.value);
+    const items = this.calendarSources.filter(
+      (s) => !s.isDefaultConflictSource || selectedKeys.has(s.key),
+    );
+    const knownKeys = new Set(items.map((s) => s.key));
+    for (const key of selectedKeys) {
+      if (!knownKeys.has(key)) {
+        items.push({
+          key,
+          label: key,
+          sourceType: key.startsWith('ics:') ? 'Ics' : 'Google',
+          isDefaultConflictSource: false,
+          isPrimary: false,
+        });
+      }
+    }
+    return items;
+  });
+
+  protected readonly allSelectableSources = computed<AvailableCalendarSourceDto[]>(() => {
+    const items = [...this.calendarSources];
+    const knownKeys = new Set(items.map((s) => s.key));
+    for (const key of this.form.controls.conflictCalendarIds.value) {
+      if (!knownKeys.has(key)) {
+        items.push({
+          key,
+          label: key,
+          sourceType: key.startsWith('ics:') ? 'Ics' : 'Google',
+          isDefaultConflictSource: false,
+          isPrimary: false,
+        });
+      }
+    }
+    return items;
+  });
+
+  protected isCalendarSelected(key: string): boolean {
+    return this.form.controls.conflictCalendarIds.value.includes(key);
+  }
+
+  protected toggleCalendarSelection(key: string, checked: boolean): void {
+    const current = this.form.controls.conflictCalendarIds.value;
+    const next = checked
+      ? Array.from(new Set([...current, key]))
+      : current.filter((id) => id !== key);
+    this.form.controls.conflictCalendarIds.setValue(next);
+  }
 
   protected isHelpVisible(key: GoalHelpKey): boolean {
     return this.showAllHelp() || this.expandedHelpKeys().has(key);
@@ -176,13 +266,23 @@ export class GoalDialogComponent {
   }
 
   protected submit(): void {
+    this.saveError.set(null);
+    if (this.isSaving()) {
+      return;
+    }
+
     if (this.form.invalid) {
       this.form.markAllAsTouched();
+      const stepIndex = this.form.controls.title.invalid
+        ? 0
+        : this.form.controls.targetValue.invalid || this.form.controls.currentValue.invalid
+          ? 1
+          : 0;
       const s = this.stepper();
       if (s) {
-        s.selectedIndex = 0;
+        s.selectedIndex = stepIndex;
       }
-      this.activeStepIndex.set(0);
+      this.activeStepIndex.set(stepIndex);
       return;
     }
 
@@ -197,12 +297,38 @@ export class GoalDialogComponent {
       currentValue: v.currentValue,
       whyStatement: v.whyStatement.trim() || null,
       description: v.description.trim() || null,
+      calendarConflictMode: v.calendarConflictMode,
+      conflictCalendarIds: v.calendarConflictMode === 'Default' ? [] : [...v.conflictCalendarIds],
     };
 
-    this.dialogRef.close(payload);
+    this.isSaving.set(true);
+    this.dialogRef.disableClose = true;
+
+    const req$ = this.data.goal
+      ? this.goalsService.updateGoal(this.data.goal.id, payload)
+      : this.goalsService.createGoal(payload);
+
+    req$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (saved) => {
+        this.isSaving.set(false);
+        this.dialogRef.disableClose = false;
+        this.goalsService.notifyGoalsChanged();
+        this.dialogRef.close(saved);
+      },
+      error: (err) => {
+        this.isSaving.set(false);
+        this.dialogRef.disableClose = false;
+        this.saveError.set(
+          apiErrorMessage(err, 'Could not save goal. Please review your entries and try again.'),
+        );
+      },
+    });
   }
 
   protected close(): void {
+    if (this.isSaving()) {
+      return;
+    }
     this.dialogRef.close();
   }
 }

@@ -770,7 +770,7 @@ public sealed class HabitService(
         entity.PreferredWindowStartLocal = preferredWindows.FirstOrDefault()?.StartLocal;
         entity.PreferredWindowEndLocal = preferredWindows.FirstOrDefault()?.EndLocal;
         entity.EstimatedMinutes = request.EstimatedMinutes ?? 20;
-        entity.BufferMinutes = request.BufferMinutes;
+        entity.BufferMinutes = request.BufferMinutes ?? 0;
         entity.AutoScheduleEnabled = request.AutoScheduleEnabled;
         entity.RampEnabled = request.RampEnabled;
         entity.RampStepDelta = request.RampEnabled ? request.RampStepDelta : null;

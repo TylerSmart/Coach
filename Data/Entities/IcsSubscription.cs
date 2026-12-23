@@ -16,6 +16,8 @@ public sealed class IcsSubscription : IAuditable
 
     public bool IsEnabled { get; set; } = true;
 
+    public bool IncludeInDefaultConflicts { get; set; } = true;
+
     public DateTimeOffset? LastSyncedAtUtc { get; set; }
 
     public string? LastError { get; set; }

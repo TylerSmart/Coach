@@ -58,6 +58,7 @@ export class CoachSettingsComponent implements OnInit {
   protected readonly selectedTab = signal<number>(0);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isSaving = signal<boolean>(false);
+  protected readonly browserTimeZone = this.resolveBrowserTimeZone();
 
   protected readonly personas: readonly {
     value: CoachPersonaPreset;
@@ -147,9 +148,28 @@ export class CoachSettingsComponent implements OnInit {
   }
 
   protected detectBrowserTimeZone(): void {
-    const tz = Intl?.DateTimeFormat?.().resolvedOptions().timeZone;
+    const tz = this.resolveBrowserTimeZone();
     if (tz) {
       this.form.controls.timeZoneId.setValue(tz);
+    }
+  }
+
+  protected showUtcMismatchHint(): boolean {
+    const current = this.form.controls.timeZoneId.value?.trim();
+    const browser = this.browserTimeZone;
+    return (
+      Boolean(browser) &&
+      browser !== 'UTC' &&
+      browser !== 'Etc/UTC' &&
+      (current === 'UTC' || current === 'Etc/UTC')
+    );
+  }
+
+  private resolveBrowserTimeZone(): string | null {
+    try {
+      return Intl?.DateTimeFormat?.().resolvedOptions().timeZone ?? null;
+    } catch {
+      return null;
     }
   }
 

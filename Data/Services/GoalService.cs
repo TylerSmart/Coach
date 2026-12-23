@@ -1,5 +1,7 @@
+using System.Text.Json;
 using App.Core.Coach;
 using App.Core.Exceptions;
+using App.Core.Scheduling;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -104,6 +106,11 @@ public sealed class GoalService(
             TargetUnit = TrimOrNull(request.TargetUnit),
             CurrentValue = request.CurrentValue ?? (request.TargetValue.HasValue ? 0m : null),
             SortOrder = request.SortOrder,
+            CalendarConflictMode = request.CalendarConflictMode,
+            ConflictCalendarIdsJson = SerializeConflictCalendarIds(
+                request.CalendarConflictMode,
+                request.ConflictCalendarIds
+            ),
         };
 
         dbContext.Goals.Add(entity);
@@ -160,6 +167,11 @@ public sealed class GoalService(
         entity.TargetUnit = TrimOrNull(request.TargetUnit);
         entity.CurrentValue = request.CurrentValue;
         entity.SortOrder = request.SortOrder;
+        entity.CalendarConflictMode = request.CalendarConflictMode;
+        entity.ConflictCalendarIdsJson = SerializeConflictCalendarIds(
+            request.CalendarConflictMode,
+            request.ConflictCalendarIds
+        );
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -557,7 +569,9 @@ public sealed class GoalService(
                     milestones,
                     linkedHabits,
                     g.CreatedAt,
-                    g.ModifiedAt
+                    g.ModifiedAt,
+                    g.CalendarConflictMode,
+                    DeserializeConflictCalendarIds(g.ConflictCalendarIdsJson)
                 );
             })
             .ToList();
@@ -614,4 +628,40 @@ public sealed class GoalService(
 
     private static string? TrimOrNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string? SerializeConflictCalendarIds(
+        GoalCalendarScopeMode mode,
+        IReadOnlyList<string>? ids
+    )
+    {
+        if (mode == GoalCalendarScopeMode.Default || ids is null || ids.Count == 0)
+        {
+            return null;
+        }
+
+        var cleaned = ids.Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .Take(50)
+            .ToList();
+
+        return cleaned.Count == 0 ? null : JsonSerializer.Serialize(cleaned);
+    }
+
+    private static IReadOnlyList<string> DeserializeConflictCalendarIds(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 }

@@ -159,7 +159,7 @@ public sealed class CoachLlmClient(HttpClient httpClient, ICoachLlmRequestGate r
         var sw = Stopwatch.StartNew();
 
         using var timeoutCts = new CancellationTokenSource(
-            TimeSpan.FromSeconds(Math.Clamp(config.RequestTimeoutSeconds, 10, 900))
+            TimeSpan.FromSeconds(Math.Clamp(config.RequestTimeoutSeconds, 5, 1800))
         );
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
@@ -172,9 +172,12 @@ public sealed class CoachLlmClient(HttpClient httpClient, ICoachLlmRequestGate r
             {
                 var optionsObj = new Dictionary<string, object?>
                 {
-                    ["temperature"] = config.Temperature,
                     ["num_ctx"] = config.ContextWindowTokens,
                 };
+                if (config.Temperature.HasValue)
+                {
+                    optionsObj["temperature"] = config.Temperature.Value;
+                }
                 if (config.TopP.HasValue)
                 {
                     optionsObj["top_p"] = config.TopP.Value;
@@ -186,6 +189,10 @@ public sealed class CoachLlmClient(HttpClient httpClient, ICoachLlmRequestGate r
                 if (config.OllamaCpuOnly)
                 {
                     optionsObj["num_gpu"] = 0;
+                }
+                else if (config.OllamaGpuLayers.HasValue)
+                {
+                    optionsObj["num_gpu"] = config.OllamaGpuLayers.Value;
                 }
 
                 var payload = new Dictionary<string, object?>
@@ -233,9 +240,12 @@ public sealed class CoachLlmClient(HttpClient httpClient, ICoachLlmRequestGate r
                 {
                     ["model"] = config.ModelName,
                     ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }),
-                    ["temperature"] = config.Temperature,
                     ["stream"] = false,
                 };
+                if (config.Temperature.HasValue)
+                {
+                    payload["temperature"] = config.Temperature.Value;
+                }
                 if (config.TopP.HasValue)
                 {
                     payload["top_p"] = config.TopP.Value;

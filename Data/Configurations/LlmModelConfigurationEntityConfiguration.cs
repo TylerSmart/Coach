@@ -14,6 +14,8 @@ public sealed class LlmModelConfigurationEntityConfiguration
 
         builder.Property(m => m.ModelName).IsRequired().HasMaxLength(200);
         builder.Property(m => m.DisplayName).IsRequired().HasMaxLength(200);
+        builder.Property(m => m.DailyQuotaResetTimezone).HasMaxLength(64);
+        builder.Property(m => m.DailyQuotaResetTime).HasMaxLength(10);
         builder.Property(m => m.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(m => m.ModifiedBy).IsRequired().HasMaxLength(256);
 

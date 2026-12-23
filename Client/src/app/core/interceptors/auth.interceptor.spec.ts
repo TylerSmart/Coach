@@ -182,4 +182,14 @@ describe('authInterceptor', () => {
       });
     }
   });
+
+  it('should attach X-Coach-TimeZone header on /api/ requests', () => {
+    mockAuthService.token.mockReturnValue('valid-token');
+    const expectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+    httpClient.get('/api/preferences').subscribe();
+    const req = httpMock.expectOne('/api/preferences');
+    expect(req.request.headers.get('X-Coach-TimeZone')).toBe(expectedTz);
+    req.flush({});
+  });
 });

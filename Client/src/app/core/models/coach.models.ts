@@ -5,6 +5,8 @@ export type EnergyPeakWindow = 'Morning' | 'Midday' | 'Afternoon' | 'Evening';
 
 export type GoalStatus = 'Active' | 'Paused' | 'Completed' | 'Archived';
 
+export type GoalCalendarScopeMode = 'Default' | 'DefaultPlusAdditional' | 'CustomOnly';
+
 export type HabitKind = 'Build' | 'QuitAvoid' | 'Quantitative';
 
 export type HabitCadenceType = 'Daily' | 'SpecificWeekdays' | 'TimesPerWeek' | 'EveryNDays';
@@ -147,6 +149,8 @@ export interface GoalDto {
   linkedHabits: GoalLinkedHabitSummaryDto[];
   createdAt: string;
   modifiedAt: string;
+  calendarConflictMode?: GoalCalendarScopeMode;
+  conflictCalendarIds?: string[];
 }
 
 export interface UpsertGoalRequest {
@@ -160,6 +164,8 @@ export interface UpsertGoalRequest {
   targetUnit?: string | null;
   currentValue?: number | null;
   sortOrder?: number;
+  calendarConflictMode?: GoalCalendarScopeMode;
+  conflictCalendarIds?: string[] | null;
 }
 
 export interface RoutineStackHabitItemDto {
@@ -482,6 +488,14 @@ export interface GoogleCalendarListItemDto {
   accessRole: string | null;
 }
 
+export interface AvailableCalendarSourceDto {
+  key: string;
+  label: string;
+  sourceType: 'Google' | 'Ics' | string;
+  isDefaultConflictSource: boolean;
+  isPrimary: boolean;
+}
+
 export interface CalendarConnectionDto {
   id: string | null;
   provider: CalendarProvider;
@@ -494,6 +508,7 @@ export interface CalendarConnectionDto {
   availableCalendars: GoogleCalendarListItemDto[];
   lastSyncedAtUtc: string | null;
   lastError: string | null;
+  goalOnlyCalendarIds?: string[];
 }
 
 export interface GoogleOAuthStartResponse {
@@ -504,6 +519,7 @@ export interface GoogleOAuthStartResponse {
 
 export interface UpdateSelectedCalendarsRequest {
   selectedReadCalendarIds: string[];
+  goalOnlyCalendarIds?: string[];
 }
 
 export interface IcsSubscriptionDto {
@@ -517,12 +533,14 @@ export interface IcsSubscriptionDto {
   eventCount: number;
   createdAt: string;
   modifiedAt: string;
+  includeInDefaultConflicts?: boolean;
 }
 
 export interface CreateIcsSubscriptionRequest {
   name: string;
   url: string;
   colorToken?: string;
+  includeInDefaultConflicts?: boolean;
 }
 
 export interface UpdateIcsSubscriptionRequest {
@@ -530,6 +548,7 @@ export interface UpdateIcsSubscriptionRequest {
   url?: string | null;
   colorToken?: string;
   isEnabled: boolean;
+  includeInDefaultConflicts?: boolean;
 }
 
 export interface ExternalCalendarEventDto {
@@ -543,6 +562,8 @@ export interface ExternalCalendarEventDto {
   isAllDay: boolean;
   busyState: ExternalEventBusyState;
   isCoachOwned: boolean;
+  calendarSourceKey?: string | null;
+  isGoalOnlySource?: boolean;
 }
 
 export interface CalendarSyncResultDto {
@@ -667,6 +688,12 @@ export interface LlmConnectionDto {
   lastTestStatus: string | null;
   lastTestedAt: string | null;
   createdAt: string;
+  apiKeyMasked?: string | null;
+  enableRateLimitSafeguards?: boolean;
+  dailyQuotaResetTimezone?: string;
+  dailyQuotaResetTime?: string;
+  modelConfigurationCount?: number;
+  modifiedAt?: string;
 }
 
 export interface UpsertLlmConnectionRequest {
@@ -681,6 +708,18 @@ export interface UpsertLlmConnectionRequest {
   maxConcurrentRequests?: number;
   requestsPerMinute?: number | null;
   dailyRequestQuota?: number | null;
+  enableRateLimitSafeguards?: boolean;
+  dailyQuotaResetTimezone?: string;
+  dailyQuotaResetTime?: string;
+}
+
+export interface TestLlmConnectionRequest {
+  connectionId?: string | null;
+  provider?: LlmProvider | null;
+  baseUrl?: string | null;
+  apiKey?: string | null;
+  clearApiKey?: boolean;
+  timeoutSeconds?: number | null;
 }
 
 export interface LlmModelConfigurationDto {
@@ -693,6 +732,14 @@ export interface LlmModelConfigurationDto {
   maxConcurrentRequests: number | null;
   requestsPerMinute: number | null;
   dailyRequestQuota: number | null;
+  provider?: LlmProvider;
+  defaultProfileId?: string;
+  profileCount?: number;
+  assignedWorkflows?: CoachLlmWorkflow[];
+  ollamaGpuLayers?: number | null;
+  dailyQuotaResetTimezone?: string | null;
+  dailyQuotaResetTime?: string | null;
+  modifiedAt?: string;
 }
 
 export interface UpsertLlmModelConfigurationRequest {
@@ -703,6 +750,9 @@ export interface UpsertLlmModelConfigurationRequest {
   maxConcurrentRequests?: number | null;
   requestsPerMinute?: number | null;
   dailyRequestQuota?: number | null;
+  ollamaGpuLayers?: number | null;
+  dailyQuotaResetTimezone?: string | null;
+  dailyQuotaResetTime?: string | null;
 }
 
 export interface LlmModelProfileDto {
@@ -717,6 +767,14 @@ export interface LlmModelProfileDto {
   topK: number | null;
   contextWindowTokens: number;
   requestTimeoutSeconds: number;
+  connectionId?: string;
+  provider?: LlmProvider;
+  model?: string;
+  summary?: string;
+  notes?: string[];
+  isDefault?: boolean;
+  assignedWorkflows?: CoachLlmWorkflow[];
+  modifiedAt?: string;
 }
 
 export interface UpsertLlmModelProfileRequest {
@@ -728,6 +786,8 @@ export interface UpsertLlmModelProfileRequest {
   topK?: number | null;
   contextWindowTokens?: number;
   requestTimeoutSeconds?: number;
+  summary?: string | null;
+  notes?: string[] | null;
 }
 
 export interface LlmWorkflowAssignmentsDto {

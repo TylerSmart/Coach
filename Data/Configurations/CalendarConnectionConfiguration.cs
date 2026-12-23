@@ -17,6 +17,11 @@ public sealed class CalendarConnectionConfiguration : IEntityTypeConfiguration<C
         builder.Property(c => c.CoachCalendarId).HasMaxLength(512);
         builder.Property(c => c.CoachCalendarName).IsRequired().HasMaxLength(120);
         builder.Property(c => c.SelectedReadCalendarIdsJson).IsRequired().HasMaxLength(4000);
+        builder
+            .Property(c => c.GoalOnlyCalendarIdsJson)
+            .IsRequired()
+            .HasMaxLength(4000)
+            .HasDefaultValue("[]");
         builder.Property(c => c.AvailableCalendarsJson).IsRequired();
         builder.Property(c => c.LastError).HasMaxLength(1000);
         builder.Property(c => c.CreatedBy).IsRequired().HasMaxLength(256);

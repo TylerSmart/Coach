@@ -65,14 +65,39 @@
           @if (conn.availableCalendars.length > 0) {
             <div class="cal-checklist">
               <span class="list-label">Read-only conflict sources:</span>
+              <span class="list-hint">
+                Keep shared or partner calendars on &ldquo;Selected goals only&rdquo; so they sync
+                for specific goals without blocking personal habits.
+              </span>
               @for (cal of conn.availableCalendars; track cal.id) {
                 @if (!cal.isCoachCalendar) {
-                  <mat-checkbox
-                    [checked]="selectedCalendarIds().includes(cal.id)"
-                    (change)="toggleReadCalendar(cal.id)"
-                  >
-                    {{ cal.summary }} {{ cal.isPrimary ? '(Primary)' : '' }}
-                  </mat-checkbox>
+                  <div class="cal-source-row" [attr.data-testid]="'google-cal-row-' + cal.id">
+                    <mat-checkbox
+                      [checked]="selectedCalendarIds().includes(cal.id)"
+                      (change)="toggleReadCalendar(cal.id)"
+                    >
+                      {{ cal.summary }} {{ cal.isPrimary ? '(Primary)' : '' }}
+                    </mat-checkbox>
+                    @if (selectedCalendarIds().includes(cal.id)) {
+                      <mat-form-field
+                        appearance="outline"
+                        class="scope-select compact-mat-field"
+                        subscriptSizing="dynamic"
+                      >
+                        <mat-select
+                          [value]="goalOnlyCalendarIds().includes(cal.id) ? 'goalOnly' : 'default'"
+                          (selectionChange)="
+                            toggleGoalOnlyCalendar(cal.id, $event.value === 'goalOnly')
+                          "
+                          [attr.aria-label]="'Conflict scope for ' + cal.summary"
+                          [attr.data-testid]="'google-cal-scope-' + cal.id"
+                        >
+                          <mat-option value="default">All goals (default)</mat-option>
+                          <mat-option value="goalOnly">Selected goals only</mat-option>
+                        </mat-select>
+                      </mat-form-field>
+                    }
+                  </div>
                 }
               }
             </div>
@@ -188,6 +213,21 @@
                 }
               </div>
               <div class="feed-controls">
+                <mat-form-field
+                  appearance="outline"
+                  class="scope-select compact-mat-field"
+                  subscriptSizing="dynamic"
+                >
+                  <mat-select
+                    [value]="feed.includeInDefaultConflicts !== false ? 'default' : 'goalOnly'"
+                    (selectionChange)="setIcsDefaultScope(feed, $event.value === 'default')"
+                    [attr.aria-label]="'Conflict scope for ' + feed.name"
+                    [attr.data-testid]="'ics-feed-scope-' + feed.name"
+                  >
+                    <mat-option value="default">All goals (default)</mat-option>
+                    <mat-option value="goalOnly">Selected goals only</mat-option>
+                  </mat-select>
+                </mat-form-field>
                 <mat-slide-toggle
                   [checked]="feed.isEnabled"
                   (change)="toggleIcsEnabled(feed)"

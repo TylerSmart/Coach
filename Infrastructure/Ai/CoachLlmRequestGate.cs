@@ -26,8 +26,15 @@ public sealed class CoachLlmRequestGate : ICoachLlmRequestGate
         }
 
         // 1. Atomic Dual Daily Quota Check (Connection RPD + Model RPD)
-        var connRpd = config.DailyRequestQuota is int cRpd && cRpd > 0 ? cRpd : (int?)null;
-        var modelRpd = config.ModelDailyRequestQuota is int mRpd && mRpd > 0 ? mRpd : (int?)null;
+        var enforceSafeguards = config.EnableRateLimitSafeguards;
+        var connRpd =
+            enforceSafeguards && config.DailyRequestQuota is int cRpd && cRpd > 0
+                ? cRpd
+                : (int?)null;
+        var modelRpd =
+            enforceSafeguards && config.ModelDailyRequestQuota is int mRpd && mRpd > 0
+                ? mRpd
+                : (int?)null;
 
         DateOnly? connIncrementedDay = null;
         DateOnly? modelIncrementedDay = null;
@@ -36,13 +43,23 @@ public sealed class CoachLlmRequestGate : ICoachLlmRequestGate
         {
             lock (_lock)
             {
-                var today = DateOnly.FromDateTime(DateTime.UtcNow);
+                var nowUtc = DateTimeOffset.UtcNow;
+                var connToday = LlmQuotaSchedule.GetCurrentQuotaDate(
+                    nowUtc,
+                    config.DailyQuotaResetTimezone,
+                    config.DailyQuotaResetTime
+                );
+                var modelToday = LlmQuotaSchedule.GetCurrentQuotaDate(
+                    nowUtc,
+                    config.ModelDailyQuotaResetTimezone ?? config.DailyQuotaResetTimezone,
+                    config.ModelDailyQuotaResetTime ?? config.DailyQuotaResetTime
+                );
 
                 if (connRpd.HasValue)
                 {
-                    if (connectionState.CurrentQuotaDay != today)
+                    if (connectionState.CurrentQuotaDay != connToday)
                     {
-                        connectionState.CurrentQuotaDay = today;
+                        connectionState.CurrentQuotaDay = connToday;
                         connectionState.RequestsToday = 0;
                     }
                     if (connectionState.RequestsToday >= connRpd.Value)
@@ -56,9 +73,9 @@ public sealed class CoachLlmRequestGate : ICoachLlmRequestGate
 
                 if (modelRpd.HasValue)
                 {
-                    if (modelState.CurrentQuotaDay != today)
+                    if (modelState.CurrentQuotaDay != modelToday)
                     {
-                        modelState.CurrentQuotaDay = today;
+                        modelState.CurrentQuotaDay = modelToday;
                         modelState.RequestsToday = 0;
                     }
                     if (modelState.RequestsToday >= modelRpd.Value)
@@ -73,13 +90,13 @@ public sealed class CoachLlmRequestGate : ICoachLlmRequestGate
                 if (connRpd.HasValue)
                 {
                     connectionState.RequestsToday++;
-                    connIncrementedDay = today;
+                    connIncrementedDay = connToday;
                 }
 
                 if (modelRpd.HasValue)
                 {
                     modelState.RequestsToday++;
-                    modelIncrementedDay = today;
+                    modelIncrementedDay = modelToday;
                 }
             }
         }
@@ -87,9 +104,14 @@ public sealed class CoachLlmRequestGate : ICoachLlmRequestGate
         try
         {
             // 2. Dual Sliding-Window RPM Pacing
-            var connRpm = config.RequestsPerMinute is int cRpm && cRpm > 0 ? cRpm : (int?)null;
+            var connRpm =
+                enforceSafeguards && config.RequestsPerMinute is int cRpm && cRpm > 0
+                    ? cRpm
+                    : (int?)null;
             var modelRpm =
-                config.ModelRequestsPerMinute is int mRpm && mRpm > 0 ? mRpm : (int?)null;
+                enforceSafeguards && config.ModelRequestsPerMinute is int mRpm && mRpm > 0
+                    ? mRpm
+                    : (int?)null;
 
             if (connRpm.HasValue || modelRpm.HasValue)
             {

@@ -2,6 +2,24 @@ using System.ComponentModel.DataAnnotations;
 
 namespace App.Core.Scheduling;
 
+public static class CalendarSourceKey
+{
+    public static string ForGoogle(string externalCalendarId) =>
+        $"google:{externalCalendarId.Trim()}";
+
+    public static string ForIcs(Guid icsSubscriptionId) => $"ics:{icsSubscriptionId:D}";
+
+    public static string ForEvent(
+        string sourceType,
+        string externalCalendarId,
+        Guid? icsSubscriptionId
+    ) =>
+        icsSubscriptionId.HasValue ? ForIcs(icsSubscriptionId.Value)
+        : string.Equals(sourceType, "Ics", StringComparison.OrdinalIgnoreCase)
+            ? $"ics:{externalCalendarId.Trim()}"
+        : ForGoogle(externalCalendarId);
+}
+
 public sealed record GoogleCalendarListItemDto(
     string Id,
     string Summary,
@@ -9,6 +27,14 @@ public sealed record GoogleCalendarListItemDto(
     bool IsPrimary,
     bool IsCoachCalendar,
     string? AccessRole
+);
+
+public sealed record AvailableCalendarSourceDto(
+    string Key,
+    string Label,
+    string SourceType,
+    bool IsDefaultConflictSource,
+    bool IsPrimary
 );
 
 public sealed record CalendarConnectionDto(
@@ -22,7 +48,8 @@ public sealed record CalendarConnectionDto(
     IReadOnlyList<string> SelectedReadCalendarIds,
     IReadOnlyList<GoogleCalendarListItemDto> AvailableCalendars,
     DateTimeOffset? LastSyncedAtUtc,
-    string? LastError
+    string? LastError,
+    IReadOnlyList<string>? GoalOnlyCalendarIds = null
 );
 
 public sealed record GoogleOAuthStartResponse(
@@ -32,7 +59,8 @@ public sealed record GoogleOAuthStartResponse(
 );
 
 public sealed record UpdateSelectedCalendarsRequest(
-    [Required] IReadOnlyList<string> SelectedReadCalendarIds
+    [Required] IReadOnlyList<string> SelectedReadCalendarIds,
+    IReadOnlyList<string>? GoalOnlyCalendarIds = null
 );
 
 public sealed record IcsSubscriptionDto(
@@ -45,20 +73,23 @@ public sealed record IcsSubscriptionDto(
     string? LastError,
     int EventCount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    bool IncludeInDefaultConflicts = true
 );
 
 public sealed record CreateIcsSubscriptionRequest(
     [Required, MaxLength(120)] string Name,
     [Required, MaxLength(2048)] string Url,
-    [MaxLength(40)] string ColorToken = "secondary"
+    [MaxLength(40)] string ColorToken = "secondary",
+    bool IncludeInDefaultConflicts = true
 );
 
 public sealed record UpdateIcsSubscriptionRequest(
     [Required, MaxLength(120)] string Name,
     [MaxLength(2048)] string? Url,
     [MaxLength(40)] string ColorToken = "secondary",
-    bool IsEnabled = true
+    bool IsEnabled = true,
+    bool IncludeInDefaultConflicts = true
 );
 
 public sealed record ExternalCalendarEventDto(
@@ -71,7 +102,9 @@ public sealed record ExternalCalendarEventDto(
     DateTimeOffset EndUtc,
     bool IsAllDay,
     ExternalEventBusyState BusyState,
-    bool IsCoachOwned
+    bool IsCoachOwned,
+    string? CalendarSourceKey = null,
+    bool IsGoalOnlySource = false
 );
 
 public sealed record CalendarSyncResultDto(
@@ -233,6 +266,11 @@ public interface ICalendarIntegrationService
     );
 
     Task<IReadOnlyList<Guid>> GetActiveSyncUserIdsAsync(
+        CancellationToken cancellationToken = default
+    );
+
+    Task<IReadOnlyList<AvailableCalendarSourceDto>> GetAvailableConflictSourcesAsync(
+        Guid userId,
         CancellationToken cancellationToken = default
     );
 }

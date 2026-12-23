@@ -27,7 +27,6 @@ import {
   TodayMilestoneItemDto,
   TodayPlanDto,
   TodayRoutineGroupDto,
-  UpsertHabitRequest,
 } from '../../../core/models/coach.models';
 import {
   AnalyticsService,
@@ -482,7 +481,7 @@ export class TodayHubComponent implements OnInit {
   }
 
   private openHabitDialog(habit: HabitDto): void {
-    const ref = this.dialog.open<HabitDialogComponent, HabitDialogData, UpsertHabitRequest>(
+    const ref = this.dialog.open<HabitDialogComponent, HabitDialogData, HabitDto>(
       HabitDialogComponent,
       {
         width: '660px',
@@ -497,24 +496,14 @@ export class TodayHubComponent implements OnInit {
       },
     );
 
-    ref.afterClosed().subscribe((result) => {
-      if (!result) {
+    ref.afterClosed().subscribe((saved) => {
+      if (!saved) {
         return;
       }
 
-      this.habitsService.updateHabit(habit.id, result).subscribe({
-        next: () => {
-          this.habitsService.notifyHabitsChanged();
-          this.loadToday(false);
-          this.snackBar.open('Habit updated.', 'Close', {
-            duration: 2500,
-          });
-        },
-        error: (err) => {
-          this.snackBar.open(err?.error?.detail || 'Failed to save habit.', 'Close', {
-            duration: 3500,
-          });
-        },
+      this.loadToday(false);
+      this.snackBar.open('Habit updated.', 'Close', {
+        duration: 2500,
       });
     });
   }

@@ -1,4 +1,5 @@
 using App.Core.Coach;
+using App.Core.Scheduling;
 
 namespace App.Data.Entities;
 
@@ -27,6 +28,10 @@ public sealed class Goal : IAuditable
     public decimal? CurrentValue { get; set; }
 
     public int SortOrder { get; set; }
+
+    public GoalCalendarScopeMode CalendarConflictMode { get; set; } = GoalCalendarScopeMode.Default;
+
+    public string? ConflictCalendarIdsJson { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 

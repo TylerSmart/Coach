@@ -114,7 +114,7 @@ public sealed record UpsertHabitRequest(
     [MaxLength(5)] string? PreferredWindowStartLocal = null,
     [MaxLength(5)] string? PreferredWindowEndLocal = null,
     [Range(5, 480)] int? EstimatedMinutes = 20,
-    [Range(0, 60)] int BufferMinutes = 5,
+    [Range(0, 60)] int? BufferMinutes = 5,
     bool AutoScheduleEnabled = false,
     bool RampEnabled = false,
     [Range(0.01, 100000)] decimal? RampStepDelta = null,

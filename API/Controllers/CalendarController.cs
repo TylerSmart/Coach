@@ -18,6 +18,21 @@ public sealed class CalendarController(ICalendarIntegrationService calendarServi
             Ok(await calendarService.GetStatusAsync(CurrentUserId, cancellationToken))
         );
 
+    [HttpGet("sources")]
+    [ProducesResponseType(
+        typeof(IReadOnlyList<AvailableCalendarSourceDto>),
+        StatusCodes.Status200OK
+    )]
+    public Task<IActionResult> GetConflictSources(CancellationToken cancellationToken) =>
+        ExecuteDomainAsync(async () =>
+            Ok(
+                await calendarService.GetAvailableConflictSourcesAsync(
+                    CurrentUserId,
+                    cancellationToken
+                )
+            )
+        );
+
     [HttpPost("google/start")]
     [ProducesResponseType(typeof(GoogleOAuthStartResponse), StatusCodes.Status200OK)]
     public Task<IActionResult> StartGoogleOAuth(CancellationToken cancellationToken) =>
