@@ -11,6 +11,7 @@ import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
 import { OfflineCheckInQueueService } from '../../../core/services/offline-queue/offline-check-in-queue.service';
 import { RoutinesService } from '../../../core/services/routines/routines.service';
+import { ScheduleService } from '../../../core/services/schedule/schedule.service';
 import { TodayService } from '../../../core/services/today/today.service';
 import { TodayHubComponent } from './today-hub.component';
 
@@ -84,6 +85,25 @@ describe('TodayHubComponent', () => {
         },
         { provide: LifeAreasService, useValue: { getAll: vi.fn().mockReturnValue(of([])) } },
         { provide: RoutinesService, useValue: { getAll: vi.fn().mockReturnValue(of([])) } },
+        {
+          provide: ScheduleService,
+          useValue: {
+            scheduleChanged$: new Subject<void>(),
+            getSchedule: vi.fn().mockReturnValue(
+              of({
+                startDate: '2026-12-22',
+                endDate: '2026-12-22',
+                timeZoneId: 'America/Denver',
+                externalEvents: [],
+                blocks: [],
+                unplacedItems: [],
+                conflictCount: 0,
+                proposedCount: 0,
+              }),
+            ),
+            resolveConflict: vi.fn(),
+          },
+        },
         {
           provide: CoachRealtimeService,
           useValue: { events$: new Subject(), isConnected: signal(false) },

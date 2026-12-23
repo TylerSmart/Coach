@@ -201,6 +201,23 @@ public sealed class GoalService(
             habit.GoalId = null;
         }
 
+        var milestoneIds = await dbContext
+            .GoalMilestones.Where(m => m.GoalId == goalId)
+            .Select(m => m.Id)
+            .ToListAsync(cancellationToken);
+        if (milestoneIds.Count > 0)
+        {
+            var msBlocks = await dbContext
+                .ScheduledBlocks.Where(b =>
+                    b.GoalMilestoneId != null && milestoneIds.Contains(b.GoalMilestoneId.Value)
+                )
+                .ToListAsync(cancellationToken);
+            foreach (var b in msBlocks)
+            {
+                b.GoalMilestoneId = null;
+            }
+        }
+
         dbContext.Goals.Remove(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -382,6 +399,14 @@ public sealed class GoalService(
         if (milestone.Goal.UserId != userId)
         {
             throw new ForbiddenException("You do not have permission to delete this milestone.");
+        }
+
+        var msBlocks = await dbContext
+            .ScheduledBlocks.Where(b => b.GoalMilestoneId == milestoneId)
+            .ToListAsync(cancellationToken);
+        foreach (var b in msBlocks)
+        {
+            b.GoalMilestoneId = null;
         }
 
         dbContext.GoalMilestones.Remove(milestone);

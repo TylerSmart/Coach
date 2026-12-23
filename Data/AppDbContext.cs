@@ -47,6 +47,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<DailyCheckIn> DailyCheckIns => Set<DailyCheckIn>();
 
+    public DbSet<DataProtectionKeyRecord> DataProtectionKeys => Set<DataProtectionKeyRecord>();
+
+    public DbSet<CalendarConnection> CalendarConnections => Set<CalendarConnection>();
+
+    public DbSet<IcsSubscription> IcsSubscriptions => Set<IcsSubscription>();
+
+    public DbSet<ExternalCalendarEvent> ExternalCalendarEvents => Set<ExternalCalendarEvent>();
+
+    public DbSet<ScheduledBlock> ScheduledBlocks => Set<ScheduledBlock>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

@@ -60,16 +60,25 @@ internal static class CoachServiceHelpers
         return parsed.ToString("HH:mm", CultureInfo.InvariantCulture);
     }
 
+    internal static TimeZoneInfo ResolveTimeZone(string? timeZoneId)
+    {
+        if (
+            !string.IsNullOrWhiteSpace(timeZoneId)
+            && TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId.Trim(), out var tz)
+        )
+        {
+            return tz;
+        }
+
+        return TimeZoneInfo.Utc;
+    }
+
     internal static DateOnly ResolveUserLocalDate(string timeZoneId, DateTimeOffset? utcNow = null)
     {
         var now = utcNow ?? DateTimeOffset.UtcNow;
-        if (TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var tz))
-        {
-            var local = TimeZoneInfo.ConvertTime(now, tz);
-            return DateOnly.FromDateTime(local.DateTime);
-        }
-
-        return DateOnly.FromDateTime(now.UtcDateTime);
+        var tz = ResolveTimeZone(timeZoneId);
+        var local = TimeZoneInfo.ConvertTime(now, tz);
+        return DateOnly.FromDateTime(local.DateTime);
     }
 
     internal static IReadOnlyList<string> DeserializeTags(string? json)

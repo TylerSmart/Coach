@@ -3,13 +3,18 @@ using App.API.Hosting;
 using App.API.Http;
 using App.API.Hubs;
 using App.API.Mcp;
+using App.API.Security;
 using App.Core;
 using App.Core.Authentication;
 using App.Core.Coach;
+using App.Core.Scheduling;
 using App.Data;
 using App.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Scalar.AspNetCore;
 using Serilog;
@@ -193,6 +198,15 @@ builder.Services.AddAppRateLimiting(builder.Configuration);
 builder.Services.AddCoreServices();
 builder.Services.AddInfrastructureServices(builder.Configuration);
 builder.Services.AddDataServices(builder.Configuration);
+builder.Services.AddDataProtection().SetApplicationName("Coach");
+builder.Services.AddSingleton<SqlDataProtectionXmlRepository>();
+builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(
+    sp => new ConfigureOptions<KeyManagementOptions>(options =>
+    {
+        options.XmlRepository = sp.GetRequiredService<SqlDataProtectionXmlRepository>();
+    })
+);
+builder.Services.AddSingleton<ICalendarSecretProtector, DataProtectionCalendarSecretProtector>();
 builder.Services.AddAppAuthentication(builder.Configuration);
 builder.Services.AddAppMcpServer(builder.Configuration);
 builder.AddLenser(options =>

@@ -209,6 +209,14 @@ public sealed class RoutineStackService(
             habit.RoutineOrder = null;
         }
 
+        var blocks = await dbContext
+            .ScheduledBlocks.Where(b => b.RoutineStackId == id)
+            .ToListAsync(cancellationToken);
+        foreach (var b in blocks)
+        {
+            b.RoutineStackId = null;
+        }
+
         dbContext.RoutineStacks.Remove(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
 

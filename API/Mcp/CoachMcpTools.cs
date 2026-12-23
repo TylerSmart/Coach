@@ -3,6 +3,7 @@ using System.Security.Claims;
 using App.Core.Coach;
 using App.Core.Exceptions;
 using App.Core.Interfaces;
+using App.Core.Scheduling;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -13,6 +14,7 @@ public sealed class CoachMcpTools(
     ITodayService todayService,
     IHabitService habitService,
     IGoalService goalService,
+    IScheduleService scheduleService,
     IUserContext userContext
 )
 {
@@ -415,6 +417,73 @@ public sealed class CoachMcpTools(
                         EveningReflection: eveningReflection,
                         EveningEnergyPulse: eveningEnergyPulse,
                         EveningMoodPulse: eveningMoodPulse
+                    ),
+                    cancellationToken
+                )
+        );
+
+    [McpServerTool(Name = "list_schedule_conflicts", ReadOnly = true)]
+    [Description(
+        "List scheduled Coach blocks that currently overlap external busy calendar events."
+    )]
+    public Task<CallToolResult> ListScheduleConflictsAsync(
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () => await scheduleService.ListConflictsAsync(CurrentUserId, cancellationToken)
+        );
+
+    [McpServerTool(Name = "resolve_schedule_conflict")]
+    [Description(
+        "Resolve a conflicted scheduled block by moving it to the next open slot, switching to Minimum Viable, or marking Planned Skip."
+    )]
+    public Task<CallToolResult> ResolveScheduleConflictAsync(
+        [Description("Scheduled block ID")] Guid blockId,
+        [Description("Action: MoveToNextOpenSlot, SwitchToMinimumViable, or MarkPlannedSkip")]
+            ConflictResolutionAction action,
+        [Description("Optional custom start UTC ISO-8601 when using MoveToNextOpenSlot")]
+            DateTimeOffset? customStartUtc = null,
+        [Description("Optional custom end UTC ISO-8601 when using MoveToNextOpenSlot")]
+            DateTimeOffset? customEndUtc = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await scheduleService.ResolveConflictAsync(
+                    CurrentUserId,
+                    blockId,
+                    new ResolveConflictRequest(action, customStartUtc, customEndUtc),
+                    cancellationToken
+                ) ?? throw new NotFoundException($"Scheduled block '{blockId}' was not found.")
+        );
+
+    [McpServerTool(Name = "propose_daily_schedule")]
+    [Description(
+        "Generate a draft Propose & Confirm daily or multi-day schedule fitting habits, routines, and due milestones into free slots."
+    )]
+    public Task<CallToolResult> ProposeDailyScheduleAsync(
+        [Description("Optional start date yyyy-MM-dd (defaults to user's today)")]
+            string? startDate = null,
+        [Description("Number of days to plan (1-7, default 1)")] int days = 1,
+        [Description("Replace existing unconfirmed draft proposals in the window (default true)")]
+            bool replaceExistingProposals = true,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await scheduleService.ProposeScheduleAsync(
+                    CurrentUserId,
+                    new ProposeScheduleRequest(
+                        ParseOptionalDate(startDate, nameof(startDate)),
+                        days,
+                        replaceExistingProposals,
+                        IncludeMilestones: true
                     ),
                     cancellationToken
                 )

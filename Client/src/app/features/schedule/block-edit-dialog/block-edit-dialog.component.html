@@ -1,0 +1,102 @@
+<div class="block-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">event</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">
+          {{ isEdit ? 'Edit Scheduled Block' : 'Schedule Coach Block' }}
+        </h2>
+        <p class="dialog-subtitle">Adjust timing, buffers, and linked habit or routine.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close block dialog"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-dialog-content class="dialog-content">
+      <div class="form-stack">
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Block title</mat-label>
+          <input matInput formControlName="title" placeholder="e.g. Morning Deep Focus" />
+          @if (form.controls.title.hasError('required')) {
+            <mat-error>Block title is required</mat-error>
+          }
+        </mat-form-field>
+
+        <div class="two-col">
+          <mat-form-field appearance="outline">
+            <mat-label>Date</mat-label>
+            <input matInput type="date" formControlName="localDate" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Buffer (min)</mat-label>
+            <input matInput type="number" min="0" max="60" formControlName="bufferMinutes" />
+          </mat-form-field>
+        </div>
+
+        <div class="two-col">
+          <mat-form-field appearance="outline">
+            <mat-label>Start time</mat-label>
+            <input matInput type="time" formControlName="startTime" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>End time</mat-label>
+            <input matInput type="time" formControlName="endTime" />
+          </mat-form-field>
+        </div>
+
+        @if (timeRangeError()) {
+          <p class="range-error" role="alert">{{ timeRangeError() }}</p>
+        }
+
+        <div class="two-col">
+          <mat-form-field appearance="outline">
+            <mat-label>Link Habit (optional)</mat-label>
+            <mat-select formControlName="habitId">
+              <mat-option [value]="null">None</mat-option>
+              @for (h of data?.habits ?? []; track h.id) {
+                <mat-option [value]="h.id">{{ h.title }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Link Routine (optional)</mat-label>
+            <mat-select formControlName="routineStackId">
+              <mat-option [value]="null">None</mat-option>
+              @for (r of data?.routines ?? []; track r.id) {
+                <mat-option [value]="r.id">{{ r.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        <mat-slide-toggle formControlName="isMinimumViable">
+          Minimum Viable fallback block
+        </mat-slide-toggle>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Notes (optional)</mat-label>
+          <textarea matInput rows="2" formControlName="notes"></textarea>
+        </mat-form-field>
+      </div>
+    </mat-dialog-content>
+
+    <mat-dialog-actions class="dialog-actions" align="end">
+      <button mat-button type="button" (click)="close()">Cancel</button>
+      <button mat-flat-button color="primary" type="submit">
+        {{ isEdit ? 'Save Block' : 'Create Block' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</div>

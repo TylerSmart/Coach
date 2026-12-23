@@ -1,0 +1,208 @@
+<div class="calendar-settings-stack">
+  @if (oauthNotice()) {
+    <div class="notice-banner" role="status">{{ oauthNotice() }}</div>
+  }
+
+  @if (isLoading()) {
+    <div class="loading-box">
+      <mat-spinner diameter="28"></mat-spinner>
+      <span>Loading calendar connections...</span>
+    </div>
+  } @else {
+    @if (connection(); as conn) {
+      <mat-card class="settings-card">
+        <div class="card-head">
+          <div>
+            <h2>Google Calendar (Two-Way Isolated Sync)</h2>
+            <p class="card-subtitle">
+              Coach reads your selected calendars for conflicts and writes approved blocks
+              <strong>strictly to a dedicated &ldquo;Coach&rdquo; sub-calendar</strong> — never
+              modifying your primary or work calendars.
+            </p>
+          </div>
+          @if (conn.isConnected) {
+            <span class="status-badge is-connected">Connected</span>
+          } @else {
+            <span class="status-badge">Not connected</span>
+          }
+        </div>
+
+        @if (!conn.isConfiguredOnServer) {
+          <div class="setup-hint">
+            <mat-icon aria-hidden="true">info</mat-icon>
+            <span>
+              Server OAuth credentials (<code>GoogleCalendar__ClientId</code> &amp;
+              <code>GoogleCalendar__ClientSecret</code>) are not configured yet. Private read-only
+              <code>.ics</code> feeds below work out of the box without Google Cloud setup.
+            </span>
+          </div>
+        }
+
+        @if (conn.isConnected) {
+          <div class="connected-meta">
+            <span> <strong>Account:</strong> {{ conn.accountEmail || 'Google Account' }} </span>
+            <span>
+              <strong>Write target:</strong> {{ conn.coachCalendarName || 'Coach' }} (Dedicated
+              Sub-Calendar)
+            </span>
+            @if (conn.lastSyncedAtUtc) {
+              <span>
+                <strong>Last synced:</strong> {{ conn.lastSyncedAtUtc | date: 'short' }}
+              </span>
+            }
+          </div>
+
+          @if (conn.lastError) {
+            <p class="error-line">{{ conn.lastError }}</p>
+          }
+
+          @if (conn.availableCalendars.length > 0) {
+            <div class="cal-checklist">
+              <span class="list-label">Read-only conflict sources:</span>
+              @for (cal of conn.availableCalendars; track cal.id) {
+                @if (!cal.isCoachCalendar) {
+                  <mat-checkbox
+                    [checked]="selectedCalendarIds().includes(cal.id)"
+                    (change)="toggleReadCalendar(cal.id)"
+                  >
+                    {{ cal.summary }} {{ cal.isPrimary ? '(Primary)' : '' }}
+                  </mat-checkbox>
+                }
+              }
+            </div>
+          }
+
+          <div class="action-row">
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              [disabled]="isSyncing()"
+              (click)="saveSelectedCalendars()"
+            >
+              Save &amp; Sync Calendars
+            </button>
+            <button mat-stroked-button type="button" [disabled]="isSyncing()" (click)="syncNow()">
+              <mat-icon>sync</mat-icon>
+              <span>Sync Now</span>
+            </button>
+            <button
+              mat-button
+              class="btn-destructive-text"
+              type="button"
+              [disabled]="isSyncing()"
+              (click)="disconnectGoogle()"
+            >
+              Disconnect Google
+            </button>
+          </div>
+        } @else {
+          <div class="action-row">
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              data-testid="connect-google-calendar-btn"
+              [disabled]="!conn.isConfiguredOnServer"
+              (click)="connectGoogle()"
+            >
+              <mat-icon>calendar_month</mat-icon>
+              <span>Connect Google Calendar</span>
+            </button>
+          </div>
+        }
+      </mat-card>
+    }
+
+    <!-- Private ICS Feeds -->
+    <mat-card class="settings-card">
+      <div class="card-head">
+        <div>
+          <h2>Private .ics Calendar Feeds (Read-Only)</h2>
+          <p class="card-subtitle">
+            Subscribe to secret iCalendar URLs from Outlook, Fastmail, Apple Calendar, or work
+            schedules. Localhost and private LAN metadata targets are blocked for security.
+          </p>
+        </div>
+        <button mat-stroked-button type="button" [disabled]="isSyncing()" (click)="syncNow()">
+          <mat-icon>sync</mat-icon>
+          <span>Sync All</span>
+        </button>
+      </div>
+
+      <form
+        class="ics-add-form"
+        [formGroup]="icsForm"
+        #icsFormDirective="ngForm"
+        (ngSubmit)="addIcsFeed(icsFormDirective)"
+      >
+        <mat-form-field appearance="outline">
+          <mat-label>Feed label</mat-label>
+          <input matInput formControlName="name" placeholder="e.g. Work Shifts" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="url-field">
+          <mat-label>HTTPS .ics feed URL</mat-label>
+          <input
+            matInput
+            formControlName="url"
+            placeholder="https://calendar.example.com/private/feed.ics"
+          />
+        </mat-form-field>
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          data-testid="add-ics-feed-btn"
+          [disabled]="isSavingFeed()"
+        >
+          <mat-icon>add</mat-icon>
+          <span>{{ isSavingFeed() ? 'Adding...' : 'Add Feed' }}</span>
+        </button>
+      </form>
+
+      @if (feedError()) {
+        <div class="app-error-banner" data-testid="ics-feed-error" role="alert">
+          {{ feedError() }}
+        </div>
+      }
+
+      @if (icsFeeds().length === 0) {
+        <p class="empty-note">No external .ics feeds added yet.</p>
+      } @else {
+        <div class="feeds-list">
+          @for (feed of icsFeeds(); track feed.id) {
+            <div class="feed-row" [attr.data-testid]="'ics-feed-row-' + feed.name">
+              <div class="feed-info">
+                <strong>{{ feed.name }}</strong>
+                <span class="feed-meta">{{ feed.maskedUrl }} · {{ feed.eventCount }} event(s)</span>
+                @if (feed.lastError) {
+                  <span class="error-line">{{ feed.lastError }}</span>
+                } @else if (feed.lastSyncedAtUtc) {
+                  <span class="feed-meta"> Synced {{ feed.lastSyncedAtUtc | date: 'short' }} </span>
+                }
+              </div>
+              <div class="feed-controls">
+                <mat-slide-toggle
+                  [checked]="feed.isEnabled"
+                  (change)="toggleIcsEnabled(feed)"
+                  aria-label="Enable calendar feed"
+                >
+                  {{ feed.isEnabled ? 'Active' : 'Paused' }}
+                </mat-slide-toggle>
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="btn-destructive-icon"
+                  aria-label="Delete calendar feed"
+                  (click)="deleteIcsFeed(feed)"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </mat-card>
+  }
+</div>

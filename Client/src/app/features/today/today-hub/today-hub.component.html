@@ -206,6 +206,70 @@
           </div>
         </mat-card>
 
+        <!-- Today's Calendar Timeline & Conflict Rescue -->
+        @if (todaySchedule(); as sched) {
+          @if (sched.blocks.length > 0 || sched.externalEvents.length > 0) {
+            <mat-card class="timeline-card" data-testid="today-timeline-card">
+              <div class="timeline-head">
+                <div class="ritual-header">
+                  <mat-icon aria-hidden="true">calendar_today</mat-icon>
+                  <h2>Today&rsquo;s Timeline</h2>
+                </div>
+                <a mat-button routerLink="/schedule">Planner</a>
+              </div>
+
+              <div class="timeline-items">
+                @for (b of sched.blocks; track b.id) {
+                  <div class="mini-block" [class.has-conflict]="b.hasConflict">
+                    <div class="mini-block-head">
+                      <span class="mini-time">{{ formatBlockTime(b.startUtc, b.endUtc) }}</span>
+                      <span class="mini-status">{{ b.status }}</span>
+                    </div>
+                    <strong class="mini-title">{{ b.title }}</strong>
+                    @if (b.hasConflict) {
+                      <span class="mini-conflict-note">{{ b.conflictReason }}</span>
+                      <div class="mini-rescue-row">
+                        <button
+                          matButton="tonal"
+                          type="button"
+                          (click)="resolveTodayConflict(b, 'MoveToNextOpenSlot')"
+                        >
+                          Next Slot
+                        </button>
+                        <button
+                          mat-stroked-button
+                          type="button"
+                          (click)="resolveTodayConflict(b, 'SwitchToMinimumViable')"
+                        >
+                          Min Viable
+                        </button>
+                        <button
+                          mat-button
+                          type="button"
+                          (click)="resolveTodayConflict(b, 'MarkPlannedSkip')"
+                        >
+                          Skip
+                        </button>
+                      </div>
+                    }
+                  </div>
+                }
+
+                @for (ev of sched.externalEvents; track ev.id) {
+                  @if (!ev.isCoachOwned) {
+                    <div class="mini-external">
+                      <span class="mini-time">{{
+                        formatBlockTime(ev.startUtc, ev.endUtc, ev.isAllDay)
+                      }}</span>
+                      <span>{{ ev.title }}</span>
+                    </div>
+                  }
+                }
+              </div>
+            </mat-card>
+          }
+        }
+
         <!-- Due Goal Milestones -->
         @if (p.dueMilestones.length > 0) {
           <mat-card class="milestones-card">

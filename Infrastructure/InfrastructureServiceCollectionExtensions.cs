@@ -1,7 +1,9 @@
 using App.Core.Authentication;
 using App.Core.Push;
+using App.Core.Scheduling;
 using App.Infrastructure.Authentication;
 using App.Infrastructure.Push;
+using App.Infrastructure.Scheduling;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -25,6 +27,20 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.Configure<WebPushOptions>(configuration.GetSection(WebPushOptions.SectionName));
         services.AddHttpClient<IWebPushClient, WebPushClient>();
+
+        services.Configure<GoogleCalendarOptions>(
+            configuration.GetSection(GoogleCalendarOptions.SectionName)
+        );
+        services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>();
+        services
+            .AddHttpClient<IIcsFeedClient, IcsFeedClient>(client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(10);
+            })
+            .ConfigurePrimaryHttpMessageHandler(() =>
+                new HttpClientHandler { AllowAutoRedirect = false }
+            );
+        services.AddHostedService<CalendarSyncBackgroundWorker>();
 
         return services;
     }

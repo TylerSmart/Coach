@@ -130,7 +130,8 @@
 }
 
 .ritual-card,
-.milestones-card {
+.milestones-card,
+.timeline-card {
   padding: 1rem;
   border-radius: 1rem;
   background: var(--mat-sys-surface-container-low);
@@ -139,6 +140,92 @@
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+}
+
+.timeline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.timeline-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mini-block {
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.7rem;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+
+  &.has-conflict {
+    border-color: var(--mat-sys-error);
+    background: color-mix(in srgb, var(--mat-sys-error-container) 24%, var(--mat-sys-surface));
+  }
+}
+
+.mini-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mini-time {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--mat-sys-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-status {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 9999px;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+}
+
+.mini-title {
+  font-size: 0.86rem;
+}
+
+.mini-conflict-note {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--mat-sys-error);
+}
+
+.mini-rescue-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+
+  button {
+    min-height: 30px;
+    font-size: 0.74rem;
+    padding: 0 0.55rem;
+  }
+}
+
+.mini-external {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.6rem;
+  background: var(--mat-sys-surface-container);
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
 }
 
 .ritual-header {

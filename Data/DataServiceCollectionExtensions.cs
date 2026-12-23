@@ -3,6 +3,7 @@ using App.Core.Authentication;
 using App.Core.Coach;
 using App.Core.Notifications;
 using App.Core.Push;
+using App.Core.Scheduling;
 using App.Data.Auditing;
 using App.Data.Services;
 using Microsoft.EntityFrameworkCore;
@@ -67,6 +68,8 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IRoutineStackService, RoutineStackService>();
         services.AddScoped<IHabitService, HabitService>();
         services.AddScoped<ITodayService, TodayService>();
+        services.AddScoped<ICalendarIntegrationService, CalendarIntegrationService>();
+        services.AddScoped<IScheduleService, ScheduleService>();
 
         if (
             string.Equals(

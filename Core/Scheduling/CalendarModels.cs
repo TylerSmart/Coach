@@ -1,0 +1,238 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace App.Core.Scheduling;
+
+public sealed record GoogleCalendarListItemDto(
+    string Id,
+    string Summary,
+    string? BackgroundColor,
+    bool IsPrimary,
+    bool IsCoachCalendar,
+    string? AccessRole
+);
+
+public sealed record CalendarConnectionDto(
+    Guid? Id,
+    CalendarProvider Provider,
+    bool IsConfiguredOnServer,
+    bool IsConnected,
+    string? AccountEmail,
+    string? CoachCalendarId,
+    string? CoachCalendarName,
+    IReadOnlyList<string> SelectedReadCalendarIds,
+    IReadOnlyList<GoogleCalendarListItemDto> AvailableCalendars,
+    DateTimeOffset? LastSyncedAtUtc,
+    string? LastError
+);
+
+public sealed record GoogleOAuthStartResponse(
+    bool IsConfigured,
+    string? AuthorizationUrl,
+    string? Message
+);
+
+public sealed record UpdateSelectedCalendarsRequest(
+    [Required] IReadOnlyList<string> SelectedReadCalendarIds
+);
+
+public sealed record IcsSubscriptionDto(
+    Guid Id,
+    string Name,
+    string MaskedUrl,
+    string ColorToken,
+    bool IsEnabled,
+    DateTimeOffset? LastSyncedAtUtc,
+    string? LastError,
+    int EventCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ModifiedAt
+);
+
+public sealed record CreateIcsSubscriptionRequest(
+    [Required, MaxLength(120)] string Name,
+    [Required, MaxLength(2048)] string Url,
+    [MaxLength(40)] string ColorToken = "secondary"
+);
+
+public sealed record UpdateIcsSubscriptionRequest(
+    [Required, MaxLength(120)] string Name,
+    [MaxLength(2048)] string? Url,
+    [MaxLength(40)] string ColorToken = "secondary",
+    bool IsEnabled = true
+);
+
+public sealed record ExternalCalendarEventDto(
+    Guid Id,
+    string SourceType,
+    string SourceLabel,
+    string ExternalCalendarId,
+    string Title,
+    DateTimeOffset StartUtc,
+    DateTimeOffset EndUtc,
+    bool IsAllDay,
+    ExternalEventBusyState BusyState,
+    bool IsCoachOwned
+);
+
+public sealed record CalendarSyncResultDto(
+    int SyncedGoogleEvents,
+    int SyncedIcsEvents,
+    int ConflictsDetected,
+    IReadOnlyList<string> Warnings,
+    DateTimeOffset SyncedAtUtc
+);
+
+public interface ICalendarSecretProtector
+{
+    string Protect(string plaintext);
+
+    string Unprotect(string ciphertext);
+}
+
+public sealed record GoogleTokenSet(
+    string AccessToken,
+    string? RefreshToken,
+    DateTimeOffset? ExpiresAtUtc,
+    string? AccountEmail
+);
+
+public sealed record GoogleCalendarEventInput(
+    string? ExistingEventId,
+    string Summary,
+    string? Description,
+    DateTimeOffset StartUtc,
+    DateTimeOffset EndUtc
+);
+
+public sealed record GoogleExternalEventItem(
+    string ExternalEventId,
+    string CalendarId,
+    string Summary,
+    DateTimeOffset StartUtc,
+    DateTimeOffset EndUtc,
+    bool IsAllDay,
+    ExternalEventBusyState BusyState
+);
+
+public interface IGoogleCalendarClient
+{
+    string BuildAuthorizationUrl(string redirectUri, string stateToken);
+
+    Task<GoogleTokenSet> ExchangeCodeAsync(
+        string code,
+        string redirectUri,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<GoogleTokenSet> RefreshAccessTokenAsync(
+        string refreshToken,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<IReadOnlyList<GoogleCalendarListItemDto>> ListCalendarsAsync(
+        string accessToken,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<GoogleCalendarListItemDto> EnsureCoachCalendarAsync(
+        string accessToken,
+        string? existingCoachCalendarId,
+        string timeZoneId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<IReadOnlyList<GoogleExternalEventItem>> ListEventsAsync(
+        string accessToken,
+        string calendarId,
+        DateTimeOffset timeMinUtc,
+        DateTimeOffset timeMaxUtc,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Creates or updates an event strictly inside the dedicated "Coach" secondary calendar.
+    /// </summary>
+    Task<string> UpsertCoachEventAsync(
+        string accessToken,
+        string coachCalendarId,
+        GoogleCalendarEventInput input,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Deletes an event strictly inside the dedicated "Coach" secondary calendar.
+    /// </summary>
+    Task DeleteCoachEventAsync(
+        string accessToken,
+        string coachCalendarId,
+        string externalEventId,
+        CancellationToken cancellationToken = default
+    );
+}
+
+public interface IIcsFeedClient
+{
+    Task<string> FetchIcsAsync(string feedUrl, CancellationToken cancellationToken = default);
+}
+
+public interface ICalendarIntegrationService
+{
+    Task<CalendarConnectionDto> GetStatusAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<GoogleOAuthStartResponse> StartGoogleOAuthAsync(
+        Guid userId,
+        string callbackUri,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<CalendarConnectionDto> CompleteGoogleOAuthAsync(
+        string state,
+        string code,
+        string callbackUri,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<CalendarConnectionDto> UpdateSelectedCalendarsAsync(
+        Guid userId,
+        UpdateSelectedCalendarsRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task DisconnectGoogleAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<IcsSubscriptionDto>> GetIcsSubscriptionsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<IcsSubscriptionDto> CreateIcsSubscriptionAsync(
+        Guid userId,
+        CreateIcsSubscriptionRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<IcsSubscriptionDto?> UpdateIcsSubscriptionAsync(
+        Guid userId,
+        Guid id,
+        UpdateIcsSubscriptionRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<bool> DeleteIcsSubscriptionAsync(
+        Guid userId,
+        Guid id,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<CalendarSyncResultDto> SyncUserCalendarsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<IReadOnlyList<Guid>> GetActiveSyncUserIdsAsync(
+        CancellationToken cancellationToken = default
+    );
+}

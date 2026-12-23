@@ -14,11 +14,14 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { toDateOnly } from '../../../core/api/iso-date';
 import {
+  ConflictResolutionAction,
+  DayScheduleDto,
   GoalDto,
   HabitDto,
   HabitLogStatus,
   LifeAreaDto,
   RoutineStackDto,
+  ScheduledBlockDto,
   TodayMilestoneItemDto,
   TodayPlanDto,
   TodayRoutineGroupDto,
@@ -30,6 +33,7 @@ import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
 import { OfflineCheckInQueueService } from '../../../core/services/offline-queue/offline-check-in-queue.service';
 import { RoutinesService } from '../../../core/services/routines/routines.service';
+import { ScheduleService } from '../../../core/services/schedule/schedule.service';
 import { TodayService } from '../../../core/services/today/today.service';
 import {
   HabitDialogComponent,
@@ -68,6 +72,7 @@ export class TodayHubComponent implements OnInit {
   private readonly goalsService = inject(GoalsService);
   private readonly lifeAreasService = inject(LifeAreasService);
   private readonly routinesService = inject(RoutinesService);
+  private readonly scheduleService = inject(ScheduleService);
   private readonly realtimeService = inject(CoachRealtimeService);
   protected readonly offlineQueue = inject(OfflineCheckInQueueService);
   private readonly dialog = inject(MatDialog);
@@ -75,6 +80,7 @@ export class TodayHubComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly plan = signal<TodayPlanDto | null>(null);
+  protected readonly todaySchedule = signal<DayScheduleDto | null>(null);
   protected readonly selectedDate = signal<string | undefined>(undefined);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly loadError = signal<string | null>(null);
@@ -121,6 +127,10 @@ export class TodayHubComponent implements OnInit {
     this.realtimeService.events$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.loadToday(false));
+
+    this.scheduleService.scheduleChanged$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadTodaySchedule(this.plan()?.localDate));
   }
 
   protected loadToday(showSpinner = true): void {
@@ -139,6 +149,7 @@ export class TodayHubComponent implements OnInit {
         this.eveningEnergyPulse.set(dto.checkIn.eveningEnergyPulse);
         this.eveningMoodPulse.set(dto.checkIn.eveningMoodPulse);
         this.isLoading.set(false);
+        this.loadTodaySchedule(dto.localDate);
       },
       error: (err) => {
         this.isLoading.set(false);
@@ -414,6 +425,33 @@ export class TodayHubComponent implements OnInit {
           });
         },
       });
+    });
+  }
+
+  protected resolveTodayConflict(block: ScheduledBlockDto, action: ConflictResolutionAction): void {
+    this.scheduleService.resolveConflict(block.id, { action }).subscribe({
+      next: () => {
+        this.loadTodaySchedule(this.plan()?.localDate);
+        this.snackBar.open('Schedule conflict updated.', 'Close', { duration: 2500 });
+      },
+      error: () => {
+        this.snackBar.open('Could not resolve conflict.', 'Close', { duration: 3000 });
+      },
+    });
+  }
+
+  protected formatBlockTime(startUtc: string, endUtc: string, isAllDay = false): string {
+    if (isAllDay) {
+      return 'All day';
+    }
+    const opts: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+    return `${new Date(startUtc).toLocaleTimeString(undefined, opts)} – ${new Date(endUtc).toLocaleTimeString(undefined, opts)}`;
+  }
+
+  private loadTodaySchedule(localDate?: string): void {
+    this.scheduleService.getSchedule(localDate, 1).subscribe({
+      next: (sched) => this.todaySchedule.set(sched),
+      error: () => undefined,
     });
   }
 

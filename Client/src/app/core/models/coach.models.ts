@@ -455,3 +455,165 @@ export interface OfflineSyncResultItemDto {
 export interface OfflineSyncBatchResponse {
   results: OfflineSyncResultItemDto[];
 }
+
+export type CalendarProvider = 'Google';
+
+export type ExternalEventBusyState = 'Busy' | 'Free' | 'Tentative';
+
+export type ScheduledBlockStatus =
+  'Proposed' | 'Confirmed' | 'Synced' | 'Completed' | 'Skipped' | 'ConflictDetected';
+
+export type ConflictResolutionAction =
+  'MoveToNextOpenSlot' | 'SwitchToMinimumViable' | 'MarkPlannedSkip';
+
+export interface GoogleCalendarListItemDto {
+  id: string;
+  summary: string;
+  backgroundColor: string | null;
+  isPrimary: boolean;
+  isCoachCalendar: boolean;
+  accessRole: string | null;
+}
+
+export interface CalendarConnectionDto {
+  id: string | null;
+  provider: CalendarProvider;
+  isConfiguredOnServer: boolean;
+  isConnected: boolean;
+  accountEmail: string | null;
+  coachCalendarId: string | null;
+  coachCalendarName: string | null;
+  selectedReadCalendarIds: string[];
+  availableCalendars: GoogleCalendarListItemDto[];
+  lastSyncedAtUtc: string | null;
+  lastError: string | null;
+}
+
+export interface GoogleOAuthStartResponse {
+  isConfigured: boolean;
+  authorizationUrl: string | null;
+  message: string | null;
+}
+
+export interface UpdateSelectedCalendarsRequest {
+  selectedReadCalendarIds: string[];
+}
+
+export interface IcsSubscriptionDto {
+  id: string;
+  name: string;
+  maskedUrl: string;
+  colorToken: string;
+  isEnabled: boolean;
+  lastSyncedAtUtc: string | null;
+  lastError: string | null;
+  eventCount: number;
+  createdAt: string;
+  modifiedAt: string;
+}
+
+export interface CreateIcsSubscriptionRequest {
+  name: string;
+  url: string;
+  colorToken?: string;
+}
+
+export interface UpdateIcsSubscriptionRequest {
+  name: string;
+  url?: string | null;
+  colorToken?: string;
+  isEnabled: boolean;
+}
+
+export interface ExternalCalendarEventDto {
+  id: string;
+  sourceType: 'Google' | 'Ics' | string;
+  sourceLabel: string;
+  externalCalendarId: string;
+  title: string;
+  startUtc: string;
+  endUtc: string;
+  isAllDay: boolean;
+  busyState: ExternalEventBusyState;
+  isCoachOwned: boolean;
+}
+
+export interface CalendarSyncResultDto {
+  syncedGoogleEvents: number;
+  syncedIcsEvents: number;
+  conflictsDetected: number;
+  warnings: string[];
+  syncedAtUtc: string;
+}
+
+export interface ScheduledBlockDto {
+  id: string;
+  habitId: string | null;
+  habitTitle: string | null;
+  routineStackId: string | null;
+  routineStackName: string | null;
+  goalMilestoneId: string | null;
+  goalMilestoneTitle: string | null;
+  title: string;
+  notes: string | null;
+  localDate: string;
+  startUtc: string;
+  endUtc: string;
+  durationMinutes: number;
+  bufferMinutes: number;
+  status: ScheduledBlockStatus;
+  hasConflict: boolean;
+  conflictReason: string | null;
+  externalGoogleEventId: string | null;
+  isMinimumViable: boolean;
+  aiRationale: string | null;
+}
+
+export interface UnplacedScheduleItemDto {
+  itemType: string;
+  itemId: string;
+  title: string;
+  estimatedMinutes: number;
+  reason: string;
+}
+
+export interface DayScheduleDto {
+  startDate: string;
+  endDate: string;
+  timeZoneId: string;
+  externalEvents: ExternalCalendarEventDto[];
+  blocks: ScheduledBlockDto[];
+  unplacedItems: UnplacedScheduleItemDto[];
+  conflictCount: number;
+  proposedCount: number;
+}
+
+export interface ProposeScheduleRequest {
+  startDate?: string | null;
+  days?: number;
+  replaceExistingProposals?: boolean;
+  includeMilestones?: boolean;
+}
+
+export interface CreateOrUpdateBlockRequest {
+  title: string;
+  startUtc: string;
+  endUtc: string;
+  habitId?: string | null;
+  routineStackId?: string | null;
+  goalMilestoneId?: string | null;
+  bufferMinutes?: number;
+  notes?: string | null;
+  isMinimumViable?: boolean;
+}
+
+export interface ConfirmScheduleBlocksRequest {
+  blockIds?: string[] | null;
+  syncToGoogleCalendar?: boolean;
+}
+
+export interface ResolveConflictRequest {
+  action: ConflictResolutionAction;
+  customStartUtc?: string | null;
+  customEndUtc?: string | null;
+}

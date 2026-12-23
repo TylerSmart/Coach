@@ -18,6 +18,7 @@ import {
 } from '../../../core/models/coach.models';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
+import { CalendarSettingsPanelComponent } from '../calendar-settings-panel/calendar-settings-panel.component';
 
 @Component({
   selector: 'app-coach-settings',
@@ -32,6 +33,7 @@ import { CoachPreferencesService } from '../../../core/services/coach-preference
     MatSelectModule,
     MatSlideToggleModule,
     MatTabsModule,
+    CalendarSettingsPanelComponent,
   ],
   templateUrl: './coach-settings.component.html',
   styleUrl: './coach-settings.component.scss',

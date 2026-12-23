@@ -1,0 +1,795 @@
+using System.Text.Json;
+using App.Core.Coach;
+using App.Core.Exceptions;
+using App.Core.Scheduling;
+using App.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace App.Data.Services;
+
+public sealed class CalendarIntegrationService(
+    AppDbContext dbContext,
+    IGoogleCalendarClient googleClient,
+    IIcsFeedClient icsClient,
+    ICalendarSecretProtector secretProtector,
+    ICoachPreferencesService preferencesService,
+    IScheduleService scheduleService,
+    ICoachRealtimeNotifier realtimeNotifier,
+    IOptions<GoogleCalendarOptions> options
+) : ICalendarIntegrationService
+{
+    private sealed record OAuthStatePayload(Guid UserId, DateTimeOffset ExpiresAtUtc, string Nonce);
+
+    public async Task<CalendarConnectionDto> GetStatusAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var conn = await dbContext
+            .CalendarConnections.AsNoTracking()
+            .FirstOrDefaultAsync(
+                c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+                cancellationToken
+            );
+
+        if (conn is null)
+        {
+            return new CalendarConnectionDto(
+                null,
+                CalendarProvider.Google,
+                options.Value.IsConfigured,
+                false,
+                null,
+                null,
+                "Coach",
+                [],
+                [],
+                null,
+                null
+            );
+        }
+
+        return MapConnectionDto(conn, options.Value.IsConfigured);
+    }
+
+    public Task<GoogleOAuthStartResponse> StartGoogleOAuthAsync(
+        Guid userId,
+        string callbackUri,
+        CancellationToken cancellationToken = default
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!options.Value.IsConfigured)
+        {
+            return Task.FromResult(
+                new GoogleOAuthStartResponse(
+                    false,
+                    null,
+                    "Google Calendar OAuth credentials are not configured on this Coach instance."
+                )
+            );
+        }
+
+        var effectiveCallback = ResolveCallbackUri(callbackUri);
+        var stateJson = JsonSerializer.Serialize(
+            new OAuthStatePayload(
+                userId,
+                DateTimeOffset.UtcNow.AddMinutes(15),
+                Guid.NewGuid().ToString("N")
+            )
+        );
+        var protectedState = secretProtector.Protect(stateJson);
+        var authUrl = googleClient.BuildAuthorizationUrl(effectiveCallback, protectedState);
+
+        return Task.FromResult(new GoogleOAuthStartResponse(true, authUrl, null));
+    }
+
+    public async Task<CalendarConnectionDto> CompleteGoogleOAuthAsync(
+        string state,
+        string code,
+        string callbackUri,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(state) || string.IsNullOrWhiteSpace(code))
+        {
+            throw new DomainValidationException(
+                "Missing Google OAuth authorization code or state.",
+                "Invalid Google callback"
+            );
+        }
+
+        OAuthStatePayload? payload;
+        try
+        {
+            var rawJson = secretProtector.Unprotect(state);
+            payload = JsonSerializer.Deserialize<OAuthStatePayload>(rawJson);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new DomainValidationException(
+                "Google OAuth state token could not be verified.",
+                "Invalid OAuth state"
+            );
+        }
+
+        if (payload is null || payload.ExpiresAtUtc < DateTimeOffset.UtcNow)
+        {
+            throw new DomainValidationException(
+                "Google OAuth sign-in session expired. Please try connecting again.",
+                "Expired OAuth state"
+            );
+        }
+
+        var effectiveCallback = ResolveCallbackUri(callbackUri);
+        var tokens = await googleClient.ExchangeCodeAsync(
+            code,
+            effectiveCallback,
+            cancellationToken
+        );
+
+        var prefs = await preferencesService.GetAsync(payload.UserId, cancellationToken);
+        var existing = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+            c => c.UserId == payload.UserId && c.Provider == CalendarProvider.Google,
+            cancellationToken
+        );
+
+        var coachCal = await googleClient.EnsureCoachCalendarAsync(
+            tokens.AccessToken,
+            existing?.CoachCalendarId,
+            prefs.TimeZoneId,
+            cancellationToken
+        );
+
+        var available = await googleClient.ListCalendarsAsync(
+            tokens.AccessToken,
+            cancellationToken
+        );
+        var markedAvailable = available
+            .Select(c =>
+                c with
+                {
+                    IsCoachCalendar = string.Equals(c.Id, coachCal.Id, StringComparison.Ordinal),
+                }
+            )
+            .ToList();
+
+        if (!markedAvailable.Any(c => c.IsCoachCalendar))
+        {
+            markedAvailable.Add(coachCal with { IsCoachCalendar = true });
+        }
+
+        if (existing is null)
+        {
+            var defaultSelected = markedAvailable
+                .Where(c => c.IsPrimary && !c.IsCoachCalendar)
+                .Select(c => c.Id)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            existing = new CalendarConnection
+            {
+                Id = Guid.NewGuid(),
+                UserId = payload.UserId,
+                Provider = CalendarProvider.Google,
+                AccountEmail = tokens.AccountEmail,
+                EncryptedAccessToken = secretProtector.Protect(tokens.AccessToken),
+                EncryptedRefreshToken = string.IsNullOrWhiteSpace(tokens.RefreshToken)
+                    ? null
+                    : secretProtector.Protect(tokens.RefreshToken),
+                TokenExpiresAtUtc = tokens.ExpiresAtUtc,
+                CoachCalendarId = coachCal.Id,
+                CoachCalendarName = coachCal.Summary,
+                SelectedReadCalendarIdsJson = JsonSerializer.Serialize(defaultSelected),
+                AvailableCalendarsJson = JsonSerializer.Serialize(markedAvailable),
+                LastError = null,
+            };
+            dbContext.CalendarConnections.Add(existing);
+        }
+        else
+        {
+            existing.AccountEmail = tokens.AccountEmail ?? existing.AccountEmail;
+            existing.EncryptedAccessToken = secretProtector.Protect(tokens.AccessToken);
+            if (!string.IsNullOrWhiteSpace(tokens.RefreshToken))
+            {
+                existing.EncryptedRefreshToken = secretProtector.Protect(tokens.RefreshToken);
+            }
+            existing.TokenExpiresAtUtc = tokens.ExpiresAtUtc;
+            existing.CoachCalendarId = coachCal.Id;
+            existing.CoachCalendarName = coachCal.Summary;
+            existing.AvailableCalendarsJson = JsonSerializer.Serialize(markedAvailable);
+            existing.LastError = null;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await SyncUserCalendarsAsync(payload.UserId, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            existing.LastError = ex.Message;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return MapConnectionDto(existing, options.Value.IsConfigured);
+    }
+
+    public async Task<CalendarConnectionDto> UpdateSelectedCalendarsAsync(
+        Guid userId,
+        UpdateSelectedCalendarsRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var conn = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+            c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+            cancellationToken
+        );
+        if (conn is null)
+        {
+            throw new NotFoundException("No Google Calendar connection found for your account.");
+        }
+
+        var selected = request
+            .SelectedReadCalendarIds.Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Where(id => !string.Equals(id, conn.CoachCalendarId, StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        conn.SelectedReadCalendarIdsJson = JsonSerializer.Serialize(selected);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await SyncUserCalendarsAsync(userId, cancellationToken);
+        return MapConnectionDto(conn, options.Value.IsConfigured);
+    }
+
+    public async Task DisconnectGoogleAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var conn = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+            c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+            cancellationToken
+        );
+        if (conn is null)
+        {
+            return;
+        }
+
+        var events = await dbContext
+            .ExternalCalendarEvents.Where(e => e.CalendarConnectionId == conn.Id)
+            .ToListAsync(cancellationToken);
+        if (events.Count > 0)
+        {
+            dbContext.ExternalCalendarEvents.RemoveRange(events);
+        }
+
+        var syncedBlocks = await dbContext
+            .ScheduledBlocks.Where(b => b.UserId == userId && b.ExternalGoogleEventId != null)
+            .ToListAsync(cancellationToken);
+        foreach (var block in syncedBlocks)
+        {
+            block.ExternalGoogleEventId = null;
+            if (block.Status == ScheduledBlockStatus.Synced)
+            {
+                block.Status = ScheduledBlockStatus.Confirmed;
+            }
+        }
+
+        dbContext.CalendarConnections.Remove(conn);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await scheduleService.RecalculateConflictsAsync(
+            userId,
+            notifyUser: false,
+            cancellationToken
+        );
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { Disconnected = true },
+            cancellationToken
+        );
+    }
+
+    public async Task<IReadOnlyList<IcsSubscriptionDto>> GetIcsSubscriptionsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var subs = await dbContext
+            .IcsSubscriptions.AsNoTracking()
+            .Where(s => s.UserId == userId)
+            .OrderBy(s => s.Name)
+            .ToListAsync(cancellationToken);
+
+        var counts = await dbContext
+            .ExternalCalendarEvents.AsNoTracking()
+            .Where(e => e.UserId == userId && e.IcsSubscriptionId != null)
+            .GroupBy(e => e.IcsSubscriptionId!.Value)
+            .Select(g => new { Id = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Id, x => x.Count, cancellationToken);
+
+        return subs.Select(s => MapIcsDto(s, counts.GetValueOrDefault(s.Id))).ToList();
+    }
+
+    public async Task<IcsSubscriptionDto> CreateIcsSubscriptionAsync(
+        Guid userId,
+        CreateIcsSubscriptionRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var name = request.Name.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new DomainValidationException(
+                "Feed name is required.",
+                "Invalid ICS subscription"
+            );
+        }
+
+        var validatedUri = CalendarUrlValidator.ValidateSyntax(
+            request.Url,
+            options.Value.AllowPrivateNetworkIcs
+        );
+        var normalizedUrl = validatedUri.ToString();
+
+        var entity = new IcsSubscription
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Name = name,
+            EncryptedUrl = secretProtector.Protect(normalizedUrl),
+            UrlHostPreview = CalendarUrlValidator.MaskUrl(normalizedUrl),
+            ColorToken = string.IsNullOrWhiteSpace(request.ColorToken)
+                ? "secondary"
+                : request.ColorToken.Trim(),
+            IsEnabled = true,
+        };
+
+        dbContext.IcsSubscriptions.Add(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapIcsDto(entity, 0);
+    }
+
+    public async Task<IcsSubscriptionDto?> UpdateIcsSubscriptionAsync(
+        Guid userId,
+        Guid id,
+        UpdateIcsSubscriptionRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var entity = await dbContext.IcsSubscriptions.FirstOrDefaultAsync(
+            s => s.Id == id,
+            cancellationToken
+        );
+        if (entity is null)
+        {
+            return null;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException(
+                "You do not have permission to update this calendar feed."
+            );
+        }
+
+        var name = request.Name.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new DomainValidationException(
+                "Feed name is required.",
+                "Invalid ICS subscription"
+            );
+        }
+
+        entity.Name = name;
+        entity.ColorToken = string.IsNullOrWhiteSpace(request.ColorToken)
+            ? entity.ColorToken
+            : request.ColorToken.Trim();
+        entity.IsEnabled = request.IsEnabled;
+
+        if (!string.IsNullOrWhiteSpace(request.Url))
+        {
+            var validatedUri = CalendarUrlValidator.ValidateSyntax(
+                request.Url,
+                options.Value.AllowPrivateNetworkIcs
+            );
+            var normalizedUrl = validatedUri.ToString();
+            entity.EncryptedUrl = secretProtector.Protect(normalizedUrl);
+            entity.UrlHostPreview = CalendarUrlValidator.MaskUrl(normalizedUrl);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var count = await dbContext
+            .ExternalCalendarEvents.AsNoTracking()
+            .CountAsync(e => e.IcsSubscriptionId == id, cancellationToken);
+
+        return MapIcsDto(entity, count);
+    }
+
+    public async Task<bool> DeleteIcsSubscriptionAsync(
+        Guid userId,
+        Guid id,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var entity = await dbContext.IcsSubscriptions.FirstOrDefaultAsync(
+            s => s.Id == id,
+            cancellationToken
+        );
+        if (entity is null)
+        {
+            return false;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException(
+                "You do not have permission to delete this calendar feed."
+            );
+        }
+
+        var events = await dbContext
+            .ExternalCalendarEvents.Where(e => e.IcsSubscriptionId == id)
+            .ToListAsync(cancellationToken);
+        if (events.Count > 0)
+        {
+            dbContext.ExternalCalendarEvents.RemoveRange(events);
+        }
+
+        dbContext.IcsSubscriptions.Remove(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await scheduleService.RecalculateConflictsAsync(
+            userId,
+            notifyUser: false,
+            cancellationToken
+        );
+        return true;
+    }
+
+    public async Task<CalendarSyncResultDto> SyncUserCalendarsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var userTz = CoachServiceHelpers.ResolveTimeZone(prefs.TimeZoneId);
+        var today = await preferencesService.GetUserLocalDateAsync(
+            userId,
+            DateTimeOffset.UtcNow,
+            cancellationToken
+        );
+
+        var rangeStartUtc = DeterministicScheduler.LocalToUtc(
+            today.AddDays(-2),
+            TimeOnly.MinValue,
+            userTz
+        );
+        var rangeEndUtc = DeterministicScheduler.LocalToUtc(
+            today.AddDays(15),
+            TimeOnly.MinValue,
+            userTz
+        );
+
+        var now = DateTimeOffset.UtcNow;
+        var syncedGoogleCount = 0;
+        var syncedIcsCount = 0;
+        var warnings = new List<string>();
+
+        // 1. Sync Google Calendar
+        var conn = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+            c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+            cancellationToken
+        );
+        if (conn is not null && !string.IsNullOrWhiteSpace(conn.EncryptedAccessToken))
+        {
+            try
+            {
+                var accessToken = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+                var calendars = await googleClient.ListCalendarsAsync(
+                    accessToken,
+                    cancellationToken
+                );
+                var calendarMap = calendars.ToDictionary(c => c.Id, c => c, StringComparer.Ordinal);
+                var selectedIds = DeserializeList(conn.SelectedReadCalendarIdsJson);
+                var readIds = selectedIds.ToList();
+                if (
+                    !string.IsNullOrWhiteSpace(conn.CoachCalendarId)
+                    && !readIds.Contains(conn.CoachCalendarId, StringComparer.Ordinal)
+                )
+                {
+                    readIds.Add(conn.CoachCalendarId);
+                }
+
+                var knownBlockEventIds = await dbContext
+                    .ScheduledBlocks.AsNoTracking()
+                    .Where(b => b.UserId == userId && b.ExternalGoogleEventId != null)
+                    .Select(b => b.ExternalGoogleEventId!)
+                    .ToListAsync(cancellationToken);
+                var knownSet = new HashSet<string>(knownBlockEventIds, StringComparer.Ordinal);
+
+                var oldGoogleEvents = await dbContext
+                    .ExternalCalendarEvents.Where(e => e.CalendarConnectionId == conn.Id)
+                    .ToListAsync(cancellationToken);
+                dbContext.ExternalCalendarEvents.RemoveRange(oldGoogleEvents);
+
+                foreach (var calId in readIds.Distinct(StringComparer.Ordinal))
+                {
+                    var items = await googleClient.ListEventsAsync(
+                        accessToken,
+                        calId,
+                        rangeStartUtc,
+                        rangeEndUtc,
+                        cancellationToken
+                    );
+                    var label = calendarMap.TryGetValue(calId, out var calInfo)
+                        ? calInfo.Summary
+                        : (calId == conn.CoachCalendarId ? conn.CoachCalendarName : "Google");
+
+                    var isCoachCal = string.Equals(
+                        calId,
+                        conn.CoachCalendarId,
+                        StringComparison.Ordinal
+                    );
+
+                    foreach (var item in items)
+                    {
+                        var isCoachOwned = isCoachCal && knownSet.Contains(item.ExternalEventId);
+                        dbContext.ExternalCalendarEvents.Add(
+                            new ExternalCalendarEvent
+                            {
+                                Id = Guid.NewGuid(),
+                                UserId = userId,
+                                CalendarConnectionId = conn.Id,
+                                SourceType = "Google",
+                                SourceLabel = label,
+                                ExternalCalendarId = calId,
+                                ExternalEventId = item.ExternalEventId,
+                                Title = string.IsNullOrWhiteSpace(item.Summary)
+                                    ? "Busy"
+                                    : item.Summary.Trim(),
+                                StartUtc = item.StartUtc,
+                                EndUtc = item.EndUtc,
+                                IsAllDay = item.IsAllDay,
+                                BusyState = item.BusyState,
+                                IsCoachOwned = isCoachOwned,
+                                LastSyncedAtUtc = now,
+                            }
+                        );
+                        syncedGoogleCount++;
+                    }
+                }
+
+                conn.AvailableCalendarsJson = JsonSerializer.Serialize(
+                    calendars
+                        .Select(c =>
+                            c with
+                            {
+                                IsCoachCalendar = string.Equals(
+                                    c.Id,
+                                    conn.CoachCalendarId,
+                                    StringComparison.Ordinal
+                                ),
+                            }
+                        )
+                        .ToList()
+                );
+                conn.LastSyncedAtUtc = now;
+                conn.LastError = null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                conn.LastError = ex.Message;
+                warnings.Add($"Google Calendar sync warning: {ex.Message}");
+            }
+        }
+
+        // 2. Sync enabled ICS feeds
+        var icsSubs = await dbContext
+            .IcsSubscriptions.Where(s => s.UserId == userId && s.IsEnabled)
+            .ToListAsync(cancellationToken);
+
+        foreach (var sub in icsSubs)
+        {
+            try
+            {
+                var url = secretProtector.Unprotect(sub.EncryptedUrl);
+                var rawIcs = await icsClient.FetchIcsAsync(url, cancellationToken);
+                var parsedEvents = IcsFeedParser.ParseEvents(
+                    rawIcs,
+                    rangeStartUtc,
+                    rangeEndUtc,
+                    userTz
+                );
+
+                var oldSubEvents = await dbContext
+                    .ExternalCalendarEvents.Where(e => e.IcsSubscriptionId == sub.Id)
+                    .ToListAsync(cancellationToken);
+                dbContext.ExternalCalendarEvents.RemoveRange(oldSubEvents);
+
+                foreach (var ev in parsedEvents)
+                {
+                    dbContext.ExternalCalendarEvents.Add(
+                        new ExternalCalendarEvent
+                        {
+                            Id = Guid.NewGuid(),
+                            UserId = userId,
+                            IcsSubscriptionId = sub.Id,
+                            SourceType = "Ics",
+                            SourceLabel = sub.Name,
+                            ExternalCalendarId = sub.Id.ToString(),
+                            ExternalEventId = ev.ExternalEventId,
+                            Title = ev.Summary,
+                            StartUtc = ev.StartUtc,
+                            EndUtc = ev.EndUtc,
+                            IsAllDay = ev.IsAllDay,
+                            BusyState = ev.BusyState,
+                            IsCoachOwned = false,
+                            LastSyncedAtUtc = now,
+                        }
+                    );
+                    syncedIcsCount++;
+                }
+
+                sub.LastSyncedAtUtc = now;
+                sub.LastError = null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                sub.LastError = ex.Message;
+                warnings.Add($"Feed \"{sub.Name}\" failed: {ex.Message}");
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var conflicts = await scheduleService.RecalculateConflictsAsync(
+            userId,
+            notifyUser: true,
+            cancellationToken
+        );
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { SyncedAtUtc = now, ConflictsDetected = conflicts },
+            cancellationToken
+        );
+
+        return new CalendarSyncResultDto(
+            syncedGoogleCount,
+            syncedIcsCount,
+            conflicts,
+            warnings,
+            now
+        );
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetActiveSyncUserIdsAsync(
+        CancellationToken cancellationToken = default
+    )
+    {
+        var googleUserIds = await dbContext
+            .CalendarConnections.AsNoTracking()
+            .Where(c => c.EncryptedAccessToken != null)
+            .Select(c => c.UserId)
+            .ToListAsync(cancellationToken);
+
+        var icsUserIds = await dbContext
+            .IcsSubscriptions.AsNoTracking()
+            .Where(s => s.IsEnabled)
+            .Select(s => s.UserId)
+            .ToListAsync(cancellationToken);
+
+        return googleUserIds.Concat(icsUserIds).Distinct().ToList();
+    }
+
+    private async Task<string> EnsureValidAccessTokenAsync(
+        CalendarConnection conn,
+        CancellationToken cancellationToken
+    )
+    {
+        var currentAccess = secretProtector.Unprotect(conn.EncryptedAccessToken!);
+        if (
+            conn.TokenExpiresAtUtc.HasValue
+            && conn.TokenExpiresAtUtc.Value <= DateTimeOffset.UtcNow.AddMinutes(5)
+            && !string.IsNullOrWhiteSpace(conn.EncryptedRefreshToken)
+        )
+        {
+            var refresh = secretProtector.Unprotect(conn.EncryptedRefreshToken);
+            var refreshed = await googleClient.RefreshAccessTokenAsync(refresh, cancellationToken);
+            conn.EncryptedAccessToken = secretProtector.Protect(refreshed.AccessToken);
+            if (!string.IsNullOrWhiteSpace(refreshed.RefreshToken))
+            {
+                conn.EncryptedRefreshToken = secretProtector.Protect(refreshed.RefreshToken);
+            }
+            conn.TokenExpiresAtUtc = refreshed.ExpiresAtUtc;
+            return refreshed.AccessToken;
+        }
+
+        return currentAccess;
+    }
+
+    private string ResolveCallbackUri(string requestDerivedCallback)
+    {
+        if (
+            !string.IsNullOrWhiteSpace(options.Value.PublicBaseUrl)
+            && Uri.TryCreate(options.Value.PublicBaseUrl.Trim(), UriKind.Absolute, out var baseUri)
+        )
+        {
+            return new Uri(baseUri, "/api/calendar/google/callback").ToString();
+        }
+
+        return requestDerivedCallback;
+    }
+
+    private static CalendarConnectionDto MapConnectionDto(
+        CalendarConnection conn,
+        bool isConfigured
+    ) =>
+        new(
+            conn.Id,
+            conn.Provider,
+            isConfigured,
+            !string.IsNullOrWhiteSpace(conn.EncryptedAccessToken),
+            conn.AccountEmail,
+            conn.CoachCalendarId,
+            conn.CoachCalendarName,
+            DeserializeList(conn.SelectedReadCalendarIdsJson),
+            DeserializeCalendars(conn.AvailableCalendarsJson),
+            conn.LastSyncedAtUtc,
+            conn.LastError
+        );
+
+    private static IcsSubscriptionDto MapIcsDto(IcsSubscription sub, int eventCount) =>
+        new(
+            sub.Id,
+            sub.Name,
+            sub.UrlHostPreview,
+            sub.ColorToken,
+            sub.IsEnabled,
+            sub.LastSyncedAtUtc,
+            sub.LastError,
+            eventCount,
+            sub.CreatedAt,
+            sub.ModifiedAt
+        );
+
+    private static List<string> DeserializeList(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static List<GoogleCalendarListItemDto> DeserializeCalendars(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<GoogleCalendarListItemDto>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+}

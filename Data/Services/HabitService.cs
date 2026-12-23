@@ -205,6 +205,14 @@ public sealed class HabitService(
             dbContext.VacationPassHabits.RemoveRange(passLinks);
         }
 
+        var blocks = await dbContext
+            .ScheduledBlocks.Where(b => b.HabitId == habitId)
+            .ToListAsync(cancellationToken);
+        foreach (var block in blocks)
+        {
+            block.HabitId = null;
+        }
+
         dbContext.Habits.Remove(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
 

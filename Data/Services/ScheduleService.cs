@@ -1,0 +1,1441 @@
+using App.Core.Coach;
+using App.Core.Exceptions;
+using App.Core.Notifications;
+using App.Core.Scheduling;
+using App.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace App.Data.Services;
+
+public sealed class ScheduleService(
+    AppDbContext dbContext,
+    ICoachPreferencesService preferencesService,
+    IHabitService habitService,
+    INotificationService notificationService,
+    ICoachRealtimeNotifier realtimeNotifier,
+    IGoogleCalendarClient googleClient,
+    ICalendarSecretProtector secretProtector
+) : IScheduleService
+{
+    public async Task<DayScheduleDto> GetScheduleAsync(
+        Guid userId,
+        DateOnly? startDate = null,
+        int days = 1,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var clampedDays = Math.Clamp(days, 1, 7);
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var userTz = CoachServiceHelpers.ResolveTimeZone(prefs.TimeZoneId);
+        var effectiveStart =
+            startDate
+            ?? await preferencesService.GetUserLocalDateAsync(
+                userId,
+                DateTimeOffset.UtcNow,
+                cancellationToken
+            );
+        var effectiveEnd = effectiveStart.AddDays(clampedDays - 1);
+
+        return await BuildScheduleDtoAsync(
+            userId,
+            effectiveStart,
+            effectiveEnd,
+            userTz,
+            prefs.TimeZoneId,
+            [],
+            cancellationToken
+        );
+    }
+
+    public async Task<DayScheduleDto> ProposeScheduleAsync(
+        Guid userId,
+        ProposeScheduleRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var clampedDays = Math.Clamp(request.Days, 1, 7);
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var userTz = CoachServiceHelpers.ResolveTimeZone(prefs.TimeZoneId);
+        var today = await preferencesService.GetUserLocalDateAsync(
+            userId,
+            DateTimeOffset.UtcNow,
+            cancellationToken
+        );
+        var effectiveStart = request.StartDate ?? today;
+        var effectiveEnd = effectiveStart.AddDays(clampedDays - 1);
+
+        var activeStart = CoachServiceHelpers.ParseRequiredTime(
+            prefs.ActiveDayStartLocal,
+            nameof(prefs.ActiveDayStartLocal)
+        );
+        var activeEnd = CoachServiceHelpers.ParseRequiredTime(
+            prefs.ActiveDayEndLocal,
+            nameof(prefs.ActiveDayEndLocal)
+        );
+
+        if (request.ReplaceExistingProposals)
+        {
+            var staleProposals = await dbContext
+                .ScheduledBlocks.Where(b =>
+                    b.UserId == userId
+                    && b.Status == ScheduledBlockStatus.Proposed
+                    && b.LocalDate >= effectiveStart
+                    && b.LocalDate <= effectiveEnd
+                )
+                .ToListAsync(cancellationToken);
+            if (staleProposals.Count > 0)
+            {
+                dbContext.ScheduledBlocks.RemoveRange(staleProposals);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        var habits = await dbContext
+            .Habits.AsNoTracking()
+            .Where(h => h.UserId == userId && !h.IsArchived)
+            .OrderBy(h => h.RoutineOrder ?? int.MaxValue)
+            .ThenBy(h => h.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        var routines = await dbContext
+            .RoutineStacks.AsNoTracking()
+            .Where(r => r.UserId == userId && !r.IsArchived && r.ScheduleAsSingleBlock)
+            .OrderBy(r => r.SortOrder)
+            .ToListAsync(cancellationToken);
+
+        var vacationWindows = await dbContext
+            .VacationPasses.AsNoTracking()
+            .Include(v => v.Habits)
+            .Where(v =>
+                v.UserId == userId && v.EndDate >= effectiveStart && v.StartDate <= effectiveEnd
+            )
+            .ToListAsync(cancellationToken);
+
+        var recentLogs = await dbContext
+            .HabitLogs.AsNoTracking()
+            .Where(l =>
+                l.UserId == userId && l.LocalDate >= effectiveStart && l.LocalDate <= effectiveEnd
+            )
+            .ToListAsync(cancellationToken);
+
+        var milestones = request.IncludeMilestones
+            ? await dbContext
+                .GoalMilestones.AsNoTracking()
+                .Include(m => m.Goal)
+                .Where(m =>
+                    m.Goal.UserId == userId
+                    && !m.IsCompleted
+                    && m.Goal.Status == GoalStatus.Active
+                    && m.EstimatedMinutes != null
+                    && m.EstimatedMinutes > 0
+                    && m.DueDate != null
+                    && m.DueDate <= effectiveEnd
+                )
+                .OrderBy(m => m.DueDate)
+                .ToListAsync(cancellationToken)
+            : [];
+
+        var rangeStartUtc = DeterministicScheduler.LocalToUtc(
+            effectiveStart,
+            TimeOnly.MinValue,
+            userTz
+        );
+        var rangeEndUtc = DeterministicScheduler.LocalToUtc(
+            effectiveEnd.AddDays(1),
+            TimeOnly.MinValue,
+            userTz
+        );
+
+        var externalEvents = await dbContext
+            .ExternalCalendarEvents.AsNoTracking()
+            .Where(e =>
+                e.UserId == userId
+                && e.StartUtc < rangeEndUtc
+                && e.EndUtc > rangeStartUtc
+                && e.BusyState != ExternalEventBusyState.Free
+                && !e.IsCoachOwned
+            )
+            .ToListAsync(cancellationToken);
+
+        var existingBlocks = await dbContext
+            .ScheduledBlocks.AsNoTracking()
+            .Where(b =>
+                b.UserId == userId
+                && b.LocalDate >= effectiveStart
+                && b.LocalDate <= effectiveEnd
+                && b.Status != ScheduledBlockStatus.Skipped
+            )
+            .ToListAsync(cancellationToken);
+
+        var unplacedAll = new List<UnplacedScheduleItemDto>();
+
+        for (var i = 0; i < clampedDays; i++)
+        {
+            var date = effectiveStart.AddDays(i);
+            var dayBlocks = existingBlocks.Where(b => b.LocalDate == date).ToList();
+            var candidates = BuildCandidatesForDate(
+                date,
+                today,
+                habits,
+                routines,
+                milestones,
+                vacationWindows,
+                recentLogs,
+                dayBlocks
+            );
+
+            if (candidates.Count == 0)
+            {
+                continue;
+            }
+
+            var dayStartUtc = DeterministicScheduler.LocalToUtc(date, TimeOnly.MinValue, userTz);
+            var dayEndUtc = DeterministicScheduler.LocalToUtc(
+                date.AddDays(1),
+                TimeOnly.MinValue,
+                userTz
+            );
+
+            var busy = externalEvents
+                .Where(e => e.StartUtc < dayEndUtc && e.EndUtc > dayStartUtc)
+                .Select(e => new ScheduleBusyInterval(e.StartUtc, e.EndUtc, e.Title, 0))
+                .Concat(
+                    dayBlocks.Select(b => new ScheduleBusyInterval(
+                        b.StartUtc,
+                        b.EndUtc,
+                        b.Title,
+                        b.BufferMinutes
+                    ))
+                )
+                .ToList();
+
+            var effectiveStartTime = activeStart;
+            if (date == today)
+            {
+                var nowLocal = TimeOnly.FromDateTime(
+                    TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, userTz).DateTime
+                );
+                if (nowLocal > effectiveStartTime)
+                {
+                    var nextQuarterMinutes =
+                        ((nowLocal.Hour * 60 + nowLocal.Minute + 14) / 15) * 15;
+                    if (nextQuarterMinutes < 24 * 60)
+                    {
+                        var rounded = new TimeOnly(
+                            nextQuarterMinutes / 60,
+                            nextQuarterMinutes % 60
+                        );
+                        if (rounded > effectiveStartTime && rounded < activeEnd)
+                        {
+                            effectiveStartTime = rounded;
+                        }
+                    }
+                    else
+                    {
+                        effectiveStartTime = activeEnd;
+                    }
+                }
+            }
+
+            var proposal = DeterministicScheduler.ProposeSlotsForDay(
+                date,
+                userTz,
+                effectiveStartTime,
+                activeEnd,
+                prefs.EnergyPeakWindow,
+                busy,
+                candidates
+            );
+
+            foreach (var p in proposal.Placements)
+            {
+                dbContext.ScheduledBlocks.Add(
+                    new ScheduledBlock
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        HabitId = p.Candidate.HabitId,
+                        RoutineStackId = p.Candidate.RoutineStackId,
+                        GoalMilestoneId = p.Candidate.GoalMilestoneId,
+                        Title = p.Candidate.Title,
+                        LocalDate = p.LocalDate,
+                        StartUtc = p.StartUtc,
+                        EndUtc = p.EndUtc,
+                        BufferMinutes = p.Candidate.BufferMinutes,
+                        Status = ScheduledBlockStatus.Proposed,
+                        HasConflict = false,
+                        AiRationale = "Deterministic free-slot proposal",
+                    }
+                );
+            }
+
+            unplacedAll.AddRange(proposal.Unplaced);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { StartDate = effectiveStart, EndDate = effectiveEnd },
+            cancellationToken
+        );
+
+        return await BuildScheduleDtoAsync(
+            userId,
+            effectiveStart,
+            effectiveEnd,
+            userTz,
+            prefs.TimeZoneId,
+            unplacedAll,
+            cancellationToken
+        );
+    }
+
+    public async Task<DayScheduleDto> ConfirmBlocksAsync(
+        Guid userId,
+        ConfirmScheduleBlocksRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var query = dbContext.ScheduledBlocks.Where(b =>
+            b.UserId == userId
+            && (
+                b.Status == ScheduledBlockStatus.Proposed
+                || b.Status == ScheduledBlockStatus.Confirmed
+            )
+        );
+
+        if (request.BlockIds is { Count: > 0 })
+        {
+            var idSet = request.BlockIds.ToHashSet();
+            query = query.Where(b => idSet.Contains(b.Id));
+        }
+        else
+        {
+            query = query.Where(b => b.Status == ScheduledBlockStatus.Proposed);
+        }
+
+        var blocks = await query.OrderBy(b => b.StartUtc).ToListAsync(cancellationToken);
+        if (blocks.Count == 0)
+        {
+            return await GetScheduleAsync(userId, null, 1, cancellationToken);
+        }
+
+        CalendarConnection? googleConn = null;
+        string? accessToken = null;
+        if (request.SyncToGoogleCalendar)
+        {
+            googleConn = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+                c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+                cancellationToken
+            );
+            if (
+                googleConn is not null
+                && !string.IsNullOrWhiteSpace(googleConn.CoachCalendarId)
+                && !string.IsNullOrWhiteSpace(googleConn.EncryptedAccessToken)
+            )
+            {
+                accessToken = await EnsureValidAccessTokenAsync(googleConn, cancellationToken);
+            }
+        }
+
+        foreach (var block in blocks)
+        {
+            block.Status = ScheduledBlockStatus.Confirmed;
+            if (accessToken is not null && googleConn?.CoachCalendarId is not null)
+            {
+                var googleEventId = await googleClient.UpsertCoachEventAsync(
+                    accessToken,
+                    googleConn.CoachCalendarId,
+                    new GoogleCalendarEventInput(
+                        block.ExternalGoogleEventId,
+                        block.Title,
+                        block.Notes ?? "Scheduled by Coach",
+                        block.StartUtc,
+                        block.EndUtc
+                    ),
+                    cancellationToken
+                );
+                block.ExternalGoogleEventId = googleEventId;
+                block.Status = ScheduledBlockStatus.Synced;
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await RecalculateConflictsAsync(userId, notifyUser: false, cancellationToken);
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { ConfirmedCount = blocks.Count },
+            cancellationToken
+        );
+
+        var minDate = blocks.Min(b => b.LocalDate);
+        var maxDate = blocks.Max(b => b.LocalDate);
+        var spanDays = Math.Clamp(maxDate.DayNumber - minDate.DayNumber + 1, 1, 7);
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var userTz = CoachServiceHelpers.ResolveTimeZone(prefs.TimeZoneId);
+
+        return await BuildScheduleDtoAsync(
+            userId,
+            minDate,
+            minDate.AddDays(spanDays - 1),
+            userTz,
+            prefs.TimeZoneId,
+            [],
+            cancellationToken
+        );
+    }
+
+    public async Task<ScheduledBlockDto> CreateBlockAsync(
+        Guid userId,
+        CreateOrUpdateBlockRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ValidateBlockTiming(request.Title, request.StartUtc, request.EndUtc);
+        await ValidateBlockLinksAsync(userId, request, cancellationToken);
+
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var userTz = CoachServiceHelpers.ResolveTimeZone(prefs.TimeZoneId);
+        var localDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(request.StartUtc, userTz).DateTime
+        );
+
+        var entity = new ScheduledBlock
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            HabitId = request.HabitId,
+            RoutineStackId = request.RoutineStackId,
+            GoalMilestoneId = request.GoalMilestoneId,
+            Title = request.Title.Trim(),
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
+            LocalDate = localDate,
+            StartUtc = request.StartUtc.ToUniversalTime(),
+            EndUtc = request.EndUtc.ToUniversalTime(),
+            BufferMinutes = request.BufferMinutes,
+            Status = ScheduledBlockStatus.Confirmed,
+            IsMinimumViable = request.IsMinimumViable,
+        };
+
+        dbContext.ScheduledBlocks.Add(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await RecalculateConflictsAsync(userId, notifyUser: false, cancellationToken);
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { entity.Id },
+            cancellationToken
+        );
+
+        return await GetBlockDtoAsync(entity.Id, cancellationToken);
+    }
+
+    public async Task<ScheduledBlockDto?> UpdateBlockAsync(
+        Guid userId,
+        Guid blockId,
+        CreateOrUpdateBlockRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ValidateBlockTiming(request.Title, request.StartUtc, request.EndUtc);
+        await ValidateBlockLinksAsync(userId, request, cancellationToken);
+
+        var entity = await dbContext.ScheduledBlocks.FirstOrDefaultAsync(
+            b => b.Id == blockId,
+            cancellationToken
+        );
+        if (entity is null)
+        {
+            return null;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to update this block.");
+        }
+
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var userTz = CoachServiceHelpers.ResolveTimeZone(prefs.TimeZoneId);
+
+        entity.Title = request.Title.Trim();
+        entity.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        entity.StartUtc = request.StartUtc.ToUniversalTime();
+        entity.EndUtc = request.EndUtc.ToUniversalTime();
+        entity.LocalDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(entity.StartUtc, userTz).DateTime
+        );
+        entity.BufferMinutes = request.BufferMinutes;
+        entity.HabitId = request.HabitId;
+        entity.RoutineStackId = request.RoutineStackId;
+        entity.GoalMilestoneId = request.GoalMilestoneId;
+        entity.IsMinimumViable = request.IsMinimumViable;
+
+        if (!string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId))
+        {
+            await TrySyncUpdatedBlockToGoogleAsync(userId, entity, cancellationToken);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await RecalculateConflictsAsync(userId, notifyUser: false, cancellationToken);
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { entity.Id },
+            cancellationToken
+        );
+
+        return await GetBlockDtoAsync(entity.Id, cancellationToken);
+    }
+
+    public async Task<bool> DeleteBlockAsync(
+        Guid userId,
+        Guid blockId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var entity = await dbContext.ScheduledBlocks.FirstOrDefaultAsync(
+            b => b.Id == blockId,
+            cancellationToken
+        );
+        if (entity is null)
+        {
+            return false;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to delete this block.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId))
+        {
+            await TryDeleteGoogleEventAsync(
+                userId,
+                entity.ExternalGoogleEventId,
+                cancellationToken
+            );
+        }
+
+        dbContext.ScheduledBlocks.Remove(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { DeletedId = blockId },
+            cancellationToken
+        );
+        return true;
+    }
+
+    public async Task<IReadOnlyList<ScheduledBlockDto>> ListConflictsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var blocks = await dbContext
+            .ScheduledBlocks.AsNoTracking()
+            .Include(b => b.Habit)
+            .Include(b => b.RoutineStack)
+            .Include(b => b.GoalMilestone)
+            .Where(b =>
+                b.UserId == userId
+                && b.HasConflict
+                && b.Status != ScheduledBlockStatus.Skipped
+                && b.Status != ScheduledBlockStatus.Completed
+            )
+            .OrderBy(b => b.StartUtc)
+            .ToListAsync(cancellationToken);
+
+        return blocks.Select(MapBlockDto).ToList();
+    }
+
+    public async Task<ScheduledBlockDto?> ResolveConflictAsync(
+        Guid userId,
+        Guid blockId,
+        ResolveConflictRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var entity = await dbContext
+            .ScheduledBlocks.Include(b => b.Habit)
+            .Include(b => b.RoutineStack)
+            .Include(b => b.GoalMilestone)
+            .FirstOrDefaultAsync(b => b.Id == blockId, cancellationToken);
+        if (entity is null)
+        {
+            return null;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to resolve this conflict.");
+        }
+
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var userTz = CoachServiceHelpers.ResolveTimeZone(prefs.TimeZoneId);
+        var activeStart = CoachServiceHelpers.ParseRequiredTime(
+            prefs.ActiveDayStartLocal,
+            nameof(prefs.ActiveDayStartLocal)
+        );
+        var activeEnd = CoachServiceHelpers.ParseRequiredTime(
+            prefs.ActiveDayEndLocal,
+            nameof(prefs.ActiveDayEndLocal)
+        );
+
+        switch (request.Action)
+        {
+            case ConflictResolutionAction.MoveToNextOpenSlot:
+            {
+                if (request.CustomStartUtc.HasValue && request.CustomEndUtc.HasValue)
+                {
+                    if (request.CustomEndUtc.Value <= request.CustomStartUtc.Value)
+                    {
+                        throw new DomainValidationException(
+                            "End time must be after start time.",
+                            "Invalid custom time"
+                        );
+                    }
+                    entity.StartUtc = request.CustomStartUtc.Value.ToUniversalTime();
+                    entity.EndUtc = request.CustomEndUtc.Value.ToUniversalTime();
+                    entity.LocalDate = DateOnly.FromDateTime(
+                        TimeZoneInfo.ConvertTime(entity.StartUtc, userTz).DateTime
+                    );
+                }
+                else
+                {
+                    var durationMins = Math.Max(
+                        5,
+                        (int)Math.Round((entity.EndUtc - entity.StartUtc).TotalMinutes)
+                    );
+                    var nextSlot = await FindNextSlotForBlockAsync(
+                        userId,
+                        entity,
+                        durationMins,
+                        userTz,
+                        activeStart,
+                        activeEnd,
+                        cancellationToken
+                    );
+                    if (!nextSlot.HasValue)
+                    {
+                        throw new DomainValidationException(
+                            "No open calendar slot was found across the next 7 days.",
+                            "No open slot found"
+                        );
+                    }
+
+                    entity.LocalDate = nextSlot.Value.LocalDate;
+                    entity.StartUtc = nextSlot.Value.StartUtc;
+                    entity.EndUtc = nextSlot.Value.EndUtc;
+                }
+
+                entity.HasConflict = false;
+                entity.ConflictReason = null;
+                entity.Status = string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId)
+                    ? ScheduledBlockStatus.Confirmed
+                    : ScheduledBlockStatus.Synced;
+
+                if (!string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId))
+                {
+                    await TrySyncUpdatedBlockToGoogleAsync(userId, entity, cancellationToken);
+                }
+                break;
+            }
+
+            case ConflictResolutionAction.SwitchToMinimumViable:
+            {
+                var currentMinutes = Math.Max(
+                    5,
+                    (int)Math.Round((entity.EndUtc - entity.StartUtc).TotalMinutes)
+                );
+                var shrunkMinutes = Math.Clamp(Math.Min(15, currentMinutes / 2), 5, 30);
+
+                if (!string.IsNullOrWhiteSpace(entity.Habit?.MinimumViableTitle))
+                {
+                    entity.Title = entity.Habit.MinimumViableTitle;
+                }
+                else if (!entity.IsMinimumViable)
+                {
+                    entity.Title = $"{entity.Title} (Min Viable)";
+                }
+
+                entity.IsMinimumViable = true;
+                entity.EndUtc = entity.StartUtc.AddMinutes(shrunkMinutes);
+
+                // If shrunk slot still overlaps busy events, move shrunk slot to next open slot.
+                var busyToday = await GetBusyForRangeAsync(
+                    userId,
+                    entity.Id,
+                    entity.StartUtc.AddHours(-1),
+                    entity.EndUtc.AddHours(1),
+                    cancellationToken
+                );
+                if (
+                    DeterministicScheduler.FindConflictReason(
+                        entity.StartUtc,
+                        entity.EndUtc,
+                        busyToday
+                    )
+                    is not null
+                )
+                {
+                    var nextSlot = await FindNextSlotForBlockAsync(
+                        userId,
+                        entity,
+                        shrunkMinutes,
+                        userTz,
+                        activeStart,
+                        activeEnd,
+                        cancellationToken
+                    );
+                    if (nextSlot.HasValue)
+                    {
+                        entity.LocalDate = nextSlot.Value.LocalDate;
+                        entity.StartUtc = nextSlot.Value.StartUtc;
+                        entity.EndUtc = nextSlot.Value.EndUtc;
+                    }
+                }
+
+                entity.HasConflict = false;
+                entity.ConflictReason = null;
+                entity.Status = string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId)
+                    ? ScheduledBlockStatus.Confirmed
+                    : ScheduledBlockStatus.Synced;
+
+                if (!string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId))
+                {
+                    await TrySyncUpdatedBlockToGoogleAsync(userId, entity, cancellationToken);
+                }
+                break;
+            }
+
+            case ConflictResolutionAction.MarkPlannedSkip:
+            {
+                if (!string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId))
+                {
+                    await TryDeleteGoogleEventAsync(
+                        userId,
+                        entity.ExternalGoogleEventId,
+                        cancellationToken
+                    );
+                }
+
+                entity.Status = ScheduledBlockStatus.Skipped;
+                entity.HasConflict = false;
+                entity.ConflictReason = null;
+                entity.ExternalGoogleEventId = null;
+
+                if (entity.HabitId.HasValue)
+                {
+                    await habitService.RecordLogAsync(
+                        userId,
+                        entity.HabitId.Value,
+                        new RecordHabitLogRequest(
+                            LocalDate: entity.LocalDate,
+                            Status: HabitLogStatus.PlannedSkip,
+                            SlipReasonTags: [CoachSlipReasonTags.CalendarConflict],
+                            Note: "Skipped due to calendar conflict via schedule rescue."
+                        ),
+                        cancellationToken
+                    );
+                }
+                break;
+            }
+
+            default:
+                throw new DomainValidationException(
+                    "Unsupported conflict resolution action.",
+                    "Invalid action"
+                );
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await RecalculateConflictsAsync(userId, notifyUser: false, cancellationToken);
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { entity.Id, Action = request.Action.ToString() },
+            cancellationToken
+        );
+
+        return await GetBlockDtoAsync(entity.Id, cancellationToken);
+    }
+
+    public async Task<int> RecalculateConflictsAsync(
+        Guid userId,
+        bool notifyUser = true,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var today = await preferencesService.GetUserLocalDateAsync(
+            userId,
+            DateTimeOffset.UtcNow,
+            cancellationToken
+        );
+
+        var blocks = await dbContext
+            .ScheduledBlocks.Where(b =>
+                b.UserId == userId
+                && b.LocalDate >= today.AddDays(-1)
+                && b.Status != ScheduledBlockStatus.Skipped
+                && b.Status != ScheduledBlockStatus.Completed
+            )
+            .OrderBy(b => b.StartUtc)
+            .ToListAsync(cancellationToken);
+
+        if (blocks.Count == 0)
+        {
+            return 0;
+        }
+
+        var minStart = blocks.Min(b => b.StartUtc).AddHours(-1);
+        var maxEnd = blocks.Max(b => b.EndUtc).AddHours(1);
+
+        var externalBusy = await dbContext
+            .ExternalCalendarEvents.AsNoTracking()
+            .Where(e =>
+                e.UserId == userId
+                && e.StartUtc < maxEnd
+                && e.EndUtc > minStart
+                && e.BusyState != ExternalEventBusyState.Free
+                && !e.IsCoachOwned
+            )
+            .Select(e => new ScheduleBusyInterval(e.StartUtc, e.EndUtc, e.Title, 0))
+            .ToListAsync(cancellationToken);
+
+        var newlyConflicted = new List<ScheduledBlock>();
+        var totalConflicted = 0;
+
+        foreach (var block in blocks)
+        {
+            var reason = DeterministicScheduler.FindConflictReason(
+                block.StartUtc,
+                block.EndUtc,
+                externalBusy
+            );
+
+            if (reason is not null)
+            {
+                totalConflicted++;
+                if (!block.HasConflict || block.Status != ScheduledBlockStatus.ConflictDetected)
+                {
+                    newlyConflicted.Add(block);
+                }
+
+                block.HasConflict = true;
+                block.ConflictReason = reason;
+                block.Status = ScheduledBlockStatus.ConflictDetected;
+            }
+            else if (block.HasConflict || block.Status == ScheduledBlockStatus.ConflictDetected)
+            {
+                block.HasConflict = false;
+                block.ConflictReason = null;
+                block.Status = !string.IsNullOrWhiteSpace(block.ExternalGoogleEventId)
+                    ? ScheduledBlockStatus.Synced
+                    : ScheduledBlockStatus.Confirmed;
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (newlyConflicted.Count > 0 && notifyUser)
+        {
+            await realtimeNotifier.NotifyUserAsync(
+                userId,
+                CoachRealtimeEvents.ConflictDetected,
+                new
+                {
+                    Count = newlyConflicted.Count,
+                    Blocks = newlyConflicted.Select(b => new
+                    {
+                        b.Id,
+                        b.Title,
+                        b.ConflictReason,
+                    }),
+                },
+                cancellationToken
+            );
+
+            var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+            if (prefs.EnableCalendarConflictPush)
+            {
+                var first = newlyConflicted[0];
+                await notificationService.NotifyAsync(
+                    new CreateNotificationInput(
+                        userId,
+                        NotificationType.TaskActivity,
+                        newlyConflicted.Count == 1
+                            ? $"Calendar conflict: {first.Title}"
+                            : $"{newlyConflicted.Count} Coach blocks need rescheduling",
+                        first.ConflictReason
+                            ?? "An external calendar event overlaps your planned habit block.",
+                        ActionUrl: "/schedule",
+                        DeduplicationKey: $"conflict:{first.Id}:{first.LocalDate:yyyyMMdd}",
+                        BridgeToWebPush: true
+                    ),
+                    cancellationToken
+                );
+            }
+        }
+
+        return totalConflicted;
+    }
+
+    private async Task<DayScheduleDto> BuildScheduleDtoAsync(
+        Guid userId,
+        DateOnly startDate,
+        DateOnly endDate,
+        TimeZoneInfo userTz,
+        string timeZoneId,
+        IReadOnlyList<UnplacedScheduleItemDto> unplacedItems,
+        CancellationToken cancellationToken
+    )
+    {
+        var rangeStartUtc = DeterministicScheduler.LocalToUtc(startDate, TimeOnly.MinValue, userTz);
+        var rangeEndUtc = DeterministicScheduler.LocalToUtc(
+            endDate.AddDays(1),
+            TimeOnly.MinValue,
+            userTz
+        );
+
+        var externalEvents = await dbContext
+            .ExternalCalendarEvents.AsNoTracking()
+            .Where(e => e.UserId == userId && e.StartUtc < rangeEndUtc && e.EndUtc > rangeStartUtc)
+            .OrderBy(e => e.StartUtc)
+            .Select(e => new ExternalCalendarEventDto(
+                e.Id,
+                e.SourceType,
+                e.SourceLabel,
+                e.ExternalCalendarId,
+                e.Title,
+                e.StartUtc,
+                e.EndUtc,
+                e.IsAllDay,
+                e.BusyState,
+                e.IsCoachOwned
+            ))
+            .ToListAsync(cancellationToken);
+
+        var blocks = await dbContext
+            .ScheduledBlocks.AsNoTracking()
+            .Include(b => b.Habit)
+            .Include(b => b.RoutineStack)
+            .Include(b => b.GoalMilestone)
+            .Where(b => b.UserId == userId && b.LocalDate >= startDate && b.LocalDate <= endDate)
+            .OrderBy(b => b.StartUtc)
+            .ToListAsync(cancellationToken);
+
+        var blockDtos = blocks.Select(MapBlockDto).ToList();
+
+        return new DayScheduleDto(
+            startDate,
+            endDate,
+            timeZoneId,
+            externalEvents,
+            blockDtos,
+            unplacedItems,
+            blockDtos.Count(b => b.HasConflict),
+            blockDtos.Count(b => b.Status == ScheduledBlockStatus.Proposed)
+        );
+    }
+
+    private async Task<(
+        DateOnly LocalDate,
+        DateTimeOffset StartUtc,
+        DateTimeOffset EndUtc
+    )?> FindNextSlotForBlockAsync(
+        Guid userId,
+        ScheduledBlock block,
+        int durationMins,
+        TimeZoneInfo userTz,
+        TimeOnly activeStart,
+        TimeOnly activeEnd,
+        CancellationToken cancellationToken
+    )
+    {
+        var searchStartDate = block.LocalDate;
+        var windowEnd = DeterministicScheduler.LocalToUtc(
+            searchStartDate.AddDays(8),
+            TimeOnly.MinValue,
+            userTz
+        );
+        var windowStart = DeterministicScheduler.LocalToUtc(
+            searchStartDate,
+            TimeOnly.MinValue,
+            userTz
+        );
+
+        var allBusy = await GetBusyForRangeAsync(
+            userId,
+            block.Id,
+            windowStart,
+            windowEnd,
+            cancellationToken
+        );
+
+        var minimumStart =
+            block.StartUtc > DateTimeOffset.UtcNow
+                ? block.StartUtc.AddMinutes(15)
+                : DateTimeOffset.UtcNow;
+
+        return DeterministicScheduler.FindNextOpenSlotAcrossDays(
+            searchStartDate,
+            7,
+            userTz,
+            activeStart,
+            activeEnd,
+            durationMins,
+            block.BufferMinutes,
+            minimumStart,
+            date =>
+            {
+                var ds = DeterministicScheduler.LocalToUtc(date, TimeOnly.MinValue, userTz);
+                var de = DeterministicScheduler.LocalToUtc(
+                    date.AddDays(1),
+                    TimeOnly.MinValue,
+                    userTz
+                );
+                return allBusy.Where(b => b.StartUtc < de && b.EndUtc > ds).ToList();
+            }
+        );
+    }
+
+    private async Task<List<ScheduleBusyInterval>> GetBusyForRangeAsync(
+        Guid userId,
+        Guid excludeBlockId,
+        DateTimeOffset startUtc,
+        DateTimeOffset endUtc,
+        CancellationToken cancellationToken
+    )
+    {
+        var ext = await dbContext
+            .ExternalCalendarEvents.AsNoTracking()
+            .Where(e =>
+                e.UserId == userId
+                && e.StartUtc < endUtc
+                && e.EndUtc > startUtc
+                && e.BusyState != ExternalEventBusyState.Free
+                && !e.IsCoachOwned
+            )
+            .Select(e => new ScheduleBusyInterval(e.StartUtc, e.EndUtc, e.Title, 0))
+            .ToListAsync(cancellationToken);
+
+        var blocks = await dbContext
+            .ScheduledBlocks.AsNoTracking()
+            .Where(b =>
+                b.UserId == userId
+                && b.Id != excludeBlockId
+                && b.StartUtc < endUtc
+                && b.EndUtc > startUtc
+                && b.Status != ScheduledBlockStatus.Skipped
+            )
+            .Select(b => new ScheduleBusyInterval(b.StartUtc, b.EndUtc, b.Title, b.BufferMinutes))
+            .ToListAsync(cancellationToken);
+
+        return ext.Concat(blocks).ToList();
+    }
+
+    private static List<ScheduleCandidate> BuildCandidatesForDate(
+        DateOnly date,
+        DateOnly today,
+        List<Habit> habits,
+        List<RoutineStack> routines,
+        List<GoalMilestone> milestones,
+        List<VacationPass> vacations,
+        List<HabitLog> logs,
+        List<ScheduledBlock> existingDayBlocks
+    )
+    {
+        var candidates = new List<ScheduleCandidate>();
+        var coveredHabitIds = existingDayBlocks
+            .Where(b => b.HabitId.HasValue)
+            .Select(b => b.HabitId!.Value)
+            .ToHashSet();
+        var coveredRoutineIds = existingDayBlocks
+            .Where(b => b.RoutineStackId.HasValue)
+            .Select(b => b.RoutineStackId!.Value)
+            .ToHashSet();
+        var coveredMilestoneIds = existingDayBlocks
+            .Where(b => b.GoalMilestoneId.HasValue)
+            .Select(b => b.GoalMilestoneId!.Value)
+            .ToHashSet();
+
+        // 1. Single-block RoutineStacks whose scheduled member habits fit
+        foreach (var routine in routines)
+        {
+            if (coveredRoutineIds.Contains(routine.Id))
+            {
+                continue;
+            }
+
+            var routineHabits = habits
+                .Where(h => h.RoutineStackId == routine.Id && h.AutoScheduleEnabled)
+                .ToList();
+            if (routineHabits.Count == 0)
+            {
+                continue;
+            }
+
+            var dueMembers = routineHabits
+                .Where(h => IsHabitSchedulableOnDate(h, date, today, vacations, logs))
+                .ToList();
+            if (dueMembers.Count == 0)
+            {
+                continue;
+            }
+
+            var totalMins = Math.Max(10, dueMembers.Sum(h => h.EstimatedMinutes ?? 15));
+            var minBuffer = dueMembers.Max(h => h.BufferMinutes);
+            candidates.Add(
+                new ScheduleCandidate(
+                    "Routine",
+                    routine.Id,
+                    null,
+                    routine.Id,
+                    null,
+                    routine.Name,
+                    totalMins,
+                    minBuffer,
+                    ParseTimeOrNull(routine.PreferredWindowStartLocal),
+                    ParseTimeOrNull(routine.PreferredWindowEndLocal),
+                    PriorityRank: 1
+                )
+            );
+            foreach (var mh in dueMembers)
+            {
+                coveredHabitIds.Add(mh.Id);
+            }
+        }
+
+        // 2. Standalone AutoScheduleEnabled habits
+        foreach (var habit in habits)
+        {
+            if (!habit.AutoScheduleEnabled || coveredHabitIds.Contains(habit.Id))
+            {
+                continue;
+            }
+            if (!IsHabitSchedulableOnDate(habit, date, today, vacations, logs))
+            {
+                continue;
+            }
+
+            candidates.Add(
+                new ScheduleCandidate(
+                    "Habit",
+                    habit.Id,
+                    habit.Id,
+                    null,
+                    null,
+                    habit.Title,
+                    habit.EstimatedMinutes ?? 20,
+                    habit.BufferMinutes,
+                    ParseTimeOrNull(habit.PreferredWindowStartLocal),
+                    ParseTimeOrNull(habit.PreferredWindowEndLocal),
+                    PriorityRank: 2
+                )
+            );
+        }
+
+        // 3. Due Goal Milestones
+        foreach (var ms in milestones)
+        {
+            if (
+                coveredMilestoneIds.Contains(ms.Id)
+                || ms.DueDate is null
+                || (ms.DueDate > date)
+                || (date != today && ms.DueDate != date)
+            )
+            {
+                continue;
+            }
+
+            candidates.Add(
+                new ScheduleCandidate(
+                    "Milestone",
+                    ms.Id,
+                    null,
+                    null,
+                    ms.Id,
+                    $"{ms.Goal.Title}: {ms.Title}",
+                    ms.EstimatedMinutes ?? 30,
+                    5,
+                    null,
+                    null,
+                    PriorityRank: 3
+                )
+            );
+        }
+
+        return candidates;
+    }
+
+    private static bool IsHabitSchedulableOnDate(
+        Habit habit,
+        DateOnly date,
+        DateOnly today,
+        List<VacationPass> vacations,
+        List<HabitLog> logs
+    )
+    {
+        var spec = new HabitScheduleSpec(
+            habit.Id,
+            habit.Kind,
+            habit.CadenceType,
+            habit.WeekdaysMask,
+            habit.TimesPerWeekTarget,
+            habit.EveryNDaysInterval,
+            habit.StartDate,
+            habit.TargetValue,
+            habit.MaxAllowedValue,
+            habit.AutoCleanMode
+        );
+        if (!AdherenceCalculator.IsScheduledOnDate(spec, date))
+        {
+            return false;
+        }
+
+        var habitVacations = vacations
+            .Where(v => v.AppliesToAllHabits || v.Habits.Any(vh => vh.HabitId == habit.Id))
+            .Select(v => new VacationWindow(v.StartDate, v.EndDate))
+            .ToList();
+        if (AdherenceCalculator.IsOnVacation(date, habitVacations))
+        {
+            return false;
+        }
+
+        // If already logged completed on today/date, no need to propose a slot
+        var existingLog = logs.FirstOrDefault(l => l.HabitId == habit.Id && l.LocalDate == date);
+        if (
+            existingLog is not null
+            && existingLog.Status
+                is HabitLogStatus.Full
+                    or HabitLogStatus.MinimumViable
+                    or HabitLogStatus.PlannedSkip
+        )
+        {
+            return false;
+        }
+
+        return date >= today;
+    }
+
+    private async Task ValidateBlockLinksAsync(
+        Guid userId,
+        CreateOrUpdateBlockRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        if (request.HabitId.HasValue)
+        {
+            var ownsHabit = await dbContext
+                .Habits.AsNoTracking()
+                .AnyAsync(
+                    h => h.Id == request.HabitId.Value && h.UserId == userId,
+                    cancellationToken
+                );
+            if (!ownsHabit)
+            {
+                throw new ForbiddenException("Referenced habit does not belong to you.");
+            }
+        }
+
+        if (request.RoutineStackId.HasValue)
+        {
+            var ownsRoutine = await dbContext
+                .RoutineStacks.AsNoTracking()
+                .AnyAsync(
+                    r => r.Id == request.RoutineStackId.Value && r.UserId == userId,
+                    cancellationToken
+                );
+            if (!ownsRoutine)
+            {
+                throw new ForbiddenException("Referenced routine stack does not belong to you.");
+            }
+        }
+
+        if (request.GoalMilestoneId.HasValue)
+        {
+            var ownsMs = await dbContext
+                .GoalMilestones.AsNoTracking()
+                .Include(m => m.Goal)
+                .AnyAsync(
+                    m => m.Id == request.GoalMilestoneId.Value && m.Goal.UserId == userId,
+                    cancellationToken
+                );
+            if (!ownsMs)
+            {
+                throw new ForbiddenException("Referenced milestone does not belong to you.");
+            }
+        }
+    }
+
+    private async Task TrySyncUpdatedBlockToGoogleAsync(
+        Guid userId,
+        ScheduledBlock block,
+        CancellationToken cancellationToken
+    )
+    {
+        var conn = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+            c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+            cancellationToken
+        );
+        if (
+            conn is null
+            || string.IsNullOrWhiteSpace(conn.CoachCalendarId)
+            || string.IsNullOrWhiteSpace(conn.EncryptedAccessToken)
+        )
+        {
+            return;
+        }
+
+        var token = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+        var eventId = await googleClient.UpsertCoachEventAsync(
+            token,
+            conn.CoachCalendarId,
+            new GoogleCalendarEventInput(
+                block.ExternalGoogleEventId,
+                block.Title,
+                block.Notes ?? "Scheduled by Coach",
+                block.StartUtc,
+                block.EndUtc
+            ),
+            cancellationToken
+        );
+        block.ExternalGoogleEventId = eventId;
+    }
+
+    private async Task TryDeleteGoogleEventAsync(
+        Guid userId,
+        string externalGoogleEventId,
+        CancellationToken cancellationToken
+    )
+    {
+        var conn = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+            c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+            cancellationToken
+        );
+        if (
+            conn is null
+            || string.IsNullOrWhiteSpace(conn.CoachCalendarId)
+            || string.IsNullOrWhiteSpace(conn.EncryptedAccessToken)
+        )
+        {
+            return;
+        }
+
+        try
+        {
+            var token = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+            await googleClient.DeleteCoachEventAsync(
+                token,
+                conn.CoachCalendarId,
+                externalGoogleEventId,
+                cancellationToken
+            );
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            conn.LastError = $"Google event cleanup warning: {ex.Message}";
+        }
+    }
+
+    private async Task<string> EnsureValidAccessTokenAsync(
+        CalendarConnection conn,
+        CancellationToken cancellationToken
+    )
+    {
+        var access = secretProtector.Unprotect(conn.EncryptedAccessToken!);
+        if (
+            conn.TokenExpiresAtUtc.HasValue
+            && conn.TokenExpiresAtUtc.Value <= DateTimeOffset.UtcNow.AddMinutes(5)
+            && !string.IsNullOrWhiteSpace(conn.EncryptedRefreshToken)
+        )
+        {
+            var refresh = secretProtector.Unprotect(conn.EncryptedRefreshToken);
+            var refreshed = await googleClient.RefreshAccessTokenAsync(refresh, cancellationToken);
+            conn.EncryptedAccessToken = secretProtector.Protect(refreshed.AccessToken);
+            if (!string.IsNullOrWhiteSpace(refreshed.RefreshToken))
+            {
+                conn.EncryptedRefreshToken = secretProtector.Protect(refreshed.RefreshToken);
+            }
+            conn.TokenExpiresAtUtc = refreshed.ExpiresAtUtc;
+            return refreshed.AccessToken;
+        }
+
+        return access;
+    }
+
+    private async Task<ScheduledBlockDto> GetBlockDtoAsync(
+        Guid id,
+        CancellationToken cancellationToken
+    )
+    {
+        var entity = await dbContext
+            .ScheduledBlocks.AsNoTracking()
+            .Include(b => b.Habit)
+            .Include(b => b.RoutineStack)
+            .Include(b => b.GoalMilestone)
+            .FirstAsync(b => b.Id == id, cancellationToken);
+
+        return MapBlockDto(entity);
+    }
+
+    private static void ValidateBlockTiming(
+        string title,
+        DateTimeOffset startUtc,
+        DateTimeOffset endUtc
+    )
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new DomainValidationException("Block title is required.", "Invalid block");
+        }
+
+        if (endUtc <= startUtc)
+        {
+            throw new DomainValidationException(
+                "Block end time must be after start time.",
+                "Invalid time range"
+            );
+        }
+    }
+
+    private static TimeOnly? ParseTimeOrNull(string? raw) =>
+        !string.IsNullOrWhiteSpace(raw) && TimeOnly.TryParse(raw, out var t) ? t : null;
+
+    private static ScheduledBlockDto MapBlockDto(ScheduledBlock b) =>
+        new(
+            b.Id,
+            b.HabitId,
+            b.Habit?.Title,
+            b.RoutineStackId,
+            b.RoutineStack?.Name,
+            b.GoalMilestoneId,
+            b.GoalMilestone?.Title,
+            b.Title,
+            b.Notes,
+            b.LocalDate,
+            b.StartUtc,
+            b.EndUtc,
+            Math.Max(1, (int)Math.Round((b.EndUtc - b.StartUtc).TotalMinutes)),
+            b.BufferMinutes,
+            b.Status,
+            b.HasConflict,
+            b.ConflictReason,
+            b.ExternalGoogleEventId,
+            b.IsMinimumViable,
+            b.AiRationale
+        );
+}

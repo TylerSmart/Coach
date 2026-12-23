@@ -1,20 +1,292 @@
 <section class="schedule-page">
   <div class="page-header">
     <div class="header-titles">
-      <h1 class="page-title">Schedule &amp; Calendar</h1>
+      <div class="title-row">
+        <h1 class="page-title">Schedule &amp; Calendar</h1>
+        @if (schedule(); as s) {
+          <span class="count-pill">{{ s.timeZoneId }}</span>
+        }
+      </div>
       <p class="page-subtitle">
-        Propose and confirm daily or weekly Coach time-blocks around your Google Calendar events.
+        Propose blocks around existing busy events and confirm before syncing to your dedicated
+        Coach calendar.
       </p>
     </div>
-  </div>
-  <div class="empty-state-card">
-    <div class="empty-icon-wrap">
-      <mat-icon aria-hidden="true">calendar_month</mat-icon>
+
+    <div class="header-actions">
+      <div class="mode-pills" role="group" aria-label="Schedule view range">
+        <button
+          type="button"
+          class="view-pill"
+          [class.active]="viewDays() === 1"
+          (click)="setViewDays(1)"
+        >
+          Day
+        </button>
+        <button
+          type="button"
+          class="view-pill"
+          [class.active]="viewDays() === 7"
+          (click)="setViewDays(7)"
+        >
+          7 Days
+        </button>
+      </div>
+
+      <div class="date-nav-group">
+        <button mat-icon-button type="button" aria-label="Previous range" (click)="shiftRange(-1)">
+          <mat-icon>chevron_left</mat-icon>
+        </button>
+        <button mat-stroked-button type="button" (click)="resetToToday()">Today</button>
+        <button mat-icon-button type="button" aria-label="Next range" (click)="shiftRange(1)">
+          <mat-icon>chevron_right</mat-icon>
+        </button>
+      </div>
+
+      <button
+        mat-stroked-button
+        type="button"
+        data-testid="sync-calendars-btn"
+        [disabled]="isWorking()"
+        (click)="syncCalendars()"
+      >
+        <mat-icon>sync</mat-icon>
+        <span>Sync Calendars</span>
+      </button>
+
+      <button
+        mat-stroked-button
+        type="button"
+        data-testid="add-block-btn"
+        (click)="openCreateBlock()"
+      >
+        <mat-icon>add</mat-icon>
+        <span>Add Block</span>
+      </button>
+
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        data-testid="propose-schedule-btn"
+        [disabled]="isWorking()"
+        (click)="proposeSchedule()"
+      >
+        <mat-icon>auto_awesome</mat-icon>
+        <span>Propose Schedule</span>
+      </button>
     </div>
-    <h2>Google Calendar &amp; Conflict Rescue</h2>
-    <p>
-      Two-way sync to your dedicated "Coach" calendar and private ICS feeds arrives in Milestone 2.
-    </p>
-    <a mat-flat-button color="primary" routerLink="/today">Back to Today</a>
   </div>
+
+  @if (isLoading()) {
+    <div class="loading-box">
+      <mat-spinner diameter="32"></mat-spinner>
+      <span>Loading timeline...</span>
+    </div>
+  } @else if (loadError()) {
+    <div class="app-error-banner" role="alert">
+      <span>{{ loadError() }}</span>
+      <button mat-stroked-button type="button" (click)="loadSchedule()">Retry</button>
+    </div>
+  } @else if (schedule(); as s) {
+    @if (s.proposedCount > 0) {
+      <div class="confirm-banner" data-testid="confirm-drafts-banner">
+        <div class="banner-copy">
+          <mat-icon aria-hidden="true">fact_check</mat-icon>
+          <span>
+            <strong>{{ s.proposedCount }} draft block(s) waiting for confirmation.</strong>
+            Review or tweak timings below — nothing touches Google Calendar until you confirm.
+          </span>
+        </div>
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          data-testid="confirm-schedule-btn"
+          [disabled]="isWorking()"
+          (click)="confirmAllProposals()"
+        >
+          Confirm &amp; Sync
+        </button>
+      </div>
+    }
+
+    @if (s.conflictCount > 0) {
+      <div class="conflict-banner" data-testid="schedule-conflict-banner" role="alert">
+        <mat-icon aria-hidden="true">warning_amber</mat-icon>
+        <span>
+          <strong>{{ s.conflictCount }} block conflict(s) detected.</strong>
+          Use 1-click rescue to move to the next open slot, shrink to Minimum Viable, or plan a
+          skip.
+        </span>
+      </div>
+    }
+
+    <div class="days-stack">
+      @for (day of groupedDays(); track day.localDate) {
+        <mat-card class="day-card">
+          <div class="day-card-head">
+            <div>
+              <h2>{{ day.label }}</h2>
+              <span class="day-iso">{{ day.localDate }}</span>
+            </div>
+            <button mat-button type="button" (click)="openCreateBlock({ date: day.localDate })">
+              <mat-icon>add</mat-icon>
+              <span>Add Block</span>
+            </button>
+          </div>
+
+          @if (day.entries.length === 0) {
+            <div class="empty-day">
+              <p>
+                No calendar events or Coach blocks for this day yet. Mark habits as
+                <em>auto-schedule</em> in Goals or click Propose Schedule.
+              </p>
+            </div>
+          } @else {
+            <div class="timeline-list">
+              @for (
+                entry of day.entries;
+                track entry.kind + (entry.external?.id ?? entry.block?.id)
+              ) {
+                @if (entry.kind === 'external' && entry.external; as ev) {
+                  <div class="timeline-item is-external" [class.is-free]="ev.busyState === 'Free'">
+                    <div class="time-col">
+                      <span class="time-label">{{
+                        formatTimeRange(ev.startUtc, ev.endUtc, ev.isAllDay)
+                      }}</span>
+                      <span class="source-pill">{{ ev.sourceType }} · {{ ev.sourceLabel }}</span>
+                    </div>
+                    <div class="detail-col">
+                      <strong>{{ ev.title }}</strong>
+                      <span class="busy-tag">{{ ev.busyState }} · Read-only</span>
+                    </div>
+                  </div>
+                } @else if (entry.kind === 'block' && entry.block; as block) {
+                  <div
+                    class="timeline-item is-coach-block"
+                    [class.is-proposed]="block.status === 'Proposed'"
+                    [class.is-synced]="block.status === 'Synced'"
+                    [class.is-skipped]="block.status === 'Skipped'"
+                    [class.is-conflict]="block.hasConflict"
+                    [attr.data-testid]="'schedule-block-' + block.id"
+                  >
+                    <div class="time-col">
+                      <span class="time-label">{{
+                        formatTimeRange(block.startUtc, block.endUtc)
+                      }}</span>
+                      <span class="duration-sub"
+                        >{{ block.durationMinutes }} min (+{{ block.bufferMinutes }}m buffer)</span
+                      >
+                    </div>
+
+                    <div class="detail-col">
+                      <div class="block-title-row">
+                        <strong>{{ block.title }}</strong>
+                        <span
+                          class="status-chip"
+                          [class.chip-proposed]="block.status === 'Proposed'"
+                          [class.chip-synced]="block.status === 'Synced'"
+                          [class.chip-conflict]="block.hasConflict"
+                        >
+                          {{ block.status }}
+                        </span>
+                        @if (block.isMinimumViable) {
+                          <span class="min-chip">Min Viable</span>
+                        }
+                      </div>
+
+                      @if (block.conflictReason) {
+                        <p class="conflict-text">{{ block.conflictReason }}</p>
+                      } @else if (block.notes) {
+                        <p class="block-notes">{{ block.notes }}</p>
+                      }
+
+                      @if (block.hasConflict) {
+                        <div class="rescue-actions">
+                          <button
+                            matButton="tonal"
+                            type="button"
+                            [disabled]="isWorking()"
+                            (click)="resolveConflict(block, 'MoveToNextOpenSlot')"
+                          >
+                            <mat-icon>schedule</mat-icon>
+                            <span>Next Open Slot</span>
+                          </button>
+                          <button
+                            mat-stroked-button
+                            type="button"
+                            [disabled]="isWorking()"
+                            (click)="resolveConflict(block, 'SwitchToMinimumViable')"
+                          >
+                            <mat-icon>compress</mat-icon>
+                            <span>Min Viable</span>
+                          </button>
+                          <button
+                            mat-stroked-button
+                            type="button"
+                            [disabled]="isWorking()"
+                            (click)="resolveConflict(block, 'MarkPlannedSkip')"
+                          >
+                            <mat-icon>pause_circle</mat-icon>
+                            <span>Planned Skip</span>
+                          </button>
+                        </div>
+                      }
+                    </div>
+
+                    <div class="block-controls">
+                      <button
+                        mat-icon-button
+                        type="button"
+                        aria-label="Edit block"
+                        (click)="openEditBlock(block)"
+                      >
+                        <mat-icon>edit</mat-icon>
+                      </button>
+                      <button
+                        mat-icon-button
+                        type="button"
+                        class="btn-destructive-icon"
+                        aria-label="Delete block"
+                        (click)="deleteBlock(block)"
+                      >
+                        <mat-icon>delete</mat-icon>
+                      </button>
+                    </div>
+                  </div>
+                }
+              }
+            </div>
+          }
+        </mat-card>
+      }
+    </div>
+
+    @if (s.unplacedItems.length > 0) {
+      <mat-card class="unplaced-card">
+        <h3>Unplaced Items ({{ s.unplacedItems.length }})</h3>
+        <div class="unplaced-list">
+          @for (item of s.unplacedItems; track item.itemId) {
+            <div class="unplaced-row">
+              <div>
+                <strong>{{ item.title }}</strong> ({{ item.estimatedMinutes }}m)
+                <p class="unplaced-reason">{{ item.reason }}</p>
+              </div>
+              <button mat-stroked-button type="button" (click)="openUnplacedInDialog(item)">
+                Place Manually
+              </button>
+            </div>
+          }
+        </div>
+      </mat-card>
+    }
+
+    <div class="settings-link-row">
+      <a mat-stroked-button routerLink="/settings" [queryParams]="{ tab: 'calendar' }">
+        <mat-icon>settings</mat-icon>
+        <span>Manage Google Calendar &amp; .ics Feeds</span>
+      </a>
+    </div>
+  }
 </section>

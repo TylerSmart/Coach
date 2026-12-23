@@ -3,6 +3,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { AuthService } from '../../../core/services/auth/auth.service';
+import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
 import { CoachSettingsComponent } from './coach-settings.component';
 
@@ -46,6 +47,27 @@ describe('CoachSettingsComponent', () => {
       providers: [
         provideRouter([]),
         { provide: CoachPreferencesService, useValue: mockPrefsService },
+        {
+          provide: CalendarService,
+          useValue: {
+            getStatus: vi.fn().mockReturnValue(
+              of({
+                id: null,
+                provider: 'Google',
+                isConfiguredOnServer: false,
+                isConnected: false,
+                accountEmail: null,
+                coachCalendarId: null,
+                coachCalendarName: 'Coach',
+                selectedReadCalendarIds: [],
+                availableCalendars: [],
+                lastSyncedAtUtc: null,
+                lastError: null,
+              }),
+            ),
+            getIcsSubscriptions: vi.fn().mockReturnValue(of([])),
+          },
+        },
         { provide: AuthService, useValue: { currentUser: () => ({ id: '1', isAdmin: false }) } },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
       ],
