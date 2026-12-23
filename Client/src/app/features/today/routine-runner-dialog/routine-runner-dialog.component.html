@@ -1,0 +1,100 @@
+<div class="runner-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">playlist_play</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">{{ data.routineName }}</h2>
+        <p class="dialog-subtitle">
+          @if (finished()) {
+            Routine completed
+          } @else {
+            Step {{ currentIndex() + 1 }} of {{ data.habits.length }}
+          }
+        </p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close routine runner"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content">
+    <mat-progress-bar mode="determinate" [value]="progressPercent()"></mat-progress-bar>
+
+    @if (finished()) {
+      <div class="finished-state">
+        <mat-icon class="done-icon" aria-hidden="true">task_alt</mat-icon>
+        <h3>{{ data.routineName }} complete!</h3>
+        <p>Every rep stacks momentum for your week.</p>
+      </div>
+    } @else if (currentHabit(); as habit) {
+      <div class="step-card">
+        <h3 class="step-title">{{ habit.title }}</h3>
+        @if (habit.cueText) {
+          <p class="step-meta">Cue: {{ habit.cueText }}</p>
+        }
+        @if (habit.minimumViableTitle) {
+          <p class="step-meta">Minimum Viable: {{ habit.minimumViableTitle }}</p>
+        }
+
+        <div class="step-timer-row">
+          @if (timerService.session()?.habitId === habit.id) {
+            <span class="step-clock">{{ timerService.formattedClock() }}</span>
+            <button mat-stroked-button type="button" (click)="timerService.stopAndClear()">
+              Stop Timer
+            </button>
+          } @else {
+            <button mat-stroked-button type="button" (click)="startStepTimer()">
+              <mat-icon>timer</mat-icon>
+              <span>Start {{ habit.estimatedMinutes ?? 10 }}m Timer</span>
+            </button>
+          }
+        </div>
+      </div>
+    }
+  </mat-dialog-content>
+
+  <mat-dialog-actions class="dialog-actions" align="end">
+    @if (!finished()) {
+      @if (currentIndex() > 0) {
+        <button mat-button type="button" (click)="prev()">Previous</button>
+      }
+      <button
+        mat-stroked-button
+        type="button"
+        [disabled]="isSubmitting()"
+        (click)="completeStep('PlannedSkip')"
+      >
+        Skip
+      </button>
+      <button
+        matButton="tonal"
+        type="button"
+        [disabled]="isSubmitting()"
+        (click)="completeStep('MinimumViable')"
+      >
+        Min Viable
+      </button>
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        [disabled]="isSubmitting()"
+        (click)="completeStep('Full')"
+      >
+        <mat-icon>check</mat-icon>
+        <span>Done &amp; Next</span>
+      </button>
+    } @else {
+      <button mat-flat-button color="primary" type="button" (click)="close()">Done</button>
+    }
+  </mat-dialog-actions>
+</div>

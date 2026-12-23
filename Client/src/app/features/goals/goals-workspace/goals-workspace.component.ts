@@ -1,0 +1,381 @@
+import { DecimalPipe } from '@angular/common';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatDialog } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTabsModule } from '@angular/material/tabs';
+import {
+  GoalDto,
+  GoalMilestoneDto,
+  HabitDto,
+  HabitKind,
+  LifeAreaDto,
+  RoutineStackDto,
+  UpsertGoalMilestoneRequest,
+  UpsertGoalRequest,
+  UpsertHabitRequest,
+  UpsertLifeAreaRequest,
+  UpsertRoutineStackRequest,
+  UpsertVacationPassRequest,
+  VacationPassDto,
+} from '../../../core/models/coach.models';
+import { GoalsService } from '../../../core/services/goals/goals.service';
+import { HabitsService } from '../../../core/services/habits/habits.service';
+import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
+import { RoutinesService } from '../../../core/services/routines/routines.service';
+import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { RoutineRunnerDialogComponent } from '../../today/routine-runner-dialog/routine-runner-dialog.component';
+import { GoalDialogComponent } from '../goal-dialog/goal-dialog.component';
+import { HabitDialogComponent } from '../habit-dialog/habit-dialog.component';
+import { LifeAreaDialogComponent } from '../life-area-dialog/life-area-dialog.component';
+import { MilestoneDialogComponent } from '../milestone-dialog/milestone-dialog.component';
+import { RoutineStackDialogComponent } from '../routine-stack-dialog/routine-stack-dialog.component';
+import { VacationPassDialogComponent } from '../vacation-pass-dialog/vacation-pass-dialog.component';
+
+@Component({
+  selector: 'app-goals-workspace',
+  imports: [
+    DecimalPipe,
+    FormsModule,
+    MatButtonModule,
+    MatCardModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatProgressSpinnerModule,
+    MatTabsModule,
+  ],
+  templateUrl: './goals-workspace.component.html',
+  styleUrl: './goals-workspace.component.scss',
+})
+export class GoalsWorkspaceComponent implements OnInit {
+  private readonly goalsService = inject(GoalsService);
+  private readonly habitsService = inject(HabitsService);
+  private readonly routinesService = inject(RoutinesService);
+  private readonly lifeAreasService = inject(LifeAreasService);
+  private readonly dialog = inject(MatDialog);
+  private readonly snackBar = inject(MatSnackBar);
+
+  protected readonly selectedTab = signal<number>(0);
+  protected readonly isLoading = signal<boolean>(true);
+  protected readonly searchQuery = signal<string>('');
+  protected readonly selectedAreaId = signal<string | null>(null);
+  protected readonly selectedKindFilter = signal<HabitKind | null>(null);
+
+  protected readonly lifeAreas = signal<LifeAreaDto[]>([]);
+  protected readonly goals = signal<GoalDto[]>([]);
+  protected readonly habits = signal<HabitDto[]>([]);
+  protected readonly routines = signal<RoutineStackDto[]>([]);
+  protected readonly vacationPasses = signal<VacationPassDto[]>([]);
+
+  protected readonly filteredGoals = computed(() => {
+    const q = this.searchQuery().trim().toLowerCase();
+    const areaId = this.selectedAreaId();
+    return this.goals().filter((g) => {
+      if (areaId && g.lifeAreaId !== areaId) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return (
+        g.title.toLowerCase().includes(q) ||
+        (g.description?.toLowerCase().includes(q) ?? false) ||
+        (g.lifeAreaName?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  });
+
+  protected readonly filteredHabits = computed(() => {
+    const q = this.searchQuery().trim().toLowerCase();
+    const areaId = this.selectedAreaId();
+    const kind = this.selectedKindFilter();
+    return this.habits().filter((h) => {
+      if (areaId && h.lifeAreaId !== areaId) {
+        return false;
+      }
+      if (kind && h.kind !== kind) {
+        return false;
+      }
+      if (!q) {
+        return true;
+      }
+      return (
+        h.title.toLowerCase().includes(q) ||
+        (h.cueText?.toLowerCase().includes(q) ?? false) ||
+        (h.goalTitle?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  });
+
+  ngOnInit(): void {
+    this.loadAll();
+  }
+
+  protected loadAll(): void {
+    this.isLoading.set(true);
+    this.lifeAreasService.getAll().subscribe((areas) => this.lifeAreas.set(areas));
+    this.goalsService.getGoals({ includeArchived: false }).subscribe({
+      next: (goals) => {
+        this.goals.set(goals);
+        this.isLoading.set(false);
+      },
+      error: () => this.isLoading.set(false),
+    });
+    this.habitsService
+      .getHabits({ includeArchived: false })
+      .subscribe((habits) => this.habits.set(habits));
+    this.routinesService.getAll().subscribe((routines) => this.routines.set(routines));
+    this.habitsService.getVacationPasses().subscribe((passes) => this.vacationPasses.set(passes));
+  }
+
+  protected openGoalDialog(goal?: GoalDto): void {
+    const ref = this.dialog.open<GoalDialogComponent, unknown, UpsertGoalRequest>(
+      GoalDialogComponent,
+      {
+        width: '560px',
+        maxWidth: '95vw',
+        data: { goal, lifeAreas: this.lifeAreas() },
+      },
+    );
+
+    ref.afterClosed().subscribe((result) => {
+      if (!result) {
+        return;
+      }
+      const req$ = goal
+        ? this.goalsService.updateGoal(goal.id, result)
+        : this.goalsService.createGoal(result);
+      req$.subscribe({
+        next: () => {
+          this.snackBar.open(goal ? 'Goal updated.' : 'Goal created.', 'Close', { duration: 2500 });
+          this.loadAll();
+        },
+        error: (err) =>
+          this.snackBar.open(err?.error?.detail || 'Could not save goal.', 'Close', {
+            duration: 3500,
+          }),
+      });
+    });
+  }
+
+  protected deleteGoal(goal: GoalDto): void {
+    const ref = this.dialog.open(ConfirmDialogComponent, {
+      width: '400px',
+      maxWidth: '95vw',
+      data: {
+        title: 'Delete Goal',
+        message: `Delete "${goal.title}" and its milestones? Linked habits will remain standalone.`,
+        confirmLabel: 'Delete',
+        isDestructive: true,
+      },
+    });
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) {
+        return;
+      }
+      this.goalsService.deleteGoal(goal.id).subscribe(() => this.loadAll());
+    });
+  }
+
+  protected openMilestoneDialog(goal: GoalDto, milestone?: GoalMilestoneDto): void {
+    const ref = this.dialog.open<MilestoneDialogComponent, unknown, UpsertGoalMilestoneRequest>(
+      MilestoneDialogComponent,
+      {
+        width: '480px',
+        maxWidth: '95vw',
+        data: { goalTitle: goal.title, milestone },
+      },
+    );
+
+    ref.afterClosed().subscribe((result) => {
+      if (!result) {
+        return;
+      }
+      const req$ = milestone
+        ? this.goalsService.updateMilestone(goal.id, milestone.id, result)
+        : this.goalsService.createMilestone(goal.id, result);
+      req$.subscribe(() => this.loadAll());
+    });
+  }
+
+  protected toggleMilestone(milestone: GoalMilestoneDto): void {
+    this.goalsService
+      .toggleMilestone(milestone.id, !milestone.isCompleted)
+      .subscribe(() => this.loadAll());
+  }
+
+  protected deleteMilestone(goal: GoalDto, milestone: GoalMilestoneDto): void {
+    this.goalsService.deleteMilestone(goal.id, milestone.id).subscribe(() => this.loadAll());
+  }
+
+  protected openHabitDialog(habit?: HabitDto, defaultGoalId?: string): void {
+    const ref = this.dialog.open<HabitDialogComponent, unknown, UpsertHabitRequest>(
+      HabitDialogComponent,
+      {
+        width: '660px',
+        maxWidth: '95vw',
+        data: {
+          habit,
+          goals: this.goals(),
+          lifeAreas: this.lifeAreas(),
+          routines: this.routines(),
+          otherHabits: this.habits(),
+          defaultGoalId: defaultGoalId ?? null,
+        },
+      },
+    );
+
+    ref.afterClosed().subscribe((result) => {
+      if (!result) {
+        return;
+      }
+      const req$ = habit
+        ? this.habitsService.updateHabit(habit.id, result)
+        : this.habitsService.createHabit(result);
+      req$.subscribe({
+        next: () => {
+          this.habitsService.notifyHabitsChanged();
+          this.snackBar.open(habit ? 'Habit updated.' : 'Habit created.', 'Close', {
+            duration: 2500,
+          });
+          this.loadAll();
+        },
+        error: (err) =>
+          this.snackBar.open(err?.error?.detail || 'Could not save habit.', 'Close', {
+            duration: 3500,
+          }),
+      });
+    });
+  }
+
+  protected deleteHabit(habit: HabitDto): void {
+    const ref = this.dialog.open(ConfirmDialogComponent, {
+      width: '400px',
+      maxWidth: '95vw',
+      data: {
+        title: 'Delete Habit',
+        message: `Delete "${habit.title}" and its completion logs?`,
+        confirmLabel: 'Delete',
+        isDestructive: true,
+      },
+    });
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) {
+        return;
+      }
+      this.habitsService.deleteHabit(habit.id).subscribe(() => {
+        this.habitsService.notifyHabitsChanged();
+        this.loadAll();
+      });
+    });
+  }
+
+  protected openRoutineDialog(routine?: RoutineStackDto): void {
+    const ref = this.dialog.open<RoutineStackDialogComponent, unknown, UpsertRoutineStackRequest>(
+      RoutineStackDialogComponent,
+      {
+        width: '560px',
+        maxWidth: '95vw',
+        data: { routine, habits: this.habits() },
+      },
+    );
+    ref.afterClosed().subscribe((result) => {
+      if (!result) {
+        return;
+      }
+      const req$ = routine
+        ? this.routinesService.update(routine.id, result)
+        : this.routinesService.create(result);
+      req$.subscribe(() => this.loadAll());
+    });
+  }
+
+  protected runRoutine(routine: RoutineStackDto): void {
+    const habitSet = new Set(routine.habits.map((h) => h.habitId));
+    const fullHabits = this.habits()
+      .filter((h) => habitSet.has(h.id))
+      .sort((a, b) => (a.routineOrder ?? 999) - (b.routineOrder ?? 999));
+
+    const ref = this.dialog.open(RoutineRunnerDialogComponent, {
+      width: '520px',
+      maxWidth: '95vw',
+      data: { routineName: routine.name, habits: fullHabits },
+    });
+    ref.afterClosed().subscribe(() => this.loadAll());
+  }
+
+  protected deleteRoutine(routine: RoutineStackDto): void {
+    const ref = this.dialog.open(ConfirmDialogComponent, {
+      width: '400px',
+      maxWidth: '95vw',
+      data: {
+        title: 'Delete Routine Stack',
+        message: `Delete routine "${routine.name}"? Member habits remain intact.`,
+        confirmLabel: 'Delete',
+        isDestructive: true,
+      },
+    });
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) {
+        return;
+      }
+      this.routinesService.delete(routine.id).subscribe(() => this.loadAll());
+    });
+  }
+
+  protected openLifeAreaDialog(area?: LifeAreaDto): void {
+    const ref = this.dialog.open<LifeAreaDialogComponent, unknown, UpsertLifeAreaRequest>(
+      LifeAreaDialogComponent,
+      {
+        width: '440px',
+        maxWidth: '95vw',
+        data: area ? { area } : null,
+      },
+    );
+    ref.afterClosed().subscribe((result) => {
+      if (!result) {
+        return;
+      }
+      const req$ = area
+        ? this.lifeAreasService.update(area.id, result)
+        : this.lifeAreasService.create(result);
+      req$.subscribe(() => this.loadAll());
+    });
+  }
+
+  protected deleteLifeArea(area: LifeAreaDto): void {
+    this.lifeAreasService.delete(area.id).subscribe(() => this.loadAll());
+  }
+
+  protected openVacationPassDialog(): void {
+    const ref = this.dialog.open<VacationPassDialogComponent, unknown, UpsertVacationPassRequest>(
+      VacationPassDialogComponent,
+      {
+        width: '480px',
+        maxWidth: '95vw',
+        data: { habits: this.habits() },
+      },
+    );
+    ref.afterClosed().subscribe((result) => {
+      if (!result) {
+        return;
+      }
+      this.habitsService.createVacationPass(result).subscribe(() => this.loadAll());
+    });
+  }
+
+  protected deleteVacationPass(pass: VacationPassDto): void {
+    this.habitsService.deleteVacationPass(pass.id).subscribe(() => this.loadAll());
+  }
+}

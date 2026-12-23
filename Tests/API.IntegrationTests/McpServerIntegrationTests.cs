@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using App.Core.Authentication;
-using App.Core.Todos;
+using App.Core.Coach;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -106,48 +106,46 @@ public sealed class McpServerIntegrationTests
         var tools = await mcpClient.ListToolsAsync();
         Assert.IsNotNull(tools);
         var toolNames = tools.Select(t => t.Name).ToHashSet();
-        Assert.IsTrue(toolNames.Contains("list_todos"));
-        Assert.IsTrue(toolNames.Contains("create_todo"));
-        Assert.IsTrue(toolNames.Contains("toggle_todo"));
-        Assert.IsTrue(toolNames.Contains("delete_todo"));
+        Assert.Contains("get_today_plan", toolNames);
+        Assert.Contains("get_habits", toolNames);
+        Assert.Contains("create_or_update_habit", toolNames);
+        Assert.Contains("log_habit", toolNames);
+        Assert.Contains("get_goals", toolNames);
+        Assert.Contains("create_or_update_goal", toolNames);
 
         var createResult = await mcpClient.CallToolAsync(
-            "create_todo",
+            "create_or_update_habit",
             new Dictionary<string, object?>
             {
-                ["title"] = "MCP Automated Task",
-                ["description"] = "Created over Streamable HTTP MCP",
+                ["title"] = "MCP Automated Habit",
+                ["minimumViableTitle"] = "5-minute version",
             }
         );
         Assert.AreNotEqual(true, createResult.IsError);
         var createdJson = ((TextContentBlock)createResult.Content[0]).Text;
         using var createdDoc = JsonDocument.Parse(createdJson);
-        var todoId = createdDoc.RootElement.GetProperty("id").GetGuid();
+        var habitId = createdDoc.RootElement.GetProperty("id").GetGuid();
 
-        var listResult = await mcpClient.CallToolAsync("list_todos");
+        var listResult = await mcpClient.CallToolAsync("get_habits");
         Assert.AreNotEqual(true, listResult.IsError);
         var listJson = ((TextContentBlock)listResult.Content[0]).Text;
-        StringAssert.Contains(listJson, "MCP Automated Task");
+        StringAssert.Contains(listJson, "MCP Automated Habit");
 
-        var toggleResult = await mcpClient.CallToolAsync(
-            "toggle_todo",
-            new Dictionary<string, object?> { ["id"] = todoId, ["isCompleted"] = true }
+        var logResult = await mcpClient.CallToolAsync(
+            "log_habit",
+            new Dictionary<string, object?> { ["habitId"] = habitId, ["status"] = "MinimumViable" }
         );
-        Assert.AreNotEqual(true, toggleResult.IsError);
+        Assert.AreNotEqual(true, logResult.IsError);
         StringAssert.Contains(
-            ((TextContentBlock)toggleResult.Content[0]).Text,
-            "\"isCompleted\":true"
+            ((TextContentBlock)logResult.Content[0]).Text,
+            "\"status\":\"MinimumViable\""
         );
 
-        var deleteResult = await mcpClient.CallToolAsync(
-            "delete_todo",
-            new Dictionary<string, object?> { ["id"] = todoId }
-        );
-        Assert.AreNotEqual(true, deleteResult.IsError);
-
-        var todosAfter = await _client.GetFromJsonAsync<List<TodoItemDto>>("/api/todos");
-        Assert.IsNotNull(todosAfter);
-        Assert.IsFalse(todosAfter.Any(t => t.Id == todoId));
+        var habitsAfter = await _client.GetFromJsonAsync<List<HabitDto>>("/api/habits");
+        Assert.IsNotNull(habitsAfter);
+        var logged = habitsAfter.FirstOrDefault(h => h.Id == habitId);
+        Assert.IsNotNull(logged);
+        Assert.AreEqual(HabitLogStatus.MinimumViable, logged.Adherence.TodayLog?.Status);
     }
 
     private async Task<AuthResponse> RegisterAndAuthorizeAsync(

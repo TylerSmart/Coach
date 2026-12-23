@@ -38,6 +38,4 @@ public sealed class User : IAuditable
         new List<PersonalAccessToken>();
 
     public ICollection<UserInvite> CreatedInvites { get; set; } = new List<UserInvite>();
-
-    public ICollection<TodoItem> TodoItems { get; set; } = new List<TodoItem>();
 }

@@ -57,18 +57,31 @@ public sealed class McpAndPatE2ETests : E2ETestBase
 
         var tools = await mcpClient.ListToolsAsync();
         var toolNames = tools.Select(t => t.Name).ToHashSet();
-        Assert.Contains("list_todos", toolNames);
-        Assert.Contains("create_todo", toolNames);
-        Assert.Contains("toggle_todo", toolNames);
-        Assert.Contains("delete_todo", toolNames);
+        Assert.Contains("get_today_plan", toolNames);
+        Assert.Contains("get_habits", toolNames);
+        Assert.Contains("create_or_update_habit", toolNames);
+        Assert.Contains("log_habit", toolNames);
+        Assert.Contains("log_slip", toolNames);
+        Assert.Contains("manage_vacation_pass", toolNames);
+        Assert.Contains("get_goals", toolNames);
+        Assert.Contains("create_or_update_goal", toolNames);
+        Assert.Contains("complete_milestone", toolNames);
+        Assert.Contains("record_daily_checkin", toolNames);
 
-        var taskTitle = $"MCP Task {Guid.NewGuid():N}"[..20];
+        var habitTitle = $"MCP Habit {Guid.NewGuid():N}"[..20];
         var createResult = await mcpClient.CallToolAsync(
-            "create_todo",
-            new Dictionary<string, object?> { ["title"] = taskTitle }
+            "create_or_update_habit",
+            new Dictionary<string, object?> { ["title"] = habitTitle, ["kind"] = "Build" }
         );
         Assert.AreNotEqual(true, createResult.IsError);
-        StringAssert.Contains(((TextContentBlock)createResult.Content[0]).Text, taskTitle);
+        StringAssert.Contains(((TextContentBlock)createResult.Content[0]).Text, habitTitle);
+
+        var todayResult = await mcpClient.CallToolAsync(
+            "get_today_plan",
+            new Dictionary<string, object?>()
+        );
+        Assert.AreNotEqual(true, todayResult.IsError);
+        StringAssert.Contains(((TextContentBlock)todayResult.Content[0]).Text, habitTitle);
 
         // Close and re-open dialog to verify Last used is populated
         await dialog.Locator("button[aria-label='Close account settings']").ClickAsync();

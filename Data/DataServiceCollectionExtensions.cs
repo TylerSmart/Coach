@@ -3,7 +3,6 @@ using App.Core.Authentication;
 using App.Core.Coach;
 using App.Core.Notifications;
 using App.Core.Push;
-using App.Core.Todos;
 using App.Data.Auditing;
 using App.Data.Services;
 using Microsoft.EntityFrameworkCore;
@@ -62,7 +61,6 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IPushNotificationService, PushNotificationService>();
         services.AddScoped<INotificationService, NotificationService>();
-        services.AddScoped<ITodoService, TodoService>();
         services.AddScoped<ICoachPreferencesService, CoachPreferencesService>();
         services.AddScoped<ILifeAreaService, LifeAreaService>();
         services.AddScoped<IGoalService, GoalService>();

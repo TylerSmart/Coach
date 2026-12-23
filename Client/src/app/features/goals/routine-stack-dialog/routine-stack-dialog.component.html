@@ -1,0 +1,119 @@
+<div class="routine-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">layers</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">
+          {{ isEdit ? 'Edit Routine Stack' : 'New Routine Stack' }}
+        </h2>
+        <p class="dialog-subtitle">Chain habits into an ordered sequence and optional block.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close routine dialog"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-dialog-content class="dialog-content">
+      <div class="form-stack">
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Routine name</mat-label>
+          <input matInput formControlName="name" placeholder="e.g. Morning Startup" />
+        </mat-form-field>
+
+        <div class="two-col">
+          <mat-form-field appearance="outline">
+            <mat-label>Preferred window start</mat-label>
+            <input matInput type="time" formControlName="preferredWindowStartLocal" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Preferred window end</mat-label>
+            <input matInput type="time" formControlName="preferredWindowEndLocal" />
+          </mat-form-field>
+        </div>
+
+        <mat-slide-toggle formControlName="scheduleAsSingleBlock">
+          Schedule routine as a single contiguous calendar block
+        </mat-slide-toggle>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Description (optional)</mat-label>
+          <textarea matInput rows="2" formControlName="description"></textarea>
+        </mat-form-field>
+
+        <div class="members-box">
+          <span class="box-label"
+            >Ordered habits in this stack ({{ selectedHabitIds().length }})</span
+          >
+          @if (selectedHabitIds().length > 0) {
+            <div class="ordered-list">
+              @for (id of selectedHabitIds(); track id; let idx = $index) {
+                <div class="ordered-row">
+                  <span class="order-num">{{ idx + 1 }}.</span>
+                  <span class="order-name">{{ habitTitle(id) }}</span>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="compact-icon-btn"
+                    aria-label="Move up"
+                    [disabled]="idx === 0"
+                    (click)="moveUp(id)"
+                  >
+                    <mat-icon>arrow_upward</mat-icon>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="compact-icon-btn"
+                    aria-label="Move down"
+                    [disabled]="idx === selectedHabitIds().length - 1"
+                    (click)="moveDown(id)"
+                  >
+                    <mat-icon>arrow_downward</mat-icon>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="compact-icon-btn"
+                    aria-label="Remove from routine"
+                    (click)="toggleHabit(id)"
+                  >
+                    <mat-icon>close</mat-icon>
+                  </button>
+                </div>
+              }
+            </div>
+          }
+
+          <span class="box-label">Add habits</span>
+          <div class="available-chips">
+            @for (habit of data.habits; track habit.id) {
+              @if (!selectedHabitIds().includes(habit.id)) {
+                <button type="button" class="add-habit-chip" (click)="toggleHabit(habit.id)">
+                  <mat-icon aria-hidden="true">add</mat-icon>
+                  <span>{{ habit.title }}</span>
+                </button>
+              }
+            }
+          </div>
+        </div>
+      </div>
+    </mat-dialog-content>
+
+    <mat-dialog-actions class="dialog-actions" align="end">
+      <button mat-button type="button" (click)="close()">Cancel</button>
+      <button mat-flat-button color="primary" type="submit">
+        {{ isEdit ? 'Save Routine' : 'Create Routine' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</div>

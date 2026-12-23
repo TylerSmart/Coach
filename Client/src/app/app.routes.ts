@@ -24,19 +24,55 @@ export const routes: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        redirectTo: 'dashboard',
+        redirectTo: 'today',
       },
       {
         path: 'dashboard',
+        pathMatch: 'full',
+        redirectTo: 'today',
+      },
+      {
+        path: 'today',
         loadComponent: () =>
-          import('./features/dashboard/dashboard/dashboard.component').then(
-            (m) => m.DashboardComponent,
+          import('./features/today/today-hub/today-hub.component').then((m) => m.TodayHubComponent),
+      },
+      {
+        path: 'schedule',
+        loadComponent: () =>
+          import('./features/schedule/schedule-planner/schedule-planner.component').then(
+            (m) => m.SchedulePlannerComponent,
+          ),
+      },
+      {
+        path: 'goals',
+        loadComponent: () =>
+          import('./features/goals/goals-workspace/goals-workspace.component').then(
+            (m) => m.GoalsWorkspaceComponent,
+          ),
+      },
+      {
+        path: 'coach',
+        loadComponent: () =>
+          import('./features/coach/coach-hub/coach-hub.component').then((m) => m.CoachHubComponent),
+      },
+      {
+        path: 'analytics',
+        loadComponent: () =>
+          import('./features/analytics/analytics-dashboard/analytics-dashboard.component').then(
+            (m) => m.AnalyticsDashboardComponent,
+          ),
+      },
+      {
+        path: 'settings',
+        loadComponent: () =>
+          import('./features/settings/coach-settings/coach-settings.component').then(
+            (m) => m.CoachSettingsComponent,
           ),
       },
     ],
   },
   {
     path: '**',
-    redirectTo: 'dashboard',
+    redirectTo: 'today',
   },
 ];

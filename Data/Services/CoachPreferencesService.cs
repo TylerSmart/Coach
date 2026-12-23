@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using App.Core.Coach;
 using App.Core.Exceptions;
@@ -8,6 +9,8 @@ namespace App.Data.Services;
 
 public sealed class CoachPreferencesService(AppDbContext dbContext) : ICoachPreferencesService
 {
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> EnsureLocks = new();
+
     public async Task<UserCoachPreferencesDto> GetAsync(
         Guid userId,
         CancellationToken cancellationToken = default
@@ -112,42 +115,60 @@ public sealed class CoachPreferencesService(AppDbContext dbContext) : ICoachPref
         CancellationToken cancellationToken
     )
     {
-        var existing = await dbContext.UserCoachPreferences.FirstOrDefaultAsync(
+        var existingFast = await dbContext.UserCoachPreferences.FirstOrDefaultAsync(
             p => p.UserId == userId,
             cancellationToken
         );
-        if (existing is not null)
+        if (existingFast is not null)
         {
-            return existing;
+            return existingFast;
         }
 
-        var userExists = await dbContext
-            .Users.AsNoTracking()
-            .AnyAsync(u => u.Id == userId, cancellationToken);
-        if (!userExists)
+        var userLock = EnsureLocks.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+        await userLock.WaitAsync(cancellationToken);
+        try
         {
-            throw new NotFoundException($"User '{userId}' was not found.");
+            var existing = await dbContext.UserCoachPreferences.FirstOrDefaultAsync(
+                p => p.UserId == userId,
+                cancellationToken
+            );
+            if (existing is not null)
+            {
+                return existing;
+            }
+
+            var userExists = await dbContext
+                .Users.AsNoTracking()
+                .AnyAsync(u => u.Id == userId, cancellationToken);
+            if (!userExists)
+            {
+                throw new NotFoundException($"User '{userId}' was not found.");
+            }
+
+            var notifTz = await dbContext
+                .UserNotificationPreferences.AsNoTracking()
+                .Where(n => n.UserId == userId)
+                .Select(n => n.TimeZoneId)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var created = new UserCoachPreferences
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                TimeZoneId =
+                    !string.IsNullOrWhiteSpace(notifTz)
+                    && TimeZoneInfo.TryFindSystemTimeZoneById(notifTz, out _)
+                        ? notifTz
+                        : "UTC",
+            };
+            dbContext.UserCoachPreferences.Add(created);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return created;
         }
-
-        var notifTz = await dbContext
-            .UserNotificationPreferences.AsNoTracking()
-            .Where(n => n.UserId == userId)
-            .Select(n => n.TimeZoneId)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var created = new UserCoachPreferences
+        finally
         {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            TimeZoneId =
-                !string.IsNullOrWhiteSpace(notifTz)
-                && TimeZoneInfo.TryFindSystemTimeZoneById(notifTz, out _)
-                    ? notifTz
-                    : "UTC",
-        };
-        dbContext.UserCoachPreferences.Add(created);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return created;
+            userLock.Release();
+        }
     }
 
     private static UserCoachPreferencesDto MapDto(UserCoachPreferences p) =>

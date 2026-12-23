@@ -32,7 +32,17 @@
   "dataGroups": [
     {
       "name": "app-read-models",
-      "urls": ["/api/todos", "/api/todos/**"],
+      "urls": [
+        "/api/today",
+        "/api/today?**",
+        "/api/habits",
+        "/api/habits/**",
+        "/api/goals",
+        "/api/goals/**",
+        "/api/routines",
+        "/api/life-areas",
+        "/api/preferences"
+      ],
       "cacheConfig": {
         "strategy": "freshness",
         "maxSize": 100,

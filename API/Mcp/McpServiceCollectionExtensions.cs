@@ -23,7 +23,7 @@ public static class McpServiceCollectionExtensions
             {
                 options.Stateless = true;
             })
-            .WithTools<TodoMcpTools>();
+            .WithTools<CoachMcpTools>();
 
         return services;
     }

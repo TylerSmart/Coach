@@ -6,7 +6,10 @@ import { Subject } from 'rxjs';
 import { APP_BRAND_ICON, APP_BRAND_MARK_SRC, APP_NAME } from '../../../app.branding';
 import { AccountService } from '../../../core/services/account/account.service';
 import { AuthService } from '../../../core/services/auth/auth.service';
+import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
+import { FocusTimerService } from '../../../core/services/focus-timer/focus-timer.service';
 import { NotificationService } from '../../../core/services/notification/notification.service';
+import { OfflineCheckInQueueService } from '../../../core/services/offline-queue/offline-check-in-queue.service';
 import { PwaService } from '../../../core/services/pwa/pwa.service';
 import { ThemeService } from '../../../core/services/theme/theme.service';
 import { AppShellComponent } from './app-shell.component';
@@ -81,6 +84,31 @@ describe('AppShellComponent', () => {
         { provide: ThemeService, useValue: mockThemeService },
         { provide: PwaService, useValue: mockPwaService },
         {
+          provide: CoachRealtimeService,
+          useValue: {
+            isConnected: signal(false).asReadonly(),
+            lastEvent: signal(null).asReadonly(),
+            events$: new Subject(),
+          },
+        },
+        {
+          provide: FocusTimerService,
+          useValue: {
+            isActive: signal(false).asReadonly(),
+            session: signal(null).asReadonly(),
+            formattedClock: signal('00:00').asReadonly(),
+          },
+        },
+        {
+          provide: OfflineCheckInQueueService,
+          useValue: {
+            pendingCount: signal(0).asReadonly(),
+            isSyncing: signal(false).asReadonly(),
+            lastSyncError: signal(null).asReadonly(),
+            flushPending: vi.fn(),
+          },
+        },
+        {
           provide: NotificationService,
           useValue: {
             unreadCount: signal(0).asReadonly(),
@@ -105,7 +133,11 @@ describe('AppShellComponent', () => {
 
     const text = fixture.nativeElement.textContent;
     expect(text).toContain(APP_NAME);
-    expect(text).toContain('Tasks');
+    expect(text).toContain('Today');
+    expect(text).toContain('Schedule');
+    expect(text).toContain('Goals');
+    expect(text).toContain('Coach');
+    expect(text).toContain('Analytics');
 
     if (APP_BRAND_MARK_SRC) {
       const brandImg = fixture.nativeElement.querySelector(

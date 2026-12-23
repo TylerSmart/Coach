@@ -1,0 +1,59 @@
+<div class="milestone-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">check_box</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">
+          {{ isEdit ? 'Edit Milestone' : 'New Milestone' }}
+        </h2>
+        <p class="dialog-subtitle">{{ data.goalTitle }}</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close milestone dialog"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-dialog-content class="dialog-content">
+      <div class="form-stack">
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Milestone checkpoint</mat-label>
+          <input matInput formControlName="title" placeholder="e.g. Run 5K time trial" />
+        </mat-form-field>
+
+        <div class="two-col">
+          <mat-form-field appearance="outline">
+            <mat-label>Due date (optional)</mat-label>
+            <input matInput type="date" formControlName="dueDate" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Estimated minutes</mat-label>
+            <input matInput type="number" min="5" max="480" formControlName="estimatedMinutes" />
+          </mat-form-field>
+        </div>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Notes (optional)</mat-label>
+          <textarea matInput rows="2" formControlName="notes"></textarea>
+        </mat-form-field>
+      </div>
+    </mat-dialog-content>
+
+    <mat-dialog-actions class="dialog-actions" align="end">
+      <button mat-button type="button" (click)="close()">Cancel</button>
+      <button mat-flat-button color="primary" type="submit">
+        {{ isEdit ? 'Save Milestone' : 'Add Milestone' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</div>

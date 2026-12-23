@@ -1,0 +1,169 @@
+<section class="settings-page">
+  <div class="page-header">
+    <div class="header-titles">
+      <h1 class="page-title">Coach Preferences &amp; Connections</h1>
+      <p class="page-subtitle">
+        Configure your schedule window, quiet hours, coaching persona, calendar sync, and local AI
+        settings.
+      </p>
+    </div>
+  </div>
+
+  <mat-tab-group
+    [selectedIndex]="selectedTab()"
+    (selectedIndexChange)="selectedTab.set($event)"
+    animationDuration="150ms"
+  >
+    <mat-tab label="Personal Preferences">
+      @if (isLoading()) {
+        <div class="loading-box">
+          <mat-spinner diameter="32"></mat-spinner>
+          <span>Loading preferences...</span>
+        </div>
+      } @else {
+        <form class="prefs-form" [formGroup]="form" (ngSubmit)="save()">
+          <mat-card class="prefs-card">
+            <h2>Time Zone, Schedule &amp; Quiet Hours</h2>
+            <div class="tz-row">
+              <mat-form-field appearance="outline" class="tz-field">
+                <mat-label>Time zone</mat-label>
+                <input matInput formControlName="timeZoneId" />
+              </mat-form-field>
+              <button mat-stroked-button type="button" (click)="detectBrowserTimeZone()">
+                Use Browser Time Zone
+              </button>
+            </div>
+
+            <div class="two-col">
+              <mat-form-field appearance="outline">
+                <mat-label>Active day start</mat-label>
+                <input matInput type="time" formControlName="activeDayStartLocal" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Active day end</mat-label>
+                <input matInput type="time" formControlName="activeDayEndLocal" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Quiet hours start</mat-label>
+                <input matInput type="time" formControlName="quietHoursStartLocal" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Quiet hours end</mat-label>
+                <input matInput type="time" formControlName="quietHoursEndLocal" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Peak energy window</mat-label>
+                <mat-select formControlName="energyPeakWindow">
+                  <mat-option value="Morning">Morning</mat-option>
+                  <mat-option value="Midday">Midday</mat-option>
+                  <mat-option value="Afternoon">Afternoon</mat-option>
+                  <mat-option value="Evening">Evening</mat-option>
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Default buffer (min)</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  min="0"
+                  max="60"
+                  formControlName="defaultBufferMinutes"
+                />
+              </mat-form-field>
+            </div>
+          </mat-card>
+
+          <mat-card class="prefs-card">
+            <h2>Coach AI Persona &amp; Personal Context</h2>
+            <mat-slide-toggle formControlName="aiEnabled">
+              Enable optional local LLM coaching assistance for my account
+            </mat-slide-toggle>
+
+            <div class="persona-grid">
+              @for (p of personas; track p.value) {
+                <button
+                  type="button"
+                  class="persona-card"
+                  [class.selected]="form.controls.personaPreset.value === p.value"
+                  (click)="form.controls.personaPreset.setValue(p.value)"
+                >
+                  <div class="persona-head">
+                    <mat-icon aria-hidden="true">{{ p.icon }}</mat-icon>
+                    <strong>{{ p.label }}</strong>
+                  </div>
+                  <p>{{ p.desc }}</p>
+                </button>
+              }
+            </div>
+
+            <mat-form-field appearance="outline" class="full-width">
+              <mat-label>About me &amp; preferences (optional note for AI Coach)</mat-label>
+              <textarea
+                matInput
+                rows="3"
+                formControlName="personalContextNote"
+                placeholder="e.g. Shift schedule Tue/Thu, training gently after knee injury..."
+              ></textarea>
+            </mat-form-field>
+          </mat-card>
+
+          <mat-card class="prefs-card">
+            <h2>Ritual Times &amp; Push Notifications</h2>
+            <div class="two-col">
+              <mat-form-field appearance="outline">
+                <mat-label>Morning plan reminder</mat-label>
+                <input matInput type="time" formControlName="morningRitualTimeLocal" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Evening reflection reminder</mat-label>
+                <input matInput type="time" formControlName="eveningRitualTimeLocal" />
+              </mat-form-field>
+            </div>
+            <div class="toggles-col">
+              <mat-slide-toggle formControlName="enableMorningPush"
+                >Morning ritual nudge</mat-slide-toggle
+              >
+              <mat-slide-toggle formControlName="enableEveningPush"
+                >Evening check-in nudge</mat-slide-toggle
+              >
+              <mat-slide-toggle formControlName="enableAtRiskNudgePush">
+                At-risk streak / Never Miss Twice rescue nudge
+              </mat-slide-toggle>
+              <mat-slide-toggle formControlName="enableCalendarConflictPush">
+                Google Calendar conflict alerts
+              </mat-slide-toggle>
+              <mat-slide-toggle formControlName="enableWeeklyBriefPush">
+                Weekly coaching brief ready notifications
+              </mat-slide-toggle>
+            </div>
+          </mat-card>
+
+          <div class="save-bar">
+            <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">
+              {{ isSaving() ? 'Saving...' : 'Save Coach Preferences' }}
+            </button>
+          </div>
+        </form>
+      }
+    </mat-tab>
+
+    <mat-tab label="Calendar Sync">
+      <div class="tab-placeholder">
+        <p>
+          Google Calendar OAuth2 and private ICS feed connections will appear here in Milestone 2.
+        </p>
+      </div>
+    </mat-tab>
+
+    @if (isAdmin()) {
+      <mat-tab label="Local LLM (Admin)">
+        <div class="tab-placeholder">
+          <p>
+            Admin LAN Ollama / OpenAI-compatible LLM connections and workflows will appear here in
+            Milestone 3.
+          </p>
+        </div>
+      </mat-tab>
+    }
+  </mat-tab-group>
+</section>

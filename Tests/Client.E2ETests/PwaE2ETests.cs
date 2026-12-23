@@ -85,12 +85,13 @@ public sealed class PwaE2ETests : E2ETestBase
             await Page.EvaluateAsync("() => navigator.serviceWorker.ready");
         }
 
-        var taskTitle = $"Offline Task {Guid.NewGuid():N}"[..20];
-        await Page.Locator("button", new() { HasText = "Create Task" }).ClickAsync();
-        var dialog = Page.Locator("app-todo-dialog");
-        await dialog.Locator("input[formcontrolname='title']").FillAsync(taskTitle);
+        var habitTitle = $"Offline Habit {Guid.NewGuid():N}"[..21];
+        await Page.GetByTestId("new-habit-btn").ClickAsync();
+        var dialog = Page.Locator("app-habit-dialog");
+        await Expect(dialog).ToBeVisibleAsync();
+        await dialog.Locator("input[formcontrolname='title']").FillAsync(habitTitle);
         await dialog.Locator("button[type='submit']").ClickAsync();
-        await Expect(Page.Locator("mat-card.todo-card", new() { HasText = taskTitle }))
+        await Expect(Page.Locator("app-habit-check-in-card", new() { HasText = habitTitle }))
             .ToBeVisibleAsync();
 
         await Context.SetOfflineAsync(true);
@@ -98,10 +99,9 @@ public sealed class PwaE2ETests : E2ETestBase
         {
             await Page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
 
-            await Expect(Page).ToHaveURLAsync(new Regex(".*/dashboard.*"));
-            await Expect(Page.Locator("h1"))
-                .ToContainTextAsync("My Tasks", new() { Timeout = 15000 });
-            await Expect(Page.Locator("body")).ToContainTextAsync(taskTitle);
+            await Expect(Page).ToHaveURLAsync(new Regex(".*/today.*"));
+            await Expect(Page.Locator("h1")).ToContainTextAsync("Today", new() { Timeout = 15000 });
+            await Expect(Page.Locator("body")).ToContainTextAsync(habitTitle);
             await Expect(Page.Locator(".user-name")).ToContainTextAsync(username);
 
             var banner = Page.GetByTestId("connection-banner");

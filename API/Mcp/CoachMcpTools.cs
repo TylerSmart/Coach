@@ -1,0 +1,440 @@
+using System.ComponentModel;
+using System.Security.Claims;
+using App.Core.Coach;
+using App.Core.Exceptions;
+using App.Core.Interfaces;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace App.API.Mcp;
+
+[McpServerToolType]
+public sealed class CoachMcpTools(
+    ITodayService todayService,
+    IHabitService habitService,
+    IGoalService goalService,
+    IUserContext userContext
+)
+{
+    private Guid CurrentUserId => Guid.Parse(userContext.UserId);
+
+    [McpServerTool(Name = "get_today_plan", ReadOnly = true)]
+    [Description(
+        "Get today's Coach plan including daily check-in, summary counts, Never-Miss-Twice habits, routines, standalone habits, and due milestones."
+    )]
+    public Task<CallToolResult> GetTodayPlanAsync(
+        [Description("Optional local date in yyyy-MM-dd format (defaults to user's today)")]
+            string? date = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+            {
+                DateOnly? parsedDate = ParseOptionalDate(date, nameof(date));
+                return await todayService.GetTodayPlanAsync(
+                    CurrentUserId,
+                    parsedDate,
+                    cancellationToken
+                );
+            }
+        );
+
+    [McpServerTool(Name = "get_habits", ReadOnly = true)]
+    [Description("List habits belonging to the authenticated user with adherence stats.")]
+    public Task<CallToolResult> GetHabitsAsync(
+        [Description("Include archived habits (default false)")] bool includeArchived = false,
+        [Description("Optional goal ID filter")] Guid? goalId = null,
+        [Description("Optional life area ID filter")] Guid? lifeAreaId = null,
+        [Description("Optional kind filter: Build, QuitAvoid, or Quantitative")]
+            HabitKind? kind = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await habitService.GetHabitsAsync(
+                    CurrentUserId,
+                    includeArchived,
+                    lifeAreaId,
+                    goalId,
+                    kind,
+                    null,
+                    cancellationToken
+                )
+        );
+
+    [McpServerTool(Name = "create_or_update_habit")]
+    [Description("Create a new habit or update an existing habit when habitId is provided.")]
+    public Task<CallToolResult> CreateOrUpdateHabitAsync(
+        [Description("Habit title (max 200 chars)")] string title,
+        [Description("Build, QuitAvoid, or Quantitative")] HabitKind kind = HabitKind.Build,
+        [Description("Existing habit ID to update (omit to create new)")] Guid? habitId = null,
+        [Description("Optional goal ID to link this habit to")] Guid? goalId = null,
+        [Description("Optional life area ID")] Guid? lifeAreaId = null,
+        [Description("Cadence: Daily, SpecificWeekdays, TimesPerWeek, or EveryNDays")]
+            HabitCadenceType cadenceType = HabitCadenceType.Daily,
+        [Description("Weekday bitmask (Mon=1..Sun=64, default 127)")] int? weekdaysMask = null,
+        [Description("Times per week target (1-7) for TimesPerWeek cadence")]
+            int? timesPerWeekTarget = null,
+        [Description("Interval in days (>=2) for EveryNDays cadence")]
+            int? everyNDaysInterval = null,
+        [Description("Numeric target value for Quantitative habits")] decimal? targetValue = null,
+        [Description("Unit label (e.g. minutes, pages, glasses)")] string? targetUnit = null,
+        [Description("Fallback Minimum Viable version title for hard days")]
+            string? minimumViableTitle = null,
+        [Description("Daily cap for QuitAvoid habits (null = zero tolerance)")]
+            decimal? maxAllowedValue = null,
+        [Description("Passive clean-unless-slip mode for QuitAvoid habits")]
+            bool autoCleanMode = false,
+        [Description("Routine cue text (e.g. After morning coffee)")] string? cueText = null,
+        [Description("If-Then obstacle rescue plan")] string? ifThenPlan = null,
+        [Description("Personal why statement")] string? whyStatement = null,
+        [Description("Estimated duration in minutes (5-480)")] int? estimatedMinutes = 20,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+            {
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    throw new DomainValidationException(
+                        "Habit title cannot be empty.",
+                        "Invalid title"
+                    );
+                }
+
+                var req = new UpsertHabitRequest(
+                    Title: title.Trim(),
+                    Kind: kind,
+                    GoalId: goalId,
+                    LifeAreaId: lifeAreaId,
+                    CadenceType: cadenceType,
+                    WeekdaysMask: weekdaysMask ?? CoachWeekdayMask.AllDays,
+                    TimesPerWeekTarget: timesPerWeekTarget,
+                    EveryNDaysInterval: everyNDaysInterval,
+                    TargetValue: targetValue,
+                    TargetUnit: targetUnit,
+                    MinimumViableTitle: minimumViableTitle,
+                    MaxAllowedValue: maxAllowedValue,
+                    AutoCleanMode: autoCleanMode,
+                    CueText: cueText,
+                    IfThenPlan: ifThenPlan,
+                    WhyStatement: whyStatement,
+                    EstimatedMinutes: estimatedMinutes
+                );
+
+                if (habitId.HasValue)
+                {
+                    return await habitService.UpdateHabitAsync(
+                            CurrentUserId,
+                            habitId.Value,
+                            req,
+                            cancellationToken
+                        ) ?? throw new NotFoundException($"Habit '{habitId.Value}' was not found.");
+                }
+
+                return await habitService.CreateHabitAsync(CurrentUserId, req, cancellationToken);
+            }
+        );
+
+    [McpServerTool(Name = "log_habit")]
+    [Description(
+        "Log a habit completion, Minimum Viable rep, Planned Skip, or numeric increment for a date."
+    )]
+    public Task<CallToolResult> LogHabitAsync(
+        [Description("Habit ID")] Guid habitId,
+        [Description("Status: Full, MinimumViable, PlannedSkip, Slipped, or Missed")]
+            HabitLogStatus? status = HabitLogStatus.Full,
+        [Description("Optional local date yyyy-MM-dd (defaults to user's today)")]
+            string? localDate = null,
+        [Description("Optional explicit numeric value")] decimal? loggedValue = null,
+        [Description("Optional increment delta for Quantitative/Cap habits")]
+            decimal? incrementBy = null,
+        [Description("Optional duration in seconds")] int? durationSeconds = null,
+        [Description("Optional note")] string? note = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await habitService.RecordLogAsync(
+                    CurrentUserId,
+                    habitId,
+                    new RecordHabitLogRequest(
+                        LocalDate: ParseOptionalDate(localDate, nameof(localDate)),
+                        Status: status,
+                        LoggedValue: loggedValue,
+                        IncrementBy: incrementBy,
+                        DurationSeconds: durationSeconds,
+                        Note: note
+                    ),
+                    cancellationToken
+                )
+        );
+
+    [McpServerTool(Name = "log_slip")]
+    [Description("Record a habit slip or miss with friction reason tags and an optional note.")]
+    public Task<CallToolResult> LogSlipAsync(
+        [Description("Habit ID")] Guid habitId,
+        [Description(
+            "Friction reason tags (e.g. TooTired, CalendarConflict, Forgot, LowMotivation, Travel, Sick, Overcommitted)"
+        )]
+            IReadOnlyList<string>? reasonTags = null,
+        [Description("Optional local date yyyy-MM-dd (defaults to user's today)")]
+            string? localDate = null,
+        [Description("Optional recorded value (for cap-exceeded QuitAvoid habits)")]
+            decimal? loggedValue = null,
+        [Description("Optional reflection note")] string? note = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await habitService.RecordLogAsync(
+                    CurrentUserId,
+                    habitId,
+                    new RecordHabitLogRequest(
+                        LocalDate: ParseOptionalDate(localDate, nameof(localDate)),
+                        Status: HabitLogStatus.Slipped,
+                        LoggedValue: loggedValue,
+                        SlipReasonTags: reasonTags,
+                        Note: note
+                    ),
+                    cancellationToken
+                )
+        );
+
+    [McpServerTool(Name = "manage_vacation_pass")]
+    [Description(
+        "List, create, or delete a Vacation / Rest Pass that pauses habits without breaking streaks."
+    )]
+    public Task<CallToolResult> ManageVacationPassAsync(
+        [Description("Action: list, create, or delete")] string action,
+        [Description("Title when creating")] string? title = null,
+        [Description("Start date yyyy-MM-dd when creating")] string? startDate = null,
+        [Description("End date yyyy-MM-dd when creating")] string? endDate = null,
+        [Description("Applies to all habits (default true)")] bool appliesToAllHabits = true,
+        [Description("Specific habit IDs when appliesToAllHabits is false")]
+            IReadOnlyList<Guid>? habitIds = null,
+        [Description("Vacation pass ID when deleting")] Guid? passId = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+            {
+                switch (action.Trim().ToLowerInvariant())
+                {
+                    case "list":
+                        return await habitService.GetVacationPassesAsync(
+                            CurrentUserId,
+                            cancellationToken
+                        );
+                    case "create":
+                        var start =
+                            ParseOptionalDate(startDate, nameof(startDate))
+                            ?? throw new DomainValidationException(
+                                "startDate is required.",
+                                "Missing startDate"
+                            );
+                        var end =
+                            ParseOptionalDate(endDate, nameof(endDate))
+                            ?? throw new DomainValidationException(
+                                "endDate is required.",
+                                "Missing endDate"
+                            );
+                        return (object)
+                            await habitService.CreateVacationPassAsync(
+                                CurrentUserId,
+                                new UpsertVacationPassRequest(
+                                    title ?? "Rest Pass",
+                                    start,
+                                    end,
+                                    appliesToAllHabits,
+                                    habitIds
+                                ),
+                                cancellationToken
+                            );
+                    case "delete":
+                        if (!passId.HasValue)
+                        {
+                            throw new DomainValidationException(
+                                "passId is required when deleting.",
+                                "Missing passId"
+                            );
+                        }
+                        var deleted = await habitService.DeleteVacationPassAsync(
+                            CurrentUserId,
+                            passId.Value,
+                            cancellationToken
+                        );
+                        if (!deleted)
+                        {
+                            throw new NotFoundException(
+                                $"Vacation pass '{passId.Value}' was not found."
+                            );
+                        }
+                        return new { deleted = true, passId = passId.Value };
+                    default:
+                        throw new DomainValidationException(
+                            "Action must be 'list', 'create', or 'delete'.",
+                            "Invalid action"
+                        );
+                }
+            }
+        );
+
+    [McpServerTool(Name = "get_goals", ReadOnly = true)]
+    [Description("List the authenticated user's goals, milestones, and linked habit summaries.")]
+    public Task<CallToolResult> GetGoalsAsync(
+        [Description("Optional status filter: Active, Paused, Completed, Archived")]
+            GoalStatus? status = null,
+        [Description("Include archived goals (default false)")] bool includeArchived = false,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await goalService.GetGoalsAsync(
+                    CurrentUserId,
+                    status,
+                    null,
+                    includeArchived,
+                    cancellationToken
+                )
+        );
+
+    [McpServerTool(Name = "create_or_update_goal")]
+    [Description("Create a new goal or update an existing goal when goalId is provided.")]
+    public Task<CallToolResult> CreateOrUpdateGoalAsync(
+        [Description("Goal title (max 200 chars)")] string title,
+        [Description("Existing goal ID to update (omit to create new)")] Guid? goalId = null,
+        [Description("Optional life area ID")] Guid? lifeAreaId = null,
+        [Description("Optional description")] string? description = null,
+        [Description("Personal why statement")] string? whyStatement = null,
+        [Description("Goal status")] GoalStatus status = GoalStatus.Active,
+        [Description("Optional target date yyyy-MM-dd")] string? targetDate = null,
+        [Description("Optional numeric target value")] decimal? targetValue = null,
+        [Description("Optional target unit")] string? targetUnit = null,
+        [Description("Optional current numeric value")] decimal? currentValue = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+            {
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    throw new DomainValidationException(
+                        "Goal title cannot be empty.",
+                        "Invalid title"
+                    );
+                }
+
+                var req = new UpsertGoalRequest(
+                    Title: title.Trim(),
+                    LifeAreaId: lifeAreaId,
+                    Description: description,
+                    WhyStatement: whyStatement,
+                    Status: status,
+                    TargetDate: ParseOptionalDate(targetDate, nameof(targetDate)),
+                    TargetValue: targetValue,
+                    TargetUnit: targetUnit,
+                    CurrentValue: currentValue
+                );
+
+                if (goalId.HasValue)
+                {
+                    return await goalService.UpdateGoalAsync(
+                            CurrentUserId,
+                            goalId.Value,
+                            req,
+                            cancellationToken
+                        ) ?? throw new NotFoundException($"Goal '{goalId.Value}' was not found.");
+                }
+
+                return await goalService.CreateGoalAsync(CurrentUserId, req, cancellationToken);
+            }
+        );
+
+    [McpServerTool(Name = "complete_milestone")]
+    [Description("Complete or toggle a goal milestone by milestoneId.")]
+    public Task<CallToolResult> CompleteMilestoneAsync(
+        [Description("Goal milestone ID")] Guid milestoneId,
+        [Description("Target completion state (defaults to true)")] bool isCompleted = true,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await goalService.ToggleMilestoneAsync(
+                    CurrentUserId,
+                    milestoneId,
+                    isCompleted,
+                    cancellationToken
+                ) ?? throw new NotFoundException($"Milestone '{milestoneId}' was not found.")
+        );
+
+    [McpServerTool(Name = "record_daily_checkin")]
+    [Description(
+        "Record morning intention, evening reflection, and optional energy/mood pulse (1-5)."
+    )]
+    public Task<CallToolResult> RecordDailyCheckInAsync(
+        [Description("Optional local date yyyy-MM-dd (defaults to user's today)")]
+            string? localDate = null,
+        [Description("Morning intention text")] string? morningIntention = null,
+        [Description("Morning energy pulse 1-5")] int? morningEnergyPulse = null,
+        [Description("Morning mood pulse 1-5")] int? morningMoodPulse = null,
+        [Description("Evening reflection text")] string? eveningReflection = null,
+        [Description("Evening energy pulse 1-5")] int? eveningEnergyPulse = null,
+        [Description("Evening mood pulse 1-5")] int? eveningMoodPulse = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await todayService.UpsertDailyCheckInAsync(
+                    CurrentUserId,
+                    new UpsertDailyCheckInRequest(
+                        LocalDate: ParseOptionalDate(localDate, nameof(localDate)),
+                        MorningIntention: morningIntention,
+                        MorningEnergyPulse: morningEnergyPulse,
+                        MorningMoodPulse: morningMoodPulse,
+                        EveningReflection: eveningReflection,
+                        EveningEnergyPulse: eveningEnergyPulse,
+                        EveningMoodPulse: eveningMoodPulse
+                    ),
+                    cancellationToken
+                )
+        );
+
+    private static DateOnly? ParseOptionalDate(string? raw, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        if (!DateOnly.TryParse(raw.Trim(), out var parsed))
+        {
+            throw new DomainValidationException(
+                $"{fieldName} must be formatted as yyyy-MM-dd.",
+                "Invalid date"
+            );
+        }
+
+        return parsed;
+    }
+}

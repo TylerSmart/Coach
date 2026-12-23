@@ -1,0 +1,100 @@
+<div class="goal-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">flag</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">{{ isEdit ? 'Edit Goal' : 'New Goal' }}</h2>
+        <p class="dialog-subtitle">Connect long-term outcomes to milestones and daily habits.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close goal dialog"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-dialog-content class="dialog-content">
+      <div class="form-stack">
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Goal title</mat-label>
+          <input
+            matInput
+            formControlName="title"
+            placeholder="e.g. Run a 10K without burning out"
+          />
+          @if (form.controls.title.hasError('required')) {
+            <mat-error>Title is required</mat-error>
+          }
+        </mat-form-field>
+
+        <div class="two-col">
+          <mat-form-field appearance="outline">
+            <mat-label>Life Area</mat-label>
+            <mat-select formControlName="lifeAreaId">
+              <mat-option [value]="null">None</mat-option>
+              @for (area of data.lifeAreas; track area.id) {
+                <mat-option [value]="area.id">{{ area.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Status</mat-label>
+            <mat-select formControlName="status">
+              @for (s of statuses; track s) {
+                <mat-option [value]="s">{{ s }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        <div class="three-col">
+          <mat-form-field appearance="outline">
+            <mat-label>Target date (optional)</mat-label>
+            <input matInput type="date" formControlName="targetDate" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Target value</mat-label>
+            <input matInput type="number" step="0.1" formControlName="targetValue" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Current value</mat-label>
+            <input matInput type="number" step="0.1" formControlName="currentValue" />
+          </mat-form-field>
+        </div>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Unit (optional, e.g. books, km, hours)</mat-label>
+          <input matInput formControlName="targetUnit" />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Why this matters (shown during SOS rescue)</mat-label>
+          <input matInput formControlName="whyStatement" />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Description (optional)</mat-label>
+          <textarea matInput rows="3" formControlName="description"></textarea>
+        </mat-form-field>
+      </div>
+    </mat-dialog-content>
+
+    <mat-dialog-actions class="dialog-actions" align="end">
+      <button mat-button type="button" (click)="close()">Cancel</button>
+      <button mat-flat-button color="primary" type="submit">
+        {{ isEdit ? 'Save Goal' : 'Create Goal' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</div>

@@ -34,7 +34,9 @@ public sealed class OpenApiIntegrationTests
         var content = await response.Content.ReadAsStringAsync();
         Assert.IsFalse(string.IsNullOrWhiteSpace(content));
         StringAssert.Contains(content, "Coach");
-        StringAssert.Contains(content, "/todos");
+        StringAssert.Contains(content, "/habits");
+        StringAssert.Contains(content, "/goals");
+        StringAssert.Contains(content, "/today");
         StringAssert.Contains(content, "/auth");
         StringAssert.Contains(content, "/account");
         StringAssert.Contains(content, "securitySchemes");

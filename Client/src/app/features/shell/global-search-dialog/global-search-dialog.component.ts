@@ -17,25 +17,35 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
-import { startWith } from 'rxjs';
-import { TodoItemDto } from '../../../core/models/todo.models';
+import { forkJoin, startWith } from 'rxjs';
+import { GoalDto, HabitDto, UpsertHabitRequest } from '../../../core/models/coach.models';
 import { AccountService } from '../../../core/services/account/account.service';
+import { GoalsService } from '../../../core/services/goals/goals.service';
+import { HabitsService } from '../../../core/services/habits/habits.service';
 import { ThemeService } from '../../../core/services/theme/theme.service';
-import { TodoService } from '../../../core/services/todo/todo.service';
-import {
-  TodoDialogComponent,
-  TodoDialogData,
-  TodoDialogResult,
-} from '../../dashboard/todo-dialog/todo-dialog.component';
+import { HabitDialogComponent } from '../../goals/habit-dialog/habit-dialog.component';
+import { FocusTimerDialogComponent } from '../../today/focus-timer-dialog/focus-timer-dialog.component';
+import { SosRescueDialogComponent } from '../../today/sos-rescue-dialog/sos-rescue-dialog.component';
 
 export interface SearchResultItem {
   readonly id: string;
-  readonly type: 'action' | 'task';
+  readonly type: 'action' | 'habit' | 'goal';
   readonly title: string;
   readonly subtitle: string;
   readonly icon: string;
-  readonly actionId?: 'new-task' | 'dashboard' | 'theme' | 'account';
-  readonly todo?: TodoItemDto;
+  readonly actionId?:
+    | 'new-habit'
+    | 'today'
+    | 'schedule'
+    | 'goals'
+    | 'coach'
+    | 'analytics'
+    | 'sos'
+    | 'timer'
+    | 'theme'
+    | 'account';
+  readonly habit?: HabitDto;
+  readonly goal?: GoalDto;
 }
 
 @Component({
@@ -61,7 +71,8 @@ export class GlobalSearchDialogComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
-  private readonly todoService = inject(TodoService);
+  private readonly habitsService = inject(HabitsService);
+  private readonly goalsService = inject(GoalsService);
   private readonly themeService = inject(ThemeService);
   private readonly accountService = inject(AccountService);
 
@@ -75,24 +86,73 @@ export class GlobalSearchDialogComponent implements OnInit {
 
   protected readonly isLoading = signal<boolean>(true);
   protected readonly activeIndex = signal<number>(0);
-  protected readonly todos = signal<TodoItemDto[]>([]);
+  protected readonly habits = signal<HabitDto[]>([]);
+  protected readonly goals = signal<GoalDto[]>([]);
 
   protected readonly quickActions: readonly SearchResultItem[] = [
     {
-      id: 'action-new-task',
+      id: 'action-new-habit',
       type: 'action',
-      actionId: 'new-task',
-      title: 'New Task',
-      subtitle: 'Create a new task item',
-      icon: 'add_task',
+      actionId: 'new-habit',
+      title: 'New Habit',
+      subtitle: 'Create a recurring habit or quit/avoid guardrail',
+      icon: 'add_circle',
     },
     {
-      id: 'action-dashboard',
+      id: 'action-today',
       type: 'action',
-      actionId: 'dashboard',
-      title: 'My Tasks',
-      subtitle: 'View and filter your task board',
-      icon: 'checklist',
+      actionId: 'today',
+      title: 'Today Hub',
+      subtitle: 'View daily check-ins, rituals, and routines',
+      icon: 'today',
+    },
+    {
+      id: 'action-sos',
+      type: 'action',
+      actionId: 'sos',
+      title: 'SOS Rescue Mode',
+      subtitle: 'Pause timer, your Why, and Minimum Viable fallback',
+      icon: 'shield',
+    },
+    {
+      id: 'action-timer',
+      type: 'action',
+      actionId: 'timer',
+      title: 'Focus Timer',
+      subtitle: 'Start a wake-locked countdown, stopwatch, or Pomodoro',
+      icon: 'timer',
+    },
+    {
+      id: 'action-goals',
+      type: 'action',
+      actionId: 'goals',
+      title: 'Goals & Routines',
+      subtitle: 'Manage goals, milestones, habits, and vacation passes',
+      icon: 'flag',
+    },
+    {
+      id: 'action-schedule',
+      type: 'action',
+      actionId: 'schedule',
+      title: 'Schedule & Calendar',
+      subtitle: 'Plan Coach blocks around Google Calendar',
+      icon: 'calendar_month',
+    },
+    {
+      id: 'action-coach',
+      type: 'action',
+      actionId: 'coach',
+      title: 'Coach AI',
+      subtitle: 'Chat, weekly briefs, and Goal Architect',
+      icon: 'psychology',
+    },
+    {
+      id: 'action-analytics',
+      type: 'action',
+      actionId: 'analytics',
+      title: 'Analytics',
+      subtitle: 'Heatmaps, habit strength, and exports',
+      icon: 'insights',
     },
     {
       id: 'action-theme',
@@ -115,7 +175,7 @@ export class GlobalSearchDialogComponent implements OnInit {
   protected readonly matchedActions = computed<readonly SearchResultItem[]>(() => {
     const query = this.searchQuery().trim().toLowerCase();
     if (!query) {
-      return this.quickActions;
+      return this.quickActions.slice(0, 6);
     }
     return this.quickActions.filter(
       (action) =>
@@ -123,37 +183,49 @@ export class GlobalSearchDialogComponent implements OnInit {
     );
   });
 
-  protected readonly matchedTasks = computed<readonly SearchResultItem[]>(() => {
+  protected readonly matchedItems = computed<readonly SearchResultItem[]>(() => {
     const query = this.searchQuery().trim().toLowerCase();
-    const items = this.todos();
-    const filtered = !query
-      ? items.slice(0, 6)
-      : items.filter((todo) => {
-          const statusLabel = todo.isCompleted ? 'completed' : 'active';
-          return (
-            todo.title.toLowerCase().includes(query) ||
-            (todo.description?.toLowerCase().includes(query) ?? false) ||
-            statusLabel.includes(query)
-          );
-        });
-
-    return filtered.map((todo) => ({
-      id: `task-${todo.id}`,
-      type: 'task' as const,
-      title: todo.title,
-      subtitle: todo.description?.trim()
-        ? `${todo.isCompleted ? 'Completed' : 'Active'} • ${todo.description}`
-        : todo.isCompleted
-          ? 'Completed task'
-          : 'Active task',
-      icon: todo.isCompleted ? 'task_alt' : 'radio_button_unchecked',
-      todo,
+    const habitHits = (
+      !query
+        ? this.habits().slice(0, 5)
+        : this.habits().filter(
+            (h) =>
+              h.title.toLowerCase().includes(query) ||
+              (h.cueText?.toLowerCase().includes(query) ?? false) ||
+              (h.goalTitle?.toLowerCase().includes(query) ?? false),
+          )
+    ).map((habit) => ({
+      id: `habit-${habit.id}`,
+      type: 'habit' as const,
+      title: habit.title,
+      subtitle: `${habit.kind} · ${Math.round(habit.adherence.rolling30DayConsistency)}% (30d)`,
+      icon: 'track_changes',
+      habit,
     }));
+
+    const goalHits = (
+      !query
+        ? this.goals().slice(0, 3)
+        : this.goals().filter(
+            (g) =>
+              g.title.toLowerCase().includes(query) ||
+              (g.description?.toLowerCase().includes(query) ?? false),
+          )
+    ).map((goal) => ({
+      id: `goal-${goal.id}`,
+      type: 'goal' as const,
+      title: goal.title,
+      subtitle: `Goal · ${Math.round(goal.progressPercent)}% complete`,
+      icon: 'flag',
+      goal,
+    }));
+
+    return [...habitHits, ...goalHits];
   });
 
   protected readonly searchResults = computed<readonly SearchResultItem[]>(() => [
     ...this.matchedActions(),
-    ...this.matchedTasks(),
+    ...this.matchedItems(),
   ]);
 
   constructor() {
@@ -163,14 +235,14 @@ export class GlobalSearchDialogComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.loadTodos();
-  }
-
-  private loadTodos(): void {
     this.isLoading.set(true);
-    this.todoService.getTodos().subscribe({
-      next: (list) => {
-        this.todos.set(list);
+    forkJoin({
+      habits: this.habitsService.getHabits(),
+      goals: this.goalsService.getGoals(),
+    }).subscribe({
+      next: ({ habits, goals }) => {
+        this.habits.set(habits);
+        this.goals.set(goals);
         this.isLoading.set(false);
         this.clampActiveIndex();
       },
@@ -222,11 +294,36 @@ export class GlobalSearchDialogComponent implements OnInit {
 
     if (item.type === 'action') {
       switch (item.actionId) {
-        case 'new-task':
-          this.openCreateTodoDialog();
+        case 'new-habit':
+          this.openCreateHabitDialog();
           break;
-        case 'dashboard':
-          void this.router.navigate(['/dashboard']);
+        case 'today':
+          void this.router.navigate(['/today']);
+          break;
+        case 'schedule':
+          void this.router.navigate(['/schedule']);
+          break;
+        case 'goals':
+          void this.router.navigate(['/goals']);
+          break;
+        case 'coach':
+          void this.router.navigate(['/coach']);
+          break;
+        case 'analytics':
+          void this.router.navigate(['/analytics']);
+          break;
+        case 'sos':
+          this.dialog.open(SosRescueDialogComponent, {
+            width: '540px',
+            maxWidth: '95vw',
+            data: { habits: this.habits() },
+          });
+          break;
+        case 'timer':
+          this.dialog.open(FocusTimerDialogComponent, {
+            width: '440px',
+            maxWidth: '95vw',
+          });
           break;
         case 'theme':
           this.themeService.openThemeSettingsDialog();
@@ -238,17 +335,46 @@ export class GlobalSearchDialogComponent implements OnInit {
       return;
     }
 
-    if (item.todo) {
-      this.openEditTodoDialog(item.todo);
+    if (item.habit) {
+      const ref = this.dialog.open<HabitDialogComponent, unknown, UpsertHabitRequest>(
+        HabitDialogComponent,
+        {
+          width: '660px',
+          maxWidth: '95vw',
+          data: { habit: item.habit, goals: this.goals(), otherHabits: this.habits() },
+        },
+      );
+      ref.afterClosed().subscribe((result) => {
+        if (!result) {
+          return;
+        }
+        this.habitsService.updateHabit(item.habit!.id, result).subscribe({
+          next: (updated) => {
+            this.habitsService.notifyHabitsChanged();
+            this.snackBar.open(`Habit "${updated.title}" updated`, 'Close', { duration: 3000 });
+          },
+          error: (err) => {
+            this.snackBar.open(err?.error?.detail || 'Failed to update habit', 'Close', {
+              duration: 4000,
+            });
+          },
+        });
+      });
+      return;
+    }
+
+    if (item.goal) {
+      void this.router.navigate(['/goals']);
     }
   }
 
-  private openCreateTodoDialog(): void {
-    const createRef = this.dialog.open<TodoDialogComponent, TodoDialogData, TodoDialogResult>(
-      TodoDialogComponent,
+  private openCreateHabitDialog(): void {
+    const createRef = this.dialog.open<HabitDialogComponent, unknown, UpsertHabitRequest>(
+      HabitDialogComponent,
       {
-        width: '480px',
+        width: '660px',
         maxWidth: '95vw',
+        data: { goals: this.goals(), otherHabits: this.habits() },
       },
     );
 
@@ -256,53 +382,18 @@ export class GlobalSearchDialogComponent implements OnInit {
       if (!result) {
         return;
       }
-      this.todoService.createTodo(result).subscribe({
+      this.habitsService.createHabit(result).subscribe({
         next: (created) => {
-          this.todoService.notifyTodosChanged();
-          this.snackBar.open(`Task "${created.title}" created`, 'Close', { duration: 3000 });
-          void this.router.navigate(['/dashboard']);
+          this.habitsService.notifyHabitsChanged();
+          this.snackBar.open(`Habit "${created.title}" created`, 'Close', { duration: 3000 });
+          void this.router.navigate(['/today']);
         },
         error: (err) => {
-          this.snackBar.open(err?.error?.detail || 'Failed to create task', 'Close', {
+          this.snackBar.open(err?.error?.detail || 'Failed to create habit', 'Close', {
             duration: 4000,
           });
         },
       });
-    });
-  }
-
-  private openEditTodoDialog(todo: TodoItemDto): void {
-    const editRef = this.dialog.open<TodoDialogComponent, TodoDialogData, TodoDialogResult>(
-      TodoDialogComponent,
-      {
-        width: '480px',
-        maxWidth: '95vw',
-        data: { todo },
-      },
-    );
-
-    editRef.afterClosed().subscribe((result) => {
-      if (!result) {
-        return;
-      }
-      this.todoService
-        .updateTodo(todo.id, {
-          title: result.title,
-          description: result.description,
-          isCompleted: todo.isCompleted,
-        })
-        .subscribe({
-          next: (updated) => {
-            this.todoService.notifyTodosChanged();
-            this.snackBar.open(`Task "${updated.title}" updated`, 'Close', { duration: 3000 });
-            void this.router.navigate(['/dashboard']);
-          },
-          error: (err) => {
-            this.snackBar.open(err?.error?.detail || 'Failed to update task', 'Close', {
-              duration: 4000,
-            });
-          },
-        });
     });
   }
 

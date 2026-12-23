@@ -1,0 +1,283 @@
+<div class="habit-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">track_changes</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">{{ isEdit ? 'Edit Habit' : 'New Habit' }}</h2>
+        <p class="dialog-subtitle">Design cues, Minimum Viable fallbacks, and schedule windows.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close habit dialog"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-dialog-content class="dialog-content">
+      <div class="form-sections">
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Habit title</mat-label>
+          <input
+            matInput
+            formControlName="title"
+            placeholder="e.g. Morning Walk or Zero Doomscrolling"
+          />
+          @if (form.controls.title.hasError('required')) {
+            <mat-error>Habit title is required</mat-error>
+          }
+        </mat-form-field>
+
+        <div class="two-col">
+          <mat-form-field appearance="outline">
+            <mat-label>Habit type</mat-label>
+            <mat-select formControlName="kind">
+              <mat-option value="Build">Build (Positive action)</mat-option>
+              <mat-option value="Quantitative">Quantitative / Timed</mat-option>
+              <mat-option value="QuitAvoid">Quit / Avoid / Cap</mat-option>
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Life Area</mat-label>
+            <mat-select formControlName="lifeAreaId">
+              <mat-option [value]="null">None</mat-option>
+              @for (area of data.lifeAreas ?? []; track area.id) {
+                <mat-option [value]="area.id">{{ area.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        <div class="two-col">
+          <mat-form-field appearance="outline">
+            <mat-label>Link to Goal (optional)</mat-label>
+            <mat-select formControlName="goalId">
+              <mat-option [value]="null">Standalone habit</mat-option>
+              @for (g of data.goals ?? []; track g.id) {
+                <mat-option [value]="g.id">{{ g.title }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Routine Stack (optional)</mat-label>
+            <mat-select formControlName="routineStackId">
+              <mat-option [value]="null">None</mat-option>
+              @for (r of data.routines ?? []; track r.id) {
+                <mat-option [value]="r.id">{{ r.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        <!-- Cadence -->
+        <div class="section-box">
+          <h3 class="section-heading">Cadence</h3>
+          <div class="two-col">
+            <mat-form-field appearance="outline">
+              <mat-label>Frequency</mat-label>
+              <mat-select formControlName="cadenceType">
+                <mat-option value="Daily">Daily</mat-option>
+                <mat-option value="SpecificWeekdays">Specific Weekdays</mat-option>
+                <mat-option value="TimesPerWeek">X Times per Week</mat-option>
+                <mat-option value="EveryNDays">Every N Days</mat-option>
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Start date</mat-label>
+              <input matInput type="date" formControlName="startDate" />
+            </mat-form-field>
+          </div>
+
+          @if (form.controls.cadenceType.value === 'SpecificWeekdays') {
+            <div class="weekday-pills" role="group" aria-label="Select weekdays">
+              @for (day of weekdayOptions; track day.bit) {
+                <button
+                  type="button"
+                  class="weekday-pill"
+                  [class.selected]="isWeekdaySelected(day.bit)"
+                  (click)="toggleWeekday(day.bit)"
+                >
+                  {{ day.short }}
+                </button>
+              }
+            </div>
+          } @else if (form.controls.cadenceType.value === 'TimesPerWeek') {
+            <mat-form-field appearance="outline" class="compact-num">
+              <mat-label>Times per week (1-7)</mat-label>
+              <input matInput type="number" min="1" max="7" formControlName="timesPerWeekTarget" />
+            </mat-form-field>
+          } @else if (form.controls.cadenceType.value === 'EveryNDays') {
+            <mat-form-field appearance="outline" class="compact-num">
+              <mat-label>Repeat every N days</mat-label>
+              <input matInput type="number" min="2" max="90" formControlName="everyNDaysInterval" />
+            </mat-form-field>
+          }
+        </div>
+
+        <!-- Anti-Breaking & Targets -->
+        <div class="section-box">
+          <h3 class="section-heading">Anti-Breaking Guardrails</h3>
+
+          @if (form.controls.kind.value === 'Quantitative') {
+            <div class="two-col">
+              <mat-form-field appearance="outline">
+                <mat-label>Daily target amount</mat-label>
+                <input matInput type="number" step="0.5" formControlName="targetValue" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Unit (pages, min, oz)</mat-label>
+                <input matInput formControlName="targetUnit" />
+              </mat-form-field>
+            </div>
+          }
+
+          @if (form.controls.kind.value === 'QuitAvoid') {
+            <div class="two-col">
+              <mat-form-field appearance="outline">
+                <mat-label>Optional daily cap (blank = zero)</mat-label>
+                <input matInput type="number" step="0.5" formControlName="maxAllowedValue" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Cap unit (e.g. coffees, min)</mat-label>
+                <input matInput formControlName="targetUnit" />
+              </mat-form-field>
+            </div>
+            <mat-slide-toggle formControlName="autoCleanMode">
+              Auto-clean mode (count past days clean automatically unless a slip is logged)
+            </mat-slide-toggle>
+          } @else {
+            <div class="two-col">
+              <mat-form-field appearance="outline">
+                <mat-label>Minimum Viable fallback (hard days)</mat-label>
+                <input
+                  matInput
+                  formControlName="minimumViableTitle"
+                  placeholder="e.g. 10-min walk around the block"
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Min viable target (optional)</mat-label>
+                <input matInput type="number" step="0.5" formControlName="minimumViableTarget" />
+              </mat-form-field>
+            </div>
+          }
+
+          <div class="two-col">
+            <mat-form-field appearance="outline">
+              <mat-label>Routine cue</mat-label>
+              <input
+                matInput
+                formControlName="cueText"
+                placeholder="e.g. Right after morning coffee"
+              />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Stack after habit (optional)</mat-label>
+              <mat-select formControlName="stackedAfterHabitId">
+                <mat-option [value]="null">None</mat-option>
+                @for (other of availableAnchorHabits(); track other.id) {
+                  <mat-option [value]="other.id">{{ other.title }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>If-Then obstacle plan</mat-label>
+            <input
+              matInput
+              formControlName="ifThenPlan"
+              placeholder="e.g. If work runs late, do 10 min right after closing laptop"
+            />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Personal "Why" statement (shown in SOS Rescue)</mat-label>
+            <input matInput formControlName="whyStatement" />
+          </mat-form-field>
+        </div>
+
+        <!-- Scheduling & Progressive Ramp-Up -->
+        <div class="section-box">
+          <h3 class="section-heading">Scheduling &amp; Progressive Ramp-Up</h3>
+          <div class="two-col">
+            <mat-form-field appearance="outline">
+              <mat-label>Estimated duration (min)</mat-label>
+              <input matInput type="number" min="5" max="480" formControlName="estimatedMinutes" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Buffer minutes</mat-label>
+              <input matInput type="number" min="0" max="60" formControlName="bufferMinutes" />
+            </mat-form-field>
+          </div>
+
+          <div class="two-col">
+            <mat-form-field appearance="outline">
+              <mat-label>Preferred window start (HH:mm)</mat-label>
+              <input matInput type="time" formControlName="preferredWindowStartLocal" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Preferred window end (HH:mm)</mat-label>
+              <input matInput type="time" formControlName="preferredWindowEndLocal" />
+            </mat-form-field>
+          </div>
+
+          <div class="toggles-col">
+            <mat-slide-toggle formControlName="autoScheduleEnabled">
+              Include in Propose &amp; Confirm calendar planner
+            </mat-slide-toggle>
+            <mat-slide-toggle formControlName="rampEnabled">
+              Enable progressive ramp-up proposals (never silent)
+            </mat-slide-toggle>
+            @if (form.controls.rampEnabled.value) {
+              <div class="three-col">
+                <mat-form-field appearance="outline">
+                  <mat-label>Step delta</mat-label>
+                  <input matInput type="number" step="0.5" formControlName="rampStepDelta" />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Every N weeks</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="1"
+                    max="26"
+                    formControlName="rampIntervalWeeks"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Max target</mat-label>
+                  <input matInput type="number" step="0.5" formControlName="rampMaxTarget" />
+                </mat-form-field>
+              </div>
+            }
+            <mat-slide-toggle formControlName="isMutedForPush">
+              Mute push reminders for this habit
+            </mat-slide-toggle>
+            @if (isEdit) {
+              <mat-slide-toggle formControlName="isArchived">Archive habit</mat-slide-toggle>
+            }
+          </div>
+        </div>
+      </div>
+    </mat-dialog-content>
+
+    <mat-dialog-actions class="dialog-actions" align="end">
+      <button mat-button type="button" (click)="close()">Cancel</button>
+      <button mat-flat-button color="primary" type="submit">
+        {{ isEdit ? 'Save Habit' : 'Create Habit' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</div>

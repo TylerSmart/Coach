@@ -1,0 +1,406 @@
+<section class="today-page">
+  <div class="page-header today-header">
+    <div class="header-titles">
+      <div class="title-row">
+        <h1 class="page-title">Today</h1>
+        @if (plan(); as p) {
+          <span class="count-pill">{{ p.localDate }}</span>
+        }
+      </div>
+      <p class="page-subtitle">
+        Stay consistent without perfection — complete full reps, use Minimum Viable on tough days,
+        and never miss twice.
+      </p>
+    </div>
+
+    <div class="header-actions">
+      <div class="date-nav-group">
+        <button mat-icon-button type="button" aria-label="Previous day" (click)="shiftDay(-1)">
+          <mat-icon>chevron_left</mat-icon>
+        </button>
+        <button mat-stroked-button type="button" (click)="resetToToday()">Today</button>
+        <button mat-icon-button type="button" aria-label="Next day" (click)="shiftDay(1)">
+          <mat-icon>chevron_right</mat-icon>
+        </button>
+      </div>
+
+      <button
+        mat-stroked-button
+        type="button"
+        data-testid="today-sos-btn"
+        (click)="openSosRescue()"
+      >
+        <mat-icon>shield</mat-icon>
+        <span>SOS Rescue</span>
+      </button>
+
+      <button
+        mat-stroked-button
+        type="button"
+        data-testid="today-timer-btn"
+        (click)="openFocusTimer()"
+      >
+        <mat-icon>timer</mat-icon>
+        <span>Focus Timer</span>
+      </button>
+
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        data-testid="new-habit-btn"
+        (click)="openCreateHabit()"
+      >
+        <mat-icon>add</mat-icon>
+        <span>New Habit</span>
+      </button>
+    </div>
+  </div>
+
+  @if (offlineQueue.pendingCount() > 0) {
+    <div class="offline-sync-banner" role="status">
+      <div class="offline-sync-info">
+        <mat-icon aria-hidden="true">cloud_upload</mat-icon>
+        <span> {{ offlineQueue.pendingCount() }} offline check-in(s) waiting to sync. </span>
+      </div>
+      <button
+        mat-stroked-button
+        type="button"
+        [disabled]="offlineQueue.isSyncing()"
+        (click)="offlineQueue.flushPending()"
+      >
+        {{ offlineQueue.isSyncing() ? 'Syncing...' : 'Sync Now' }}
+      </button>
+    </div>
+  }
+
+  @if (isLoading()) {
+    <div class="loading-box">
+      <mat-spinner diameter="34"></mat-spinner>
+      <span>Loading today’s habits and rituals...</span>
+    </div>
+  } @else if (loadError()) {
+    <div class="app-error-banner" role="alert">
+      <span>{{ loadError() }}</span>
+      <button mat-stroked-button type="button" (click)="loadToday()">Retry</button>
+    </div>
+  } @else if (plan(); as p) {
+    <!-- KPI Summary Strip -->
+    <div class="kpi-strip">
+      <mat-card class="kpi-card">
+        <span class="kpi-label">Scheduled Today</span>
+        <strong class="kpi-value">
+          {{ p.summary.completedFullToday + p.summary.completedMinimumViableToday }} /
+          {{ p.summary.totalScheduledToday }}
+        </strong>
+        <span class="kpi-sub">{{ p.summary.remainingToday }} remaining</span>
+      </mat-card>
+      <mat-card class="kpi-card">
+        <span class="kpi-label">Full vs. Min Viable</span>
+        <strong class="kpi-value">
+          {{ p.summary.completedFullToday }} · {{ p.summary.completedMinimumViableToday }}
+        </strong>
+        <span class="kpi-sub">{{ p.summary.plannedSkipsToday }} planned skip(s)</span>
+      </mat-card>
+      <mat-card class="kpi-card">
+        <span class="kpi-label">30-Day Consistency</span>
+        <strong class="kpi-value"
+          >{{ p.summary.averageConsistency30Day | number: '1.0-0' }}%</strong
+        >
+        <span class="kpi-sub">{{ p.summary.neverMissTwiceCount }} recovery focus</span>
+      </mat-card>
+    </div>
+
+    <!-- Never Miss Twice Recovery Section -->
+    @if (p.neverMissTwiceHabits.length > 0) {
+      <section class="nmt-section" aria-label="Never Miss Twice Priority">
+        <div class="section-header-row">
+          <div class="section-title-with-icon">
+            <mat-icon class="warn-icon" aria-hidden="true">warning_amber</mat-icon>
+            <h2>Never Miss Twice — Priority Recovery</h2>
+          </div>
+          <span class="section-hint"
+            >One slip is noise; protecting today keeps the habit alive.</span
+          >
+        </div>
+        <div class="habits-grid">
+          @for (habit of p.neverMissTwiceHabits; track habit.id) {
+            <app-habit-check-in-card
+              [habit]="habit"
+              [busy]="busyHabitIds().has(habit.id)"
+              (logStatus)="onLogStatus($event)"
+              (incrementValue)="onIncrementValue($event)"
+              (openSlip)="openSlipDialog($event)"
+              (openTimer)="openFocusTimer($event)"
+              (openSos)="openSosRescue($event)"
+              (editHabit)="openEditHabit($event)"
+              (clearTodayLog)="onClearLog($event)"
+            />
+          }
+        </div>
+      </section>
+    }
+
+    <!-- Two-Column Workspace -->
+    <div class="today-columns">
+      <!-- Left Column: Rituals & Milestones / Timeline Ready -->
+      <div class="left-column">
+        <!-- Morning Plan Card -->
+        <mat-card class="ritual-card">
+          <div class="ritual-header">
+            <mat-icon aria-hidden="true">wb_sunny</mat-icon>
+            <h2>Morning Plan</h2>
+          </div>
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>What matters most today?</mat-label>
+            <textarea
+              matInput
+              rows="2"
+              [(ngModel)]="morningIntention"
+              placeholder="Set a clear, realistic intention..."
+            ></textarea>
+          </mat-form-field>
+
+          <div class="pulse-group">
+            <div class="pulse-row">
+              <span class="pulse-label">Energy</span>
+              <div class="pulse-chips" role="group" aria-label="Morning energy level">
+                @for (n of [1, 2, 3, 4, 5]; track n) {
+                  <button
+                    type="button"
+                    class="pulse-chip"
+                    [class.selected]="morningEnergyPulse() === n"
+                    (click)="morningEnergyPulse.set(n)"
+                  >
+                    {{ n }}
+                  </button>
+                }
+              </div>
+            </div>
+            <div class="pulse-row">
+              <span class="pulse-label">Mood</span>
+              <div class="pulse-chips" role="group" aria-label="Morning mood level">
+                @for (n of [1, 2, 3, 4, 5]; track n) {
+                  <button
+                    type="button"
+                    class="pulse-chip"
+                    [class.selected]="morningMoodPulse() === n"
+                    (click)="morningMoodPulse.set(n)"
+                  >
+                    {{ n }}
+                  </button>
+                }
+              </div>
+            </div>
+          </div>
+
+          <div class="ritual-actions">
+            <button
+              matButton="tonal"
+              type="button"
+              [disabled]="isSavingRitual()"
+              (click)="saveMorningRitual()"
+            >
+              Save Morning Plan
+            </button>
+          </div>
+        </mat-card>
+
+        <!-- Due Goal Milestones -->
+        @if (p.dueMilestones.length > 0) {
+          <mat-card class="milestones-card">
+            <div class="ritual-header">
+              <mat-icon aria-hidden="true">flag</mat-icon>
+              <h2>Due Milestones</h2>
+            </div>
+            <div class="milestones-list">
+              @for (m of p.dueMilestones; track m.milestoneId) {
+                <div class="milestone-row" [class.overdue]="m.isOverdue">
+                  <mat-checkbox [checked]="m.isCompleted" (change)="toggleMilestone(m)">
+                    <span class="ms-title">{{ m.title }}</span>
+                  </mat-checkbox>
+                  <span class="ms-meta">{{ m.goalTitle }} · Due {{ m.dueDate }}</span>
+                </div>
+              }
+            </div>
+          </mat-card>
+        }
+
+        <!-- Evening Reflection Card -->
+        <mat-card class="ritual-card">
+          <div class="ritual-header">
+            <mat-icon aria-hidden="true">nights_stay</mat-icon>
+            <h2>Evening Reflection</h2>
+          </div>
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>How did today go? Any friction to adjust?</mat-label>
+            <textarea
+              matInput
+              rows="2"
+              [(ngModel)]="eveningReflection"
+              placeholder="Note one win or friction point..."
+            ></textarea>
+          </mat-form-field>
+
+          <div class="pulse-group">
+            <div class="pulse-row">
+              <span class="pulse-label">Energy</span>
+              <div class="pulse-chips" role="group" aria-label="Evening energy level">
+                @for (n of [1, 2, 3, 4, 5]; track n) {
+                  <button
+                    type="button"
+                    class="pulse-chip"
+                    [class.selected]="eveningEnergyPulse() === n"
+                    (click)="eveningEnergyPulse.set(n)"
+                  >
+                    {{ n }}
+                  </button>
+                }
+              </div>
+            </div>
+            <div class="pulse-row">
+              <span class="pulse-label">Mood</span>
+              <div class="pulse-chips" role="group" aria-label="Evening mood level">
+                @for (n of [1, 2, 3, 4, 5]; track n) {
+                  <button
+                    type="button"
+                    class="pulse-chip"
+                    [class.selected]="eveningMoodPulse() === n"
+                    (click)="eveningMoodPulse.set(n)"
+                  >
+                    {{ n }}
+                  </button>
+                }
+              </div>
+            </div>
+          </div>
+
+          <div class="ritual-actions">
+            <button
+              matButton="tonal"
+              type="button"
+              [disabled]="isSavingRitual()"
+              (click)="saveEveningRitual()"
+            >
+              Save Reflection
+            </button>
+          </div>
+        </mat-card>
+      </div>
+
+      <!-- Right Column: Routines & Today Habits -->
+      <div class="right-column">
+        @if (p.routines.length === 0 && p.standaloneHabits.length === 0) {
+          <div class="empty-state-card">
+            <div class="empty-icon-wrap">
+              <mat-icon aria-hidden="true">track_changes</mat-icon>
+            </div>
+            <h3>No habits scheduled yet</h3>
+            <p>
+              Create your first habit with a Minimum Viable fallback, or organize goals and routine
+              stacks in the Goals workspace.
+            </p>
+            <div class="empty-actions">
+              <button mat-flat-button color="primary" type="button" (click)="openCreateHabit()">
+                <mat-icon>add</mat-icon>
+                <span>Create First Habit</span>
+              </button>
+              <a mat-stroked-button routerLink="/goals">Explore Goals</a>
+            </div>
+          </div>
+        }
+
+        @for (routine of p.routines; track routine.routineStackId) {
+          <section class="routine-group">
+            <div class="routine-group-header">
+              <div>
+                <h2 class="routine-title">{{ routine.name }}</h2>
+                <span class="routine-meta">
+                  {{ routine.completedCount }}/{{ routine.totalCount }} done ·
+                  {{ routine.totalEstimatedMinutes }} min
+                  @if (routine.preferredWindowStartLocal) {
+                    · {{ routine.preferredWindowStartLocal }}
+                  }
+                </span>
+              </div>
+              <button
+                matButton="tonal"
+                type="button"
+                data-testid="run-routine-btn"
+                (click)="openRoutineRunner(routine)"
+              >
+                <mat-icon>play_arrow</mat-icon>
+                <span>Run Routine</span>
+              </button>
+            </div>
+            <div class="habits-grid">
+              @for (habit of routine.habits; track habit.id) {
+                <app-habit-check-in-card
+                  [habit]="habit"
+                  [busy]="busyHabitIds().has(habit.id)"
+                  (logStatus)="onLogStatus($event)"
+                  (incrementValue)="onIncrementValue($event)"
+                  (openSlip)="openSlipDialog($event)"
+                  (openTimer)="openFocusTimer($event)"
+                  (openSos)="openSosRescue($event)"
+                  (editHabit)="openEditHabit($event)"
+                  (clearTodayLog)="onClearLog($event)"
+                />
+              }
+            </div>
+          </section>
+        }
+
+        @if (p.standaloneHabits.length > 0) {
+          <section class="standalone-group">
+            <h2 class="section-heading-plain">Daily &amp; Scheduled Habits</h2>
+            <div class="habits-grid">
+              @for (habit of p.standaloneHabits; track habit.id) {
+                <app-habit-check-in-card
+                  [habit]="habit"
+                  [busy]="busyHabitIds().has(habit.id)"
+                  (logStatus)="onLogStatus($event)"
+                  (incrementValue)="onIncrementValue($event)"
+                  (openSlip)="openSlipDialog($event)"
+                  (openTimer)="openFocusTimer($event)"
+                  (openSos)="openSosRescue($event)"
+                  (editHabit)="openEditHabit($event)"
+                  (clearTodayLog)="onClearLog($event)"
+                />
+              }
+            </div>
+          </section>
+        }
+
+        @if (p.unscheduledActiveHabits.length > 0) {
+          <section class="unscheduled-group">
+            <button type="button" mat-button (click)="showUnscheduled.set(!showUnscheduled())">
+              <mat-icon>{{ showUnscheduled() ? 'expand_less' : 'expand_more' }}</mat-icon>
+              <span>
+                Off-day / completed weekly habits ({{ p.unscheduledActiveHabits.length }})
+              </span>
+            </button>
+            @if (showUnscheduled()) {
+              <div class="habits-grid">
+                @for (habit of p.unscheduledActiveHabits; track habit.id) {
+                  <app-habit-check-in-card
+                    [habit]="habit"
+                    [compact]="true"
+                    [busy]="busyHabitIds().has(habit.id)"
+                    (logStatus)="onLogStatus($event)"
+                    (incrementValue)="onIncrementValue($event)"
+                    (openSlip)="openSlipDialog($event)"
+                    (openTimer)="openFocusTimer($event)"
+                    (openSos)="openSosRescue($event)"
+                    (editHabit)="openEditHabit($event)"
+                    (clearTodayLog)="onClearLog($event)"
+                  />
+                }
+              </div>
+            }
+          </section>
+        }
+      </div>
+    </div>
+  }
+</section>

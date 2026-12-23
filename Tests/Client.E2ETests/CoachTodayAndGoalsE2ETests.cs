@@ -1,0 +1,297 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+
+namespace App.Client.E2ETests;
+
+[TestClass]
+public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
+{
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task GoalsHabitsRoutinesTodayWorkflows_WorkEndToEndAndRenderCleanly()
+    {
+        await Page.SetViewportSizeAsync(1280, 800);
+        await RegisterAndLoginAsync();
+
+        // Wait for Today Hub to sync browser timezone and resolve user's local date
+        var token = await Page.EvaluateAsync<string?>("() => localStorage.getItem('coach-token')");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(token));
+        using var apiClient = new HttpClient { BaseAddress = new Uri(ServerUrl) };
+        apiClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            token
+        );
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Today");
+        var initialTodayJson = await apiClient.GetFromJsonAsync<JsonElement>("/api/today");
+        var localToday = DateOnly.Parse(initialTodayJson.GetProperty("localDate").GetString()!);
+
+        // 1. Navigate to Goals & Routines workspace and create a Goal + Milestone
+        await Page.Locator("nav.desktop-nav a[routerlink='/goals']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Goals, Habits & Routines");
+
+        await Page.GetByTestId("create-goal-btn").ClickAsync();
+        var goalDialog = Page.Locator("app-goal-dialog");
+        await Expect(goalDialog).ToBeVisibleAsync();
+        await goalDialog
+            .Locator("input[formcontrolname='title']")
+            .FillAsync("Run Half Marathon Comfortably");
+        await goalDialog.Locator("input[formcontrolname='targetValue']").FillAsync("100");
+        await goalDialog.Locator("input[formcontrolname='targetUnit']").FillAsync("miles");
+        await goalDialog
+            .Locator("input[formcontrolname='whyStatement']")
+            .FillAsync("Stay energized for long days and weekends");
+        await goalDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(goalDialog).Not.ToBeVisibleAsync();
+
+        var goalCard = Page.Locator(
+            "mat-card.goal-card",
+            new() { HasText = "Run Half Marathon Comfortably" }
+        );
+        await Expect(goalCard).ToBeVisibleAsync();
+
+        // Add a milestone due today so it surfaces on Today Hub
+        await goalCard.Locator("button", new() { HasText = "Milestone" }).ClickAsync();
+        var msDialog = Page.Locator("app-milestone-dialog");
+        await Expect(msDialog).ToBeVisibleAsync();
+        await msDialog
+            .Locator("input[formcontrolname='title']")
+            .FillAsync("Schedule Saturday 5K pace test");
+        await msDialog
+            .Locator("input[formcontrolname='dueDate']")
+            .FillAsync(localToday.ToString("yyyy-MM-dd"));
+        await msDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(msDialog).Not.ToBeVisibleAsync();
+        await Expect(goalCard).ToContainTextAsync("Schedule Saturday 5K pace test");
+
+        // 2. Create a Quantitative habit linked via New Habit button in Goals workspace
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        var habitDialog = Page.Locator("app-habit-dialog");
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Hydrate Daily");
+        await habitDialog.Locator("mat-select[formcontrolname='kind']").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Quantitative" }).ClickAsync();
+        await habitDialog.Locator("input[formcontrolname='targetValue']").FillAsync("8");
+        await habitDialog.Locator("input[formcontrolname='targetUnit']").FillAsync("glasses");
+        await habitDialog
+            .Locator("input[formcontrolname='minimumViableTitle']")
+            .FillAsync("4 glasses before 3pm");
+        await habitDialog
+            .Locator("input[formcontrolname='cueText']")
+            .FillAsync("Keep water bottle on desk");
+
+        await Page.WaitForTimeoutAsync(220);
+        await CaptureVisualQaAsync("04-habit-dialog-desktop-light", fullPage: false);
+
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        // Create a QuitAvoid habit with daily cap
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog
+            .Locator("input[formcontrolname='title']")
+            .FillAsync("Limit Caffeine Intake");
+        await habitDialog.Locator("mat-select[formcontrolname='kind']").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Quit / Avoid" }).ClickAsync();
+        await habitDialog.Locator("input[formcontrolname='maxAllowedValue']").FillAsync("2");
+        await habitDialog.Locator("input[formcontrolname='targetUnit']").FillAsync("cups");
+        await habitDialog
+            .Locator("input[formcontrolname='whyStatement']")
+            .FillAsync("Protect deep sleep without crashing at 3pm");
+        await habitDialog
+            .Locator("input[formcontrolname='ifThenPlan']")
+            .FillAsync("If craving coffee after 1pm, steep peppermint tea instead.");
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        // Create a Build habit with Minimum Viable fallback + Routine Stack (started yesterday so yesterday's miss activates Never Miss Twice)
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog
+            .Locator("input[formcontrolname='title']")
+            .FillAsync("Morning Run & Stretch");
+        await habitDialog
+            .Locator("input[formcontrolname='startDate']")
+            .FillAsync(localToday.AddDays(-1).ToString("yyyy-MM-dd"));
+        await habitDialog
+            .Locator("input[formcontrolname='minimumViableTitle']")
+            .FillAsync("10-min brisk walk");
+        await habitDialog
+            .Locator("input[formcontrolname='cueText']")
+            .FillAsync("Right after lacing shoes");
+        await habitDialog
+            .Locator("input[formcontrolname='whyStatement']")
+            .FillAsync("Clear head before opening work chat");
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        // Capture /goals in Light mode (Desktop)
+        await CaptureVisualQaAsync("02-goals-desktop-light");
+
+        // Switch to Routines tab and create a Routine Stack with Morning Run & Stretch
+        await Page.Locator(".mat-mdc-tab", new() { HasText = "Routines" }).ClickAsync();
+        await Page.Locator("button", new() { HasText = "New Routine Stack" }).ClickAsync();
+        var routineDialog = Page.Locator("app-routine-stack-dialog");
+        await Expect(routineDialog).ToBeVisibleAsync();
+        await routineDialog.Locator("input[formcontrolname='name']").FillAsync("Morning Launchpad");
+        await routineDialog
+            .Locator("button.add-habit-chip", new() { HasText = "Morning Run & Stretch" })
+            .ClickAsync();
+        await routineDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(routineDialog).Not.ToBeVisibleAsync();
+        await Expect(Page.Locator("body")).ToContainTextAsync("Morning Launchpad");
+
+        // 3. Seed yesterday's Missed log on "Morning Run & Stretch" to exercise Never Miss Twice
+        var habitsList = await apiClient.GetFromJsonAsync<JsonElement>("/api/habits");
+        string? morningRunId = null;
+        foreach (var item in habitsList.EnumerateArray())
+        {
+            if (item.GetProperty("title").GetString() == "Morning Run & Stretch")
+            {
+                morningRunId = item.GetProperty("id").GetString();
+                break;
+            }
+        }
+        Assert.IsNotNull(morningRunId);
+
+        var yesterday = localToday.AddDays(-1).ToString("yyyy-MM-dd");
+        var missedResp = await apiClient.PostAsJsonAsync(
+            $"/api/habits/{morningRunId}/logs",
+            new { localDate = yesterday, status = "Missed" }
+        );
+        missedResp.EnsureSuccessStatusCode();
+
+        // 4. Return to Today Hub and verify Never Miss Twice banner, Routine Stack, and Habits
+        await Page.Locator("nav.desktop-nav a[routerlink='/today']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Today");
+        await Expect(Page.Locator(".nmt-section")).ToBeVisibleAsync();
+        await Expect(Page.Locator(".nmt-section")).ToContainTextAsync("Morning Run & Stretch");
+        await Expect(Page.Locator("body")).ToContainTextAsync("Morning Launchpad");
+        await Expect(Page.Locator("body")).ToContainTextAsync("Hydrate Daily");
+        await Expect(Page.Locator("body")).ToContainTextAsync("Limit Caffeine Intake");
+        await Expect(Page.Locator("body")).ToContainTextAsync("Schedule Saturday 5K pace test");
+
+        // Capture populated Today Hub before actions (Desktop Light)
+        await CaptureVisualQaAsync("01-today-desktop-light");
+
+        // Exercise interactive check-ins:
+        // a) Minimum Viable on Morning Run & Stretch
+        var runCard = Page.Locator(
+            ".habits-grid app-habit-check-in-card",
+            new() { HasText = "Morning Run & Stretch" }
+        ).First;
+        await runCard.Locator("button", new() { HasText = "Min Viable" }).ClickAsync();
+        await Expect(runCard.Locator(".status-pill")).ToContainTextAsync("Min Viable");
+
+        // b) Increment Quantitative habit
+        var waterCard = Page.Locator(
+            "app-habit-check-in-card",
+            new() { HasText = "Hydrate Daily" }
+        );
+        await waterCard.Locator("button", new() { HasText = "+1" }).First.ClickAsync();
+        await Expect(waterCard).ToContainTextAsync("1");
+
+        // c) Open Slip log dialog on Limit Caffeine Intake
+        var caffeineCard = Page.Locator(
+            "app-habit-check-in-card",
+            new() { HasText = "Limit Caffeine Intake" }
+        );
+        await caffeineCard.Locator("button", new() { HasText = "Slip" }).ClickAsync();
+        var slipDialog = Page.Locator("app-slip-log-dialog");
+        await Expect(slipDialog).ToBeVisibleAsync();
+        await slipDialog
+            .Locator("button.reason-chip", new() { HasText = "Too tired" })
+            .ClickAsync();
+        await slipDialog
+            .Locator("textarea[formcontrolname='note']")
+            .FillAsync("Long deploy afternoon");
+        await slipDialog.Locator("button", new() { HasText = "Save Slip Log" }).ClickAsync();
+        await Expect(slipDialog).Not.ToBeVisibleAsync();
+        await Expect(caffeineCard.Locator(".status-pill")).ToContainTextAsync("Slipped");
+
+        // d) Save Morning Intention + Pulses and verify persistence after reload
+        await Page.Locator("textarea[placeholder*='Set a clear']")
+            .FillAsync("Protect deep focus block before noon");
+        await Page.Locator("div[aria-label='Morning energy level'] button", new() { HasText = "4" })
+            .ClickAsync();
+        await Page.Locator("div[aria-label='Morning mood level'] button", new() { HasText = "5" })
+            .ClickAsync();
+        await Page.Locator("button", new() { HasText = "Save Morning Plan" }).ClickAsync();
+        await Expect(
+                Page.Locator(
+                    ".mat-mdc-snack-bar-container",
+                    new() { HasText = "Morning plan saved" }
+                )
+            )
+            .ToBeVisibleAsync();
+
+        await Page.ReloadAsync();
+        await Expect(Page.Locator("textarea[placeholder*='Set a clear']"))
+            .ToHaveValueAsync("Protect deep focus block before noon");
+
+        // e) Open Focus Timer dialog, start countdown, verify top-bar pill and screenshot
+        await Page.GetByTestId("today-timer-btn").ClickAsync();
+        var timerDialog = Page.Locator("app-focus-timer-dialog");
+        await Expect(timerDialog).ToBeVisibleAsync();
+        await timerDialog.GetByTestId("focus-timer-start-btn").ClickAsync();
+        await Page.WaitForTimeoutAsync(220);
+        await CaptureVisualQaAsync("05-focus-timer-desktop-light", fullPage: false);
+        await Expect(Page.Locator(".active-timer-nav-pill")).ToBeVisibleAsync();
+        await timerDialog.Locator("button.close-btn").ClickAsync();
+        await Expect(timerDialog).Not.ToBeVisibleAsync();
+
+        // f) Open SOS Rescue dialog and verify guidance + timer + Why
+        await Page.GetByTestId("today-sos-btn").ClickAsync();
+        var sosDialog = Page.Locator("app-sos-rescue-dialog");
+        await Expect(sosDialog).ToBeVisibleAsync();
+        await Expect(sosDialog).ToContainTextAsync("Pause");
+        await Page.WaitForTimeoutAsync(220);
+        await CaptureVisualQaAsync("06-sos-rescue-desktop-light", fullPage: false);
+        await sosDialog.Locator("button.close-btn").ClickAsync();
+        await Expect(sosDialog).Not.ToBeVisibleAsync();
+
+        // 5. Visit Coach Preferences and save persona update
+        await Page.Locator("button.user-profile-btn").ClickAsync();
+        await Page.Locator("button[role='menuitem']", new() { HasText = "Coach Preferences" })
+            .ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/settings.*"));
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Coach Preferences");
+        await Page.Locator("button.persona-card", new() { HasText = "Analytical" }).ClickAsync();
+        await Page.Locator("button", new() { HasText = "Save Coach Preferences" }).ClickAsync();
+        await Expect(Page.Locator(".mat-mdc-snack-bar-container", new() { HasText = "saved" }))
+            .ToBeVisibleAsync();
+        await CaptureVisualQaAsync("03-settings-desktop-light");
+
+        // 6. Toggle Dark Theme and verify Desktop & Mobile 360x800 visual cleanliness
+        await Page.Locator("button[aria-label*='Theme:']").First.ClickAsync();
+        await Page.Locator("button[role='menuitem']", new() { HasText = "Dark" }).ClickAsync();
+        await Page.Locator("nav.desktop-nav a[routerlink='/today']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Today");
+        await CaptureVisualQaAsync("07-today-desktop-dark");
+
+        await Page.SetViewportSizeAsync(360, 800);
+        await Page.WaitForTimeoutAsync(200);
+        var mobileOverflowToday = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(mobileOverflowToday, "Today Hub overflowed horizontally at 360x800.");
+        await CaptureVisualQaAsync("08-today-mobile-360-dark");
+
+        // Switch to Light on Mobile and capture /today and /goals
+        await Page.Locator("button[aria-label*='Theme:']").First.ClickAsync();
+        await Page.Locator("button[role='menuitem']", new() { HasText = "Light" }).ClickAsync();
+        await Page.WaitForTimeoutAsync(150);
+        await CaptureVisualQaAsync("09-today-mobile-360-light");
+
+        await Page.Locator("nav.mobile-bottom-nav a[routerlink='/goals']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Goals");
+        var mobileOverflowGoals = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(mobileOverflowGoals, "Goals workspace overflowed horizontally at 360x800.");
+        await CaptureVisualQaAsync("10-goals-mobile-360-light");
+    }
+}

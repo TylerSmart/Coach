@@ -1,0 +1,431 @@
+<section class="goals-page">
+  <div class="page-header">
+    <div class="header-titles">
+      <h1 class="page-title">Goals, Habits &amp; Routines</h1>
+      <p class="page-subtitle">
+        Organize long-term goals with milestones, recurring habits, routine stacks, and rest passes.
+      </p>
+    </div>
+
+    <div class="header-actions">
+      <button
+        mat-stroked-button
+        type="button"
+        data-testid="create-goal-btn"
+        (click)="openGoalDialog()"
+      >
+        <mat-icon>flag</mat-icon>
+        <span>New Goal</span>
+      </button>
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        data-testid="create-habit-btn"
+        (click)="openHabitDialog()"
+      >
+        <mat-icon>add</mat-icon>
+        <span>New Habit</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Filter Bar -->
+  <div class="filter-bar">
+    <mat-form-field appearance="outline" class="search-field compact-mat-field">
+      <mat-label>Filter goals or habits</mat-label>
+      <mat-icon matPrefix aria-hidden="true">search</mat-icon>
+      <input
+        matInput
+        [ngModel]="searchQuery()"
+        (ngModelChange)="searchQuery.set($event)"
+        placeholder="Search by title or area..."
+      />
+    </mat-form-field>
+
+    <div class="area-chips" role="group" aria-label="Filter by Life Area">
+      <button
+        type="button"
+        class="filter-chip"
+        [class.active]="selectedAreaId() === null"
+        (click)="selectedAreaId.set(null)"
+      >
+        All Areas
+      </button>
+      @for (area of lifeAreas(); track area.id) {
+        <button
+          type="button"
+          class="filter-chip"
+          [class.active]="selectedAreaId() === area.id"
+          (click)="selectedAreaId.set(selectedAreaId() === area.id ? null : area.id)"
+        >
+          <mat-icon aria-hidden="true">{{ area.iconName }}</mat-icon>
+          <span>{{ area.name }}</span>
+        </button>
+      }
+    </div>
+  </div>
+
+  @if (isLoading()) {
+    <div class="loading-box">
+      <mat-spinner diameter="32"></mat-spinner>
+      <span>Loading workspace...</span>
+    </div>
+  } @else {
+    <mat-tab-group
+      [selectedIndex]="selectedTab()"
+      (selectedIndexChange)="selectedTab.set($event)"
+      animationDuration="150ms"
+    >
+      <!-- Goals Tab -->
+      <mat-tab [label]="'Goals (' + filteredGoals().length + ')'">
+        <div class="tab-body">
+          @if (filteredGoals().length === 0) {
+            <div class="empty-state-card">
+              <div class="empty-icon-wrap">
+                <mat-icon aria-hidden="true">flag</mat-icon>
+              </div>
+              <h3>No goals yet</h3>
+              <p>Create a goal with milestones or link recurring habits to track real momentum.</p>
+              <button mat-flat-button color="primary" type="button" (click)="openGoalDialog()">
+                <mat-icon>add</mat-icon>
+                <span>Create Goal</span>
+              </button>
+            </div>
+          } @else {
+            <div class="cards-grid">
+              @for (goal of filteredGoals(); track goal.id) {
+                <mat-card class="goal-card" [attr.data-testid]="'goal-card-' + goal.id">
+                  <div class="card-head">
+                    <div class="badges-row">
+                      @if (goal.lifeAreaName) {
+                        <span class="pill-chip">
+                          <mat-icon aria-hidden="true">{{
+                            goal.lifeAreaIcon || 'category'
+                          }}</mat-icon>
+                          {{ goal.lifeAreaName }}
+                        </span>
+                      }
+                      <span class="pill-chip">{{ goal.status }}</span>
+                    </div>
+                    <div class="card-btns">
+                      <button
+                        mat-icon-button
+                        type="button"
+                        class="compact-icon-btn"
+                        aria-label="Edit goal"
+                        (click)="openGoalDialog(goal)"
+                      >
+                        <mat-icon>edit</mat-icon>
+                      </button>
+                      <button
+                        mat-icon-button
+                        type="button"
+                        class="compact-icon-btn btn-destructive-icon"
+                        aria-label="Delete goal"
+                        (click)="deleteGoal(goal)"
+                      >
+                        <mat-icon>delete</mat-icon>
+                      </button>
+                    </div>
+                  </div>
+
+                  <h3 class="card-title">{{ goal.title }}</h3>
+                  @if (goal.whyStatement) {
+                    <p class="card-why">Why: {{ goal.whyStatement }}</p>
+                  }
+
+                  <div class="progress-block">
+                    <div class="progress-labels">
+                      <span>Progress</span>
+                      <strong>{{ goal.progressPercent | number: '1.0-0' }}%</strong>
+                    </div>
+                    <mat-progress-bar
+                      mode="determinate"
+                      [value]="goal.progressPercent"
+                    ></mat-progress-bar>
+                  </div>
+
+                  <div class="sub-section">
+                    <div class="sub-header">
+                      <span
+                        >Milestones ({{ goal.completedMilestoneCount }}/{{
+                          goal.totalMilestoneCount
+                        }})</span
+                      >
+                      <button mat-button type="button" (click)="openMilestoneDialog(goal)">
+                        <mat-icon>add</mat-icon>
+                        <span>Milestone</span>
+                      </button>
+                    </div>
+                    @for (m of goal.milestones; track m.id) {
+                      <div class="ms-item">
+                        <mat-checkbox [checked]="m.isCompleted" (change)="toggleMilestone(m)">
+                          <span [class.completed-text]="m.isCompleted">{{ m.title }}</span>
+                        </mat-checkbox>
+                        <div class="ms-actions">
+                          <button
+                            mat-icon-button
+                            type="button"
+                            class="compact-icon-btn"
+                            aria-label="Edit milestone"
+                            (click)="openMilestoneDialog(goal, m)"
+                          >
+                            <mat-icon>edit</mat-icon>
+                          </button>
+                          <button
+                            mat-icon-button
+                            type="button"
+                            class="compact-icon-btn"
+                            aria-label="Delete milestone"
+                            (click)="deleteMilestone(goal, m)"
+                          >
+                            <mat-icon>close</mat-icon>
+                          </button>
+                        </div>
+                      </div>
+                    }
+                  </div>
+
+                  <div class="sub-section">
+                    <div class="sub-header">
+                      <span>Linked Habits ({{ goal.linkedHabits.length }})</span>
+                      <button
+                        mat-button
+                        type="button"
+                        (click)="openHabitDialog(undefined, goal.id)"
+                      >
+                        <mat-icon>add</mat-icon>
+                        <span>Habit</span>
+                      </button>
+                    </div>
+                    <div class="linked-chips">
+                      @for (lh of goal.linkedHabits; track lh.id) {
+                        <span class="pill-chip">
+                          {{ lh.title }} · {{ lh.consistency30Day | number: '1.0-0' }}%
+                        </span>
+                      }
+                    </div>
+                  </div>
+                </mat-card>
+              }
+            </div>
+          }
+        </div>
+      </mat-tab>
+
+      <!-- Habits Tab -->
+      <mat-tab [label]="'Habits (' + filteredHabits().length + ')'">
+        <div class="tab-body">
+          <div class="kind-filters">
+            @for (k of [null, 'Build', 'Quantitative', 'QuitAvoid']; track k) {
+              <button
+                type="button"
+                class="filter-chip"
+                [class.active]="selectedKindFilter() === k"
+                (click)="selectedKindFilter.set($any(k))"
+              >
+                {{ k ?? 'All Kinds' }}
+              </button>
+            }
+          </div>
+
+          <div class="cards-grid">
+            @for (habit of filteredHabits(); track habit.id) {
+              <mat-card class="item-card" [attr.data-testid]="'workspace-habit-' + habit.id">
+                <div class="card-head">
+                  <div class="badges-row">
+                    <span class="pill-chip">{{ habit.kind }}</span>
+                    <span class="pill-chip">{{ habit.cadenceType }}</span>
+                  </div>
+                  <div class="card-btns">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="compact-icon-btn"
+                      aria-label="Edit habit"
+                      (click)="openHabitDialog(habit)"
+                    >
+                      <mat-icon>edit</mat-icon>
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="compact-icon-btn btn-destructive-icon"
+                      aria-label="Delete habit"
+                      (click)="deleteHabit(habit)"
+                    >
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  </div>
+                </div>
+                <h3 class="card-title">{{ habit.title }}</h3>
+                @if (habit.minimumViableTitle) {
+                  <p class="card-meta">Min viable: {{ habit.minimumViableTitle }}</p>
+                }
+                @if (habit.ifThenPlan) {
+                  <p class="card-meta">If-Then: {{ habit.ifThenPlan }}</p>
+                }
+                <div class="stats-line">
+                  <span
+                    >{{ habit.adherence.rolling30DayConsistency | number: '1.0-0' }}% (30d)</span
+                  >
+                  <span>Strength {{ habit.adherence.habitStrength | number: '1.0-0' }}</span>
+                  <span>Streak {{ habit.adherence.currentStreak }}</span>
+                </div>
+              </mat-card>
+            }
+          </div>
+        </div>
+      </mat-tab>
+
+      <!-- Routines Tab -->
+      <mat-tab [label]="'Routines (' + routines().length + ')'">
+        <div class="tab-body">
+          <div class="tab-toolbar">
+            <button mat-flat-button color="primary" type="button" (click)="openRoutineDialog()">
+              <mat-icon>add</mat-icon>
+              <span>New Routine Stack</span>
+            </button>
+          </div>
+          <div class="cards-grid">
+            @for (routine of routines(); track routine.id) {
+              <mat-card class="item-card">
+                <div class="card-head">
+                  <span class="pill-chip">{{ routine.totalEstimatedMinutes }} min total</span>
+                  <div class="card-btns">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="compact-icon-btn"
+                      aria-label="Edit routine"
+                      (click)="openRoutineDialog(routine)"
+                    >
+                      <mat-icon>edit</mat-icon>
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="compact-icon-btn btn-destructive-icon"
+                      aria-label="Delete routine"
+                      (click)="deleteRoutine(routine)"
+                    >
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  </div>
+                </div>
+                <h3 class="card-title">{{ routine.name }}</h3>
+                @if (routine.description) {
+                  <p class="card-meta">{{ routine.description }}</p>
+                }
+                <ol class="routine-steps">
+                  @for (step of routine.habits; track step.habitId) {
+                    <li>{{ step.title }} ({{ step.estimatedMinutes }}m)</li>
+                  }
+                </ol>
+                @if (routine.habits.length > 0) {
+                  <button matButton="tonal" type="button" (click)="runRoutine(routine)">
+                    <mat-icon>play_arrow</mat-icon>
+                    <span>Run Guided Routine</span>
+                  </button>
+                }
+              </mat-card>
+            }
+          </div>
+        </div>
+      </mat-tab>
+
+      <!-- Life Areas & Vacation Passes Tab -->
+      <mat-tab label="Areas &amp; Rest Passes">
+        <div class="tab-body split-sections">
+          <div class="sub-panel">
+            <div class="sub-header">
+              <h2>Life Areas</h2>
+              <button mat-stroked-button type="button" (click)="openLifeAreaDialog()">
+                <mat-icon>add</mat-icon>
+                <span>Add Area</span>
+              </button>
+            </div>
+            <div class="list-stack">
+              @for (area of lifeAreas(); track area.id) {
+                <div class="list-row">
+                  <div class="list-row-left">
+                    <mat-icon aria-hidden="true">{{ area.iconName }}</mat-icon>
+                    <div>
+                      <strong>{{ area.name }}</strong>
+                      <span class="row-sub">
+                        {{ area.activeGoalCount }} goals · {{ area.activeHabitCount }} habits
+                      </span>
+                    </div>
+                  </div>
+                  <div class="card-btns">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="compact-icon-btn"
+                      aria-label="Edit life area"
+                      (click)="openLifeAreaDialog(area)"
+                    >
+                      <mat-icon>edit</mat-icon>
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="compact-icon-btn btn-destructive-icon"
+                      aria-label="Delete life area"
+                      (click)="deleteLifeArea(area)"
+                    >
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-header">
+              <h2>Vacation / Rest Passes</h2>
+              <button mat-stroked-button type="button" (click)="openVacationPassDialog()">
+                <mat-icon>beach_access</mat-icon>
+                <span>New Pass</span>
+              </button>
+            </div>
+            <div class="list-stack">
+              @if (vacationPasses().length === 0) {
+                <p class="row-sub">No planned rest passes yet.</p>
+              }
+              @for (pass of vacationPasses(); track pass.id) {
+                <div class="list-row">
+                  <div class="list-row-left">
+                    <mat-icon aria-hidden="true">beach_access</mat-icon>
+                    <div>
+                      <strong>{{ pass.title }}</strong>
+                      <span class="row-sub">
+                        {{ pass.startDate }} → {{ pass.endDate }} ·
+                        {{
+                          pass.appliesToAllHabits
+                            ? 'All habits'
+                            : pass.habitIds.length + ' habit(s)'
+                        }}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="compact-icon-btn btn-destructive-icon"
+                    aria-label="Delete vacation pass"
+                    (click)="deleteVacationPass(pass)"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+      </mat-tab>
+    </mat-tab-group>
+  }
+</section>

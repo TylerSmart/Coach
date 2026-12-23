@@ -27,8 +27,6 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<UserNotificationPreference> UserNotificationPreferences =>
         Set<UserNotificationPreference>();
 
-    public DbSet<TodoItem> TodoItems => Set<TodoItem>();
-
     public DbSet<UserCoachPreferences> UserCoachPreferences => Set<UserCoachPreferences>();
 
     public DbSet<LifeArea> LifeAreas => Set<LifeArea>();

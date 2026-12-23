@@ -1,0 +1,14 @@
+.area-dialog-container {
+  display: flex;
+  flex-direction: column;
+}
+
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.full-width {
+  width: 100%;
+}

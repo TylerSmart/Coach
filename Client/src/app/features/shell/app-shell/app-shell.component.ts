@@ -18,6 +18,9 @@ import { filter, map, startWith } from 'rxjs';
 import { APP_BRAND_ICON, APP_BRAND_MARK_SRC, APP_NAME } from '../../../app.branding';
 import { AccountService } from '../../../core/services/account/account.service';
 import { AuthService } from '../../../core/services/auth/auth.service';
+import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
+import { FocusTimerService } from '../../../core/services/focus-timer/focus-timer.service';
+import { OfflineCheckInQueueService } from '../../../core/services/offline-queue/offline-check-in-queue.service';
 import { PwaService } from '../../../core/services/pwa/pwa.service';
 import { ThemeMode, ThemeService } from '../../../core/services/theme/theme.service';
 import { NotificationBellComponent } from '../../notifications/notification-bell/notification-bell.component';
@@ -73,6 +76,9 @@ export class AppShellComponent {
   protected readonly authService = inject(AuthService);
   protected readonly themeService = inject(ThemeService);
   protected readonly pwaService = inject(PwaService);
+  protected readonly timerService = inject(FocusTimerService);
+  protected readonly offlineQueue = inject(OfflineCheckInQueueService);
+  protected readonly realtimeService = inject(CoachRealtimeService);
   private readonly dialog = inject(MatDialog);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -132,6 +138,24 @@ export class AppShellComponent {
       position: { top: 'min(8vh, 64px)' },
       panelClass: 'search-dialog-panel',
       autoFocus: false,
+    });
+  }
+
+  async openFocusTimer(): Promise<void> {
+    const { FocusTimerDialogComponent } =
+      await import('../../today/focus-timer-dialog/focus-timer-dialog.component');
+    this.dialog.open(FocusTimerDialogComponent, {
+      width: '440px',
+      maxWidth: '95vw',
+    });
+  }
+
+  async openSosRescue(): Promise<void> {
+    const { SosRescueDialogComponent } =
+      await import('../../today/sos-rescue-dialog/sos-rescue-dialog.component');
+    this.dialog.open(SosRescueDialogComponent, {
+      width: '540px',
+      maxWidth: '95vw',
     });
   }
 

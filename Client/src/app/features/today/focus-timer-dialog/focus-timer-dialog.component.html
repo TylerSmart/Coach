@@ -1,0 +1,150 @@
+<div class="timer-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">timer</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">Focus Timer</h2>
+        <p class="dialog-subtitle">
+          {{
+            timerService.session()?.habitTitle ?? data?.habit?.title ?? data?.title ?? 'Deep Focus'
+          }}
+        </p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close focus timer"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content">
+    @if (!timerService.isActive()) {
+      <div class="setup-pane">
+        <div class="mode-pills" role="group" aria-label="Timer mode">
+          @for (mode of ['Countdown', 'Stopwatch', 'Pomodoro']; track mode) {
+            <button
+              type="button"
+              class="mode-pill"
+              [class.active]="selectedMode() === mode"
+              (click)="selectedMode.set($any(mode))"
+            >
+              {{ mode }}
+            </button>
+          }
+        </div>
+
+        @if (selectedMode() === 'Countdown') {
+          <mat-form-field appearance="outline" class="duration-field">
+            <mat-label>Minutes</mat-label>
+            <input matInput type="number" min="1" max="240" [(ngModel)]="customMinutes" />
+          </mat-form-field>
+        } @else if (selectedMode() === 'Pomodoro') {
+          <p class="mode-note">25 minutes focused work · 5 minutes recovery break.</p>
+        } @else {
+          <p class="mode-note">Open-ended stopwatch tracking your elapsed session time.</p>
+        }
+
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          class="start-btn"
+          data-testid="focus-timer-start-btn"
+          (click)="startOrSwitch()"
+        >
+          <mat-icon>play_arrow</mat-icon>
+          <span>Start Focus Session</span>
+        </button>
+      </div>
+    } @else {
+      @let active = timerService.session()!;
+      <div class="active-pane">
+        <div class="ring-wrap">
+          <svg viewBox="0 0 160 160" class="progress-ring" aria-hidden="true">
+            <circle class="ring-track" cx="80" cy="80" r="66"></circle>
+            <circle
+              class="ring-fill"
+              cx="80"
+              cy="80"
+              r="66"
+              [style.stroke-dasharray]="414.69"
+              [style.stroke-dashoffset]="strokeDashoffset()"
+            ></circle>
+          </svg>
+          <div class="ring-center">
+            <span class="clock-text" data-testid="focus-timer-clock">
+              {{ timerService.formattedClock() }}
+            </span>
+            <span class="mode-sub">
+              {{ active.mode === 'Pomodoro' ? active.pomodoroPhase : active.mode }}
+            </span>
+          </div>
+        </div>
+
+        @if (active.wakeLockActive) {
+          <div class="wakelock-pill">
+            <mat-icon aria-hidden="true">visibility</mat-icon>
+            <span>Screen stays awake</span>
+          </div>
+        }
+
+        <div class="timer-controls">
+          @if (active.state === 'running') {
+            <button matButton="tonal" type="button" (click)="timerService.pause()">
+              <mat-icon>pause</mat-icon>
+              <span>Pause</span>
+            </button>
+          } @else {
+            <button mat-flat-button color="primary" type="button" (click)="timerService.resume()">
+              <mat-icon>play_arrow</mat-icon>
+              <span>Resume</span>
+            </button>
+          }
+          @if (active.mode !== 'Stopwatch') {
+            <button mat-stroked-button type="button" (click)="timerService.addMinutes(5)">
+              +5 min
+            </button>
+          }
+          <button mat-stroked-button type="button" (click)="timerService.reset()">
+            <mat-icon>replay</mat-icon>
+            <span>Reset</span>
+          </button>
+        </div>
+      </div>
+    }
+  </mat-dialog-content>
+
+  <mat-dialog-actions class="dialog-actions" align="end">
+    @if (timerService.isActive()) {
+      <button mat-button type="button" (click)="timerService.stopAndClear()">Discard</button>
+      @if (targetHabit() || timerService.session()?.habitId) {
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="isLogging()"
+          (click)="finishAndLog('MinimumViable')"
+        >
+          Log Min Viable
+        </button>
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="isLogging()"
+          (click)="finishAndLog('Full')"
+        >
+          Finish &amp; Log Done
+        </button>
+      }
+    } @else {
+      <button mat-button type="button" (click)="close()">Close</button>
+    }
+  </mat-dialog-actions>
+</div>

@@ -1,0 +1,141 @@
+<div class="sos-dialog-container" data-testid="sos-rescue-dialog">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">shield</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">SOS Rescue Mode</h2>
+        <p class="dialog-subtitle">Pause, shrink the bar, and avoid breaking twice.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close SOS rescue"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content">
+    @if (habits().length > 0) {
+      <mat-form-field appearance="outline" class="full-width compact-mat-field">
+        <mat-label>Which habit needs backup?</mat-label>
+        <mat-select
+          [value]="selectedHabitId()"
+          (selectionChange)="onHabitSelectionChange($event.value)"
+        >
+          @for (habit of habits(); track habit.id) {
+            <mat-option [value]="habit.id">{{ habit.title }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    }
+
+    @if (isLoading()) {
+      <div class="loading-box">
+        <mat-spinner diameter="28"></mat-spinner>
+        <span>Loading rescue playbook...</span>
+      </div>
+    } @else if (context(); as ctx) {
+      <div class="guidance-card">
+        <div class="guidance-stats">
+          <span>{{ ctx.consistency30Day | number: '1.0-0' }}% 30d consistency</span>
+          <span>·</span>
+          <span>{{ ctx.currentStreak }} streak</span>
+          @if (ctx.goalTitle) {
+            <span>· Goal: {{ ctx.goalTitle }}</span>
+          }
+        </div>
+        <p class="guidance-text">{{ ctx.deterministicGuidance }}</p>
+      </div>
+
+      @if (ctx.whyStatement || ctx.ifThenPlan) {
+        <div class="anchor-cards">
+          @if (ctx.whyStatement) {
+            <div class="anchor-box">
+              <span class="anchor-label">Your "Why"</span>
+              <p>{{ ctx.whyStatement }}</p>
+            </div>
+          }
+          @if (ctx.ifThenPlan) {
+            <div class="anchor-box">
+              <span class="anchor-label">If-Then Plan</span>
+              <p>{{ ctx.ifThenPlan }}</p>
+            </div>
+          }
+        </div>
+      }
+
+      <div class="pause-timer-card">
+        <div class="pause-header">
+          <span class="pause-title">Urge-Surfing Pause Timer</span>
+          <div class="pause-presets">
+            @for (mins of [2, 3, 5]; track mins) {
+              <button
+                type="button"
+                class="preset-chip"
+                [class.active]="pauseDurationSeconds() === mins * 60"
+                (click)="setPausePreset(mins)"
+              >
+                {{ mins }}m
+              </button>
+            }
+          </div>
+        </div>
+        <div class="pause-clock-row">
+          <span class="pause-clock" data-testid="sos-pause-clock">{{ formattedPause() }}</span>
+          <button matButton="tonal" type="button" (click)="togglePauseTimer()">
+            <mat-icon>{{ pauseRunning() ? 'pause' : 'play_arrow' }}</mat-icon>
+            <span>{{ pauseRunning() ? 'Pause' : 'Start Pause' }}</span>
+          </button>
+        </div>
+      </div>
+    }
+  </mat-dialog-content>
+
+  <mat-dialog-actions class="dialog-actions" align="end">
+    @if (context()?.habitId) {
+      <button
+        mat-button
+        class="btn-destructive-text"
+        type="button"
+        [disabled]="isSubmitting()"
+        (click)="openSlipHonestly()"
+      >
+        Log Slip Honestly
+      </button>
+      @if (context()?.habitKind !== 'QuitAvoid') {
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="isSubmitting()"
+          data-testid="sos-min-viable-btn"
+          (click)="doMinimumViable()"
+        >
+          <mat-icon>compress</mat-icon>
+          <span>Do Min Viable</span>
+        </button>
+      } @else {
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="isSubmitting()"
+          (click)="rodeItOut()"
+        >
+          <mat-icon>verified</mat-icon>
+          <span>I Rode It Out</span>
+        </button>
+      }
+    } @else {
+      <button mat-flat-button color="primary" type="button" (click)="rodeItOut()">
+        I Rode It Out
+      </button>
+    }
+  </mat-dialog-actions>
+</div>

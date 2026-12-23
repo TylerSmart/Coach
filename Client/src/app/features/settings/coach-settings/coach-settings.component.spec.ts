@@ -1,0 +1,74 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
+import { AuthService } from '../../../core/services/auth/auth.service';
+import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
+import { CoachSettingsComponent } from './coach-settings.component';
+
+describe('CoachSettingsComponent', () => {
+  let fixture: ComponentFixture<CoachSettingsComponent>;
+  let component: CoachSettingsComponent;
+  let mockPrefsService: {
+    getPreferences: ReturnType<typeof vi.fn>;
+    updatePreferences: ReturnType<typeof vi.fn>;
+  };
+
+  const samplePrefs = {
+    timeZoneId: 'America/Denver',
+    activeDayStartLocal: '07:00',
+    activeDayEndLocal: '22:00',
+    quietHoursStartLocal: '22:30',
+    quietHoursEndLocal: '06:30',
+    energyPeakWindow: 'Morning',
+    aiEnabled: true,
+    personaPreset: 'SupportivePragmatic',
+    personalContextNote: 'Focus on sustainability',
+    morningRitualTimeLocal: '07:30',
+    eveningRitualTimeLocal: '20:30',
+    enableMorningPush: true,
+    enableEveningPush: true,
+    enableAtRiskNudgePush: true,
+    enableCalendarConflictPush: true,
+    enableWeeklyBriefPush: true,
+    defaultBufferMinutes: 5,
+    modifiedAt: '2026-12-01T00:00:00Z',
+  };
+
+  beforeEach(async () => {
+    mockPrefsService = {
+      getPreferences: vi.fn().mockReturnValue(of(samplePrefs)),
+      updatePreferences: vi.fn().mockReturnValue(of(samplePrefs)),
+    };
+
+    await TestBed.configureTestingModule({
+      imports: [CoachSettingsComponent],
+      providers: [
+        provideRouter([]),
+        { provide: CoachPreferencesService, useValue: mockPrefsService },
+        { provide: AuthService, useValue: { currentUser: () => ({ id: '1', isAdmin: false }) } },
+        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(CoachSettingsComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  });
+
+  it('loads coach preferences and saves updated persona settings', () => {
+    expect(component).toBeTruthy();
+    expect(mockPrefsService.getPreferences).toHaveBeenCalled();
+    expect(component['form'].controls.timeZoneId.value).toBe('America/Denver');
+
+    component['form'].controls.personaPreset.setValue('AnalyticalDataDriven');
+    component['save']();
+
+    expect(mockPrefsService.updatePreferences).toHaveBeenCalledWith(
+      expect.objectContaining({
+        personaPreset: 'AnalyticalDataDriven',
+        timeZoneId: 'America/Denver',
+      }),
+    );
+  });
+});

@@ -1,0 +1,457 @@
+export type CoachPersonaPreset =
+  'SupportivePragmatic' | 'DirectToughLove' | 'AnalyticalDataDriven' | 'WarmAccountability';
+
+export type EnergyPeakWindow = 'Morning' | 'Midday' | 'Afternoon' | 'Evening';
+
+export type GoalStatus = 'Active' | 'Paused' | 'Completed' | 'Archived';
+
+export type HabitKind = 'Build' | 'QuitAvoid' | 'Quantitative';
+
+export type HabitCadenceType = 'Daily' | 'SpecificWeekdays' | 'TimesPerWeek' | 'EveryNDays';
+
+export type HabitLogStatus = 'Full' | 'MinimumViable' | 'PlannedSkip' | 'Slipped' | 'Missed';
+
+export const BUILT_IN_SLIP_REASON_TAGS: readonly { value: string; label: string }[] = [
+  { value: 'TooTired', label: 'Too tired' },
+  { value: 'CalendarConflict', label: 'Calendar conflict' },
+  { value: 'Forgot', label: 'Forgot' },
+  { value: 'LowMotivation', label: 'Low motivation' },
+  { value: 'Travel', label: 'Travel' },
+  { value: 'Sick', label: 'Sick / recovering' },
+  { value: 'Overcommitted', label: 'Overcommitted' },
+];
+
+export const COACH_WEEKDAY_OPTIONS: readonly { bit: number; short: string; label: string }[] = [
+  { bit: 1 << 0, short: 'Mon', label: 'Monday' },
+  { bit: 1 << 1, short: 'Tue', label: 'Tuesday' },
+  { bit: 1 << 2, short: 'Wed', label: 'Wednesday' },
+  { bit: 1 << 3, short: 'Thu', label: 'Thursday' },
+  { bit: 1 << 4, short: 'Fri', label: 'Friday' },
+  { bit: 1 << 5, short: 'Sat', label: 'Saturday' },
+  { bit: 1 << 6, short: 'Sun', label: 'Sunday' },
+];
+
+export interface UserCoachPreferencesDto {
+  timeZoneId: string;
+  activeDayStartLocal: string;
+  activeDayEndLocal: string;
+  quietHoursStartLocal: string | null;
+  quietHoursEndLocal: string | null;
+  energyPeakWindow: EnergyPeakWindow;
+  aiEnabled: boolean;
+  personaPreset: CoachPersonaPreset;
+  personalContextNote: string | null;
+  morningRitualTimeLocal: string;
+  eveningRitualTimeLocal: string;
+  enableMorningPush: boolean;
+  enableEveningPush: boolean;
+  enableAtRiskNudgePush: boolean;
+  enableCalendarConflictPush: boolean;
+  enableWeeklyBriefPush: boolean;
+  defaultBufferMinutes: number;
+  modifiedAt: string;
+}
+
+export interface UpdateCoachPreferencesRequest {
+  timeZoneId: string;
+  activeDayStartLocal: string;
+  activeDayEndLocal: string;
+  quietHoursStartLocal: string | null;
+  quietHoursEndLocal: string | null;
+  energyPeakWindow: EnergyPeakWindow;
+  aiEnabled: boolean;
+  personaPreset: CoachPersonaPreset;
+  personalContextNote: string | null;
+  morningRitualTimeLocal: string;
+  eveningRitualTimeLocal: string;
+  enableMorningPush: boolean;
+  enableEveningPush: boolean;
+  enableAtRiskNudgePush: boolean;
+  enableCalendarConflictPush: boolean;
+  enableWeeklyBriefPush: boolean;
+  defaultBufferMinutes: number;
+}
+
+export interface LifeAreaDto {
+  id: string;
+  name: string;
+  iconName: string;
+  colorToken: string;
+  sortOrder: number;
+  isArchived: boolean;
+  activeGoalCount: number;
+  activeHabitCount: number;
+  createdAt: string;
+  modifiedAt: string;
+}
+
+export interface UpsertLifeAreaRequest {
+  name: string;
+  iconName: string;
+  colorToken: string;
+  sortOrder: number;
+  isArchived: boolean;
+}
+
+export interface GoalMilestoneDto {
+  id: string;
+  goalId: string;
+  title: string;
+  notes: string | null;
+  dueDate: string | null;
+  estimatedMinutes: number | null;
+  sortOrder: number;
+  isCompleted: boolean;
+  completedAtUtc: string | null;
+  createdAt: string;
+  modifiedAt: string;
+}
+
+export interface UpsertGoalMilestoneRequest {
+  title: string;
+  notes?: string | null;
+  dueDate?: string | null;
+  estimatedMinutes?: number | null;
+  sortOrder?: number;
+  isCompleted?: boolean;
+}
+
+export interface GoalLinkedHabitSummaryDto {
+  id: string;
+  title: string;
+  kind: HabitKind;
+  consistency30Day: number;
+  habitStrength: number;
+  currentStreak: number;
+}
+
+export interface GoalDto {
+  id: string;
+  lifeAreaId: string | null;
+  lifeAreaName: string | null;
+  lifeAreaIcon: string | null;
+  lifeAreaColorToken: string | null;
+  title: string;
+  description: string | null;
+  whyStatement: string | null;
+  status: GoalStatus;
+  targetDate: string | null;
+  targetValue: number | null;
+  targetUnit: string | null;
+  currentValue: number | null;
+  sortOrder: number;
+  totalMilestoneCount: number;
+  completedMilestoneCount: number;
+  progressPercent: number;
+  milestones: GoalMilestoneDto[];
+  linkedHabits: GoalLinkedHabitSummaryDto[];
+  createdAt: string;
+  modifiedAt: string;
+}
+
+export interface UpsertGoalRequest {
+  title: string;
+  lifeAreaId?: string | null;
+  description?: string | null;
+  whyStatement?: string | null;
+  status?: GoalStatus;
+  targetDate?: string | null;
+  targetValue?: number | null;
+  targetUnit?: string | null;
+  currentValue?: number | null;
+  sortOrder?: number;
+}
+
+export interface RoutineStackHabitItemDto {
+  habitId: string;
+  title: string;
+  kind: HabitKind;
+  routineOrder: number;
+  estimatedMinutes: number;
+  minimumViableTitle: string | null;
+  cueText: string | null;
+}
+
+export interface RoutineStackDto {
+  id: string;
+  name: string;
+  description: string | null;
+  preferredWindowStartLocal: string | null;
+  preferredWindowEndLocal: string | null;
+  scheduleAsSingleBlock: boolean;
+  isArchived: boolean;
+  sortOrder: number;
+  totalEstimatedMinutes: number;
+  habits: RoutineStackHabitItemDto[];
+  createdAt: string;
+  modifiedAt: string;
+}
+
+export interface UpsertRoutineStackRequest {
+  name: string;
+  description?: string | null;
+  preferredWindowStartLocal?: string | null;
+  preferredWindowEndLocal?: string | null;
+  scheduleAsSingleBlock?: boolean;
+  isArchived?: boolean;
+  sortOrder?: number;
+  orderedHabitIds?: string[] | null;
+}
+
+export interface HabitLogDto {
+  id: string;
+  habitId: string;
+  localDate: string;
+  status: HabitLogStatus;
+  loggedValue: number | null;
+  durationSeconds: number | null;
+  slipReasonTags: string[];
+  note: string | null;
+  completedAtUtc: string | null;
+  clientMutationId: string | null;
+  modifiedAt: string;
+}
+
+export interface HabitAdherenceSnapshotDto {
+  rolling30DayConsistency: number;
+  rolling90DayConsistency: number;
+  habitStrength: number;
+  currentStreak: number;
+  bestStreak: number;
+  isNeverMissTwiceActive: boolean;
+  lastRecordedStatus: HabitLogStatus | null;
+  lastCompletedDate: string | null;
+  weeklyCompletedCount: number;
+  weeklyTargetCount: number;
+  isScheduledToday: boolean;
+  isOnVacationToday: boolean;
+  totalFullCount: number;
+  totalMinimumViableCount: number;
+  totalPlannedSkipCount: number;
+  totalSlipCount: number;
+  todayLog: HabitLogDto | null;
+}
+
+export interface HabitDto {
+  id: string;
+  goalId: string | null;
+  goalTitle: string | null;
+  lifeAreaId: string | null;
+  lifeAreaName: string | null;
+  lifeAreaIcon: string | null;
+  lifeAreaColorToken: string | null;
+  routineStackId: string | null;
+  routineStackName: string | null;
+  routineOrder: number | null;
+  title: string;
+  description: string | null;
+  kind: HabitKind;
+  cadenceType: HabitCadenceType;
+  weekdaysMask: number | null;
+  timesPerWeekTarget: number | null;
+  everyNDaysInterval: number | null;
+  startDate: string;
+  targetValue: number | null;
+  targetUnit: string | null;
+  minimumViableTitle: string | null;
+  minimumViableTarget: number | null;
+  maxAllowedValue: number | null;
+  autoCleanMode: boolean;
+  cueText: string | null;
+  stackedAfterHabitId: string | null;
+  stackedAfterHabitTitle: string | null;
+  ifThenPlan: string | null;
+  whyStatement: string | null;
+  preferredWindowStartLocal: string | null;
+  preferredWindowEndLocal: string | null;
+  estimatedMinutes: number | null;
+  bufferMinutes: number;
+  autoScheduleEnabled: boolean;
+  rampEnabled: boolean;
+  rampStepDelta: number | null;
+  rampIntervalWeeks: number | null;
+  rampMaxTarget: number | null;
+  isMutedForPush: boolean;
+  isArchived: boolean;
+  adherence: HabitAdherenceSnapshotDto;
+  createdAt: string;
+  modifiedAt: string;
+}
+
+export interface UpsertHabitRequest {
+  title: string;
+  kind?: HabitKind;
+  goalId?: string | null;
+  lifeAreaId?: string | null;
+  routineStackId?: string | null;
+  routineOrder?: number | null;
+  description?: string | null;
+  cadenceType?: HabitCadenceType;
+  weekdaysMask?: number | null;
+  timesPerWeekTarget?: number | null;
+  everyNDaysInterval?: number | null;
+  startDate?: string | null;
+  targetValue?: number | null;
+  targetUnit?: string | null;
+  minimumViableTitle?: string | null;
+  minimumViableTarget?: number | null;
+  maxAllowedValue?: number | null;
+  autoCleanMode?: boolean;
+  cueText?: string | null;
+  stackedAfterHabitId?: string | null;
+  ifThenPlan?: string | null;
+  whyStatement?: string | null;
+  preferredWindowStartLocal?: string | null;
+  preferredWindowEndLocal?: string | null;
+  estimatedMinutes?: number | null;
+  bufferMinutes?: number;
+  autoScheduleEnabled?: boolean;
+  rampEnabled?: boolean;
+  rampStepDelta?: number | null;
+  rampIntervalWeeks?: number | null;
+  rampMaxTarget?: number | null;
+  isMutedForPush?: boolean;
+  isArchived?: boolean;
+}
+
+export interface RecordHabitLogRequest {
+  localDate?: string | null;
+  status?: HabitLogStatus | null;
+  loggedValue?: number | null;
+  incrementBy?: number | null;
+  durationSeconds?: number | null;
+  slipReasonTags?: string[] | null;
+  note?: string | null;
+  clientMutationId?: string | null;
+}
+
+export interface VacationPassDto {
+  id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  appliesToAllHabits: boolean;
+  habitIds: string[];
+  createdAt: string;
+  modifiedAt: string;
+}
+
+export interface UpsertVacationPassRequest {
+  title: string;
+  startDate: string;
+  endDate: string;
+  appliesToAllHabits: boolean;
+  habitIds?: string[] | null;
+}
+
+export interface DailyCheckInDto {
+  id: string | null;
+  localDate: string;
+  morningIntention: string | null;
+  morningEnergyPulse: number | null;
+  morningMoodPulse: number | null;
+  eveningReflection: string | null;
+  eveningEnergyPulse: number | null;
+  eveningMoodPulse: number | null;
+  aiMorningBriefing: string | null;
+  aiEveningBriefing: string | null;
+  modifiedAt: string | null;
+}
+
+export interface UpsertDailyCheckInRequest {
+  localDate?: string | null;
+  morningIntention?: string | null;
+  morningEnergyPulse?: number | null;
+  morningMoodPulse?: number | null;
+  eveningReflection?: string | null;
+  eveningEnergyPulse?: number | null;
+  eveningMoodPulse?: number | null;
+  clientMutationId?: string | null;
+}
+
+export interface TodayMilestoneItemDto {
+  milestoneId: string;
+  goalId: string;
+  goalTitle: string;
+  title: string;
+  dueDate: string | null;
+  estimatedMinutes: number | null;
+  isCompleted: boolean;
+  isOverdue: boolean;
+}
+
+export interface TodayRoutineGroupDto {
+  routineStackId: string;
+  name: string;
+  description: string | null;
+  preferredWindowStartLocal: string | null;
+  preferredWindowEndLocal: string | null;
+  scheduleAsSingleBlock: boolean;
+  totalEstimatedMinutes: number;
+  completedCount: number;
+  totalCount: number;
+  habits: HabitDto[];
+}
+
+export interface TodaySummaryCountsDto {
+  totalScheduledToday: number;
+  completedFullToday: number;
+  completedMinimumViableToday: number;
+  plannedSkipsToday: number;
+  slippedToday: number;
+  remainingToday: number;
+  neverMissTwiceCount: number;
+  averageConsistency30Day: number;
+}
+
+export interface TodayPlanDto {
+  localDate: string;
+  timeZoneId: string;
+  checkIn: DailyCheckInDto;
+  summary: TodaySummaryCountsDto;
+  neverMissTwiceHabits: HabitDto[];
+  routines: TodayRoutineGroupDto[];
+  standaloneHabits: HabitDto[];
+  unscheduledActiveHabits: HabitDto[];
+  dueMilestones: TodayMilestoneItemDto[];
+}
+
+export interface SosRescueContextDto {
+  habitId: string | null;
+  habitTitle: string;
+  habitKind: HabitKind | null;
+  goalTitle: string | null;
+  whyStatement: string | null;
+  ifThenPlan: string | null;
+  minimumViableTitle: string | null;
+  minimumViableTarget: number | null;
+  targetUnit: string | null;
+  recommendedPauseSeconds: number;
+  currentStreak: number;
+  consistency30Day: number;
+  isNeverMissTwiceActive: boolean;
+  deterministicGuidance: string;
+}
+
+export interface OfflineCheckInMutationRequest {
+  clientMutationId: string;
+  mutationType: 'HabitLog' | 'DailyCheckIn';
+  habitId?: string | null;
+  habitLog?: RecordHabitLogRequest | null;
+  dailyCheckIn?: UpsertDailyCheckInRequest | null;
+}
+
+export interface OfflineSyncBatchRequest {
+  mutations: OfflineCheckInMutationRequest[];
+}
+
+export interface OfflineSyncResultItemDto {
+  clientMutationId: string;
+  succeeded: boolean;
+  wasDuplicate: boolean;
+  error: string | null;
+}
+
+export interface OfflineSyncBatchResponse {
+  results: OfflineSyncResultItemDto[];
+}

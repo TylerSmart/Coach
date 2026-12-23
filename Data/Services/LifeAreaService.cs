@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using App.Core.Coach;
 using App.Core.Exceptions;
 using App.Data.Entities;
@@ -7,6 +8,8 @@ namespace App.Data.Services;
 
 public sealed class LifeAreaService(AppDbContext dbContext) : ILifeAreaService
 {
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> UserSeedLocks = new();
+
     private static readonly (string Name, string Icon, string Color, int Sort)[] Defaults =
     [
         ("Health & Fitness", "directions_run", "chart-3", 1),
@@ -22,31 +25,48 @@ public sealed class LifeAreaService(AppDbContext dbContext) : ILifeAreaService
         CancellationToken cancellationToken = default
     )
     {
-        var hasAny = await dbContext
+        var hasAnyFast = await dbContext
             .LifeAreas.AsNoTracking()
             .AnyAsync(a => a.UserId == userId, cancellationToken);
-        if (hasAny)
+        if (hasAnyFast)
         {
             return;
         }
 
-        foreach (var (name, icon, color, sort) in Defaults)
+        var userLock = UserSeedLocks.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+        await userLock.WaitAsync(cancellationToken);
+        try
         {
-            dbContext.LifeAreas.Add(
-                new LifeArea
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = userId,
-                    Name = name,
-                    IconName = icon,
-                    ColorToken = color,
-                    SortOrder = sort,
-                    IsArchived = false,
-                }
-            );
-        }
+            var hasAny = await dbContext
+                .LifeAreas.AsNoTracking()
+                .AnyAsync(a => a.UserId == userId, cancellationToken);
+            if (hasAny)
+            {
+                return;
+            }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+            foreach (var (name, icon, color, sort) in Defaults)
+            {
+                dbContext.LifeAreas.Add(
+                    new LifeArea
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        Name = name,
+                        IconName = icon,
+                        ColorToken = color,
+                        SortOrder = sort,
+                        IsArchived = false,
+                    }
+                );
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            userLock.Release();
+        }
     }
 
     public async Task<IReadOnlyList<LifeAreaDto>> GetAllAsync(

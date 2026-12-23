@@ -943,50 +943,6 @@ namespace App.Data.Migrations
                     b.ToTable("RoutineStacks", (string)null);
                 });
 
-            modelBuilder.Entity("App.Data.Entities.TodoItem", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("CreatedBy")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
-                    b.Property<string>("Description")
-                        .HasMaxLength(1000)
-                        .HasColumnType("nvarchar(1000)");
-
-                    b.Property<bool>("IsCompleted")
-                        .HasColumnType("bit");
-
-                    b.Property<DateTimeOffset>("ModifiedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("ModifiedBy")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
-                    b.Property<Guid>("OwnerId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("OwnerId");
-
-                    b.ToTable("TodoItems", (string)null);
-                });
-
             modelBuilder.Entity("App.Data.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1619,17 +1575,6 @@ namespace App.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("App.Data.Entities.TodoItem", b =>
-                {
-                    b.HasOne("App.Data.Entities.User", "Owner")
-                        .WithMany("TodoItems")
-                        .HasForeignKey("OwnerId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Owner");
-                });
-
             modelBuilder.Entity("App.Data.Entities.UserCoachPreferences", b =>
                 {
                     b.HasOne("App.Data.Entities.User", "User")
@@ -1740,8 +1685,6 @@ namespace App.Data.Migrations
                     b.Navigation("CreatedInvites");
 
                     b.Navigation("PersonalAccessTokens");
-
-                    b.Navigation("TodoItems");
                 });
 
             modelBuilder.Entity("App.Data.Entities.VacationPass", b =>

@@ -8,8 +8,8 @@
       data-testid="global-search-input"
       [formControl]="searchControl"
       (input)="activeIndex.set(0)"
-      placeholder="Search tasks and quick actions..."
-      aria-label="Search tasks and quick actions"
+      placeholder="Search habits, goals, and quick actions..."
+      aria-label="Search habits, goals, and quick actions"
       cdkFocusInitial
     />
     @if (isLoading()) {
@@ -65,10 +65,10 @@
       }
     }
 
-    @if (matchedTasks().length > 0) {
-      <div class="results-section-label">Tasks</div>
-      @for (item of matchedTasks(); track item.id; let taskIdx = $index) {
-        @let flatIdx = matchedActions().length + taskIdx;
+    @if (matchedItems().length > 0) {
+      <div class="results-section-label">Habits &amp; Goals</div>
+      @for (item of matchedItems(); track item.id; let itemIdx = $index) {
+        @let flatIdx = matchedActions().length + itemIdx;
         <button
           type="button"
           class="result-item"
@@ -79,19 +79,14 @@
           (mouseenter)="activeIndex.set(flatIdx)"
           (click)="selectResult(item)"
         >
-          <span
-            class="item-icon-wrapper"
-            [class.type-completed]="item.todo?.isCompleted"
-            [class.type-task]="!item.todo?.isCompleted"
-            aria-hidden="true"
-          >
+          <span class="item-icon-wrapper type-task" aria-hidden="true">
             <mat-icon>{{ item.icon }}</mat-icon>
           </span>
           <span class="item-content">
             <span class="item-title">{{ item.title }}</span>
             <span class="item-subtitle">{{ item.subtitle }}</span>
           </span>
-          <span class="item-type-badge">{{ item.todo?.isCompleted ? 'Done' : 'Task' }}</span>
+          <span class="item-type-badge">{{ item.type === 'goal' ? 'Goal' : 'Habit' }}</span>
         </button>
       }
     }
@@ -102,7 +97,7 @@
           <mat-icon class="empty-icon">search_off</mat-icon>
         </div>
         <p class="empty-title">No matches for "{{ searchQuery() }}"</p>
-        <p class="empty-hint">Try searching by task title, description, or quick action.</p>
+        <p class="empty-hint">Try searching by habit title, goal, or quick action.</p>
       </div>
     }
   </div>

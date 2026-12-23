@@ -1,0 +1,219 @@
+<mat-card
+  class="habit-card"
+  [class.is-full]="currentStatus() === 'Full'"
+  [class.is-min]="currentStatus() === 'MinimumViable'"
+  [class.is-skip]="currentStatus() === 'PlannedSkip' || habit().adherence.isOnVacationToday"
+  [class.is-slip]="currentStatus() === 'Slipped' || currentStatus() === 'Missed'"
+  [class.is-nmt]="habit().adherence.isNeverMissTwiceActive && !currentStatus()"
+  [attr.data-testid]="'habit-card-' + habit().id"
+>
+  <div class="card-top">
+    <div class="card-meta">
+      @if (habit().lifeAreaName) {
+        <span class="area-pill">
+          <mat-icon aria-hidden="true">{{ habit().lifeAreaIcon || 'category' }}</mat-icon>
+          <span>{{ habit().lifeAreaName }}</span>
+        </span>
+      }
+      <span class="kind-pill">{{ kindBadgeLabel() }}</span>
+      @if (habit().goalTitle) {
+        <span class="goal-pill" [matTooltip]="'Linked to goal: ' + habit().goalTitle">
+          <mat-icon aria-hidden="true">flag</mat-icon>
+          <span>{{ habit().goalTitle }}</span>
+        </span>
+      }
+    </div>
+
+    <div class="card-top-right">
+      <span
+        class="status-pill"
+        [class.status-full]="currentStatus() === 'Full'"
+        [class.status-min]="currentStatus() === 'MinimumViable'"
+        [class.status-skip]="
+          currentStatus() === 'PlannedSkip' || habit().adherence.isOnVacationToday
+        "
+        [class.status-slip]="currentStatus() === 'Slipped' || currentStatus() === 'Missed'"
+        [class.status-nmt]="habit().adherence.isNeverMissTwiceActive && !currentStatus()"
+      >
+        {{ statusLabel() }}
+      </span>
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn"
+        [matMenuTriggerFor]="habitMenu"
+        [attr.aria-label]="'More options for ' + habit().title"
+      >
+        <mat-icon>more_vert</mat-icon>
+      </button>
+      <mat-menu #habitMenu="matMenu">
+        <button mat-menu-item (click)="openTimer.emit(habit())">
+          <mat-icon>timer</mat-icon>
+          <span>Focus Timer</span>
+        </button>
+        <button mat-menu-item (click)="openSos.emit(habit())">
+          <mat-icon>shield</mat-icon>
+          <span>SOS Rescue</span>
+        </button>
+        <button mat-menu-item (click)="editHabit.emit(habit())">
+          <mat-icon>edit</mat-icon>
+          <span>Edit Habit</span>
+        </button>
+        @if (currentStatus()) {
+          <button mat-menu-item (click)="clearTodayLog.emit(habit())">
+            <mat-icon>undo</mat-icon>
+            <span>Clear Today's Log</span>
+          </button>
+        }
+      </mat-menu>
+    </div>
+  </div>
+
+  <div class="card-body">
+    <h3 class="habit-title">{{ habit().title }}</h3>
+
+    @if (habit().cueText || habit().stackedAfterHabitTitle) {
+      <p class="habit-cue">
+        <mat-icon aria-hidden="true">bolt</mat-icon>
+        <span>
+          @if (habit().stackedAfterHabitTitle) {
+            After {{ habit().stackedAfterHabitTitle }}
+          }
+          @if (habit().stackedAfterHabitTitle && habit().cueText) {
+            ·
+          }
+          {{ habit().cueText }}
+        </span>
+      </p>
+    }
+
+    @if (habit().adherence.isNeverMissTwiceActive && !currentStatus()) {
+      <div class="nmt-callout">
+        <mat-icon aria-hidden="true">warning_amber</mat-icon>
+        <span>
+          <strong>Never Miss Twice:</strong>
+          @if (habit().minimumViableTitle) {
+            Shrink to "{{ habit().minimumViableTitle }}" today.
+          } @else {
+            Protect momentum with a quick rep today.
+          }
+        </span>
+      </div>
+    } @else if (habit().minimumViableTitle && !compact()) {
+      <p class="min-viable-hint">
+        <mat-icon aria-hidden="true">compress</mat-icon>
+        <span>Min viable: {{ habit().minimumViableTitle }}</span>
+      </p>
+    }
+
+    @if (
+      habit().kind === 'Quantitative' ||
+      (habit().kind === 'QuitAvoid' && habit().maxAllowedValue !== null)
+    ) {
+      <div class="quant-row">
+        <span class="quant-progress">
+          Today:
+          <strong>{{ loggedValue() | number: '1.0-2' }}</strong>
+          @if (habit().kind === 'Quantitative' && habit().targetValue !== null) {
+            / {{ habit().targetValue | number: '1.0-2' }} {{ habit().targetUnit }}
+          } @else if (habit().maxAllowedValue !== null) {
+            / ≤ {{ habit().maxAllowedValue | number: '1.0-2' }} {{ habit().targetUnit }}
+          }
+        </span>
+        <div class="quant-steppers">
+          <button
+            type="button"
+            mat-stroked-button
+            class="compact-btn"
+            [disabled]="busy()"
+            (click)="incrementValue.emit({ habit: habit(), delta: 1 })"
+          >
+            +1
+          </button>
+          @if ((habit().targetValue ?? 0) >= 10) {
+            <button
+              type="button"
+              mat-stroked-button
+              class="compact-btn"
+              [disabled]="busy()"
+              (click)="incrementValue.emit({ habit: habit(), delta: 5 })"
+            >
+              +5
+            </button>
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  <div class="card-stats">
+    <span class="stat-chip" matTooltip="Rolling 30-day consistency">
+      <mat-icon aria-hidden="true">percent</mat-icon>
+      {{ habit().adherence.rolling30DayConsistency | number: '1.0-0' }}% (30d)
+    </span>
+    <span class="stat-chip" matTooltip="Habit strength (0-100)">
+      <mat-icon aria-hidden="true">fitness_center</mat-icon>
+      Strength {{ habit().adherence.habitStrength | number: '1.0-0' }}
+    </span>
+    <span class="stat-chip" matTooltip="Current active streak">
+      <mat-icon aria-hidden="true">local_fire_department</mat-icon>
+      {{ habit().adherence.currentStreak }}{{ habit().cadenceType === 'TimesPerWeek' ? 'w' : 'd' }}
+    </span>
+  </div>
+
+  <div class="card-actions" [class.actions-three]="habit().kind === 'QuitAvoid'">
+    <button
+      type="button"
+      mat-flat-button
+      class="action-full"
+      [class.selected-action]="currentStatus() === 'Full'"
+      [disabled]="busy()"
+      [attr.data-testid]="'log-full-' + habit().id"
+      (click)="onAction('Full')"
+    >
+      <mat-icon>check_circle</mat-icon>
+      <span>{{ habit().kind === 'QuitAvoid' ? 'Clean' : 'Done' }}</span>
+    </button>
+
+    @if (habit().kind !== 'QuitAvoid') {
+      <button
+        type="button"
+        matButton="tonal"
+        class="action-min"
+        [class.selected-action]="currentStatus() === 'MinimumViable'"
+        [disabled]="busy()"
+        [attr.data-testid]="'log-min-' + habit().id"
+        (click)="onAction('MinimumViable')"
+      >
+        <mat-icon>compress</mat-icon>
+        <span>Min Viable</span>
+      </button>
+    }
+
+    <button
+      type="button"
+      mat-stroked-button
+      class="action-skip"
+      [class.selected-action]="currentStatus() === 'PlannedSkip'"
+      [disabled]="busy()"
+      [attr.data-testid]="'log-skip-' + habit().id"
+      (click)="onAction('PlannedSkip')"
+    >
+      <mat-icon>pause_circle</mat-icon>
+      <span>Skip</span>
+    </button>
+
+    <button
+      type="button"
+      mat-stroked-button
+      class="action-slip"
+      [class.selected-action]="currentStatus() === 'Slipped'"
+      [disabled]="busy()"
+      [attr.data-testid]="'log-slip-' + habit().id"
+      (click)="openSlip.emit(habit())"
+    >
+      <mat-icon>flag</mat-icon>
+      <span>Slip</span>
+    </button>
+  </div>
+</mat-card>

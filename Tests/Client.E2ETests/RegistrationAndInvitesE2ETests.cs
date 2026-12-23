@@ -28,7 +28,7 @@ public sealed class RegistrationAndInvitesE2ETests : E2ETestBase
             .FillAsync("AppSecret123!");
         await registerForm.Locator("button[type='submit']").ClickAsync();
 
-        await Expect(Page).ToHaveURLAsync(new Regex(".*/dashboard.*"), new() { Timeout = 15000 });
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/today.*"), new() { Timeout = 15000 });
 
         // 2. Second unauthenticated visitor sees Sign In only (no Create Account tab) and zero overflow at 360px
         var (_, strangerPage) = await CreateIsolatedPageAsync("stranger");
@@ -88,7 +88,7 @@ public sealed class RegistrationAndInvitesE2ETests : E2ETestBase
         await invitedForm.Locator("button[type='submit']").ClickAsync();
 
         await Expect(strangerPage)
-            .ToHaveURLAsync(new Regex(".*/dashboard.*"), new() { Timeout = 15000 });
+            .ToHaveURLAsync(new Regex(".*/today.*"), new() { Timeout = 15000 });
 
         // Invited user must NOT see Admin-only Users menu item or Users tab
         await strangerPage.Locator("button.user-profile-btn").ClickAsync();

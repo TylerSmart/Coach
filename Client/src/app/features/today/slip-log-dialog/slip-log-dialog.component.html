@@ -1,0 +1,96 @@
+<div class="slip-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge is-destructive">
+        <mat-icon aria-hidden="true">flag</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">Log Friction or Slip</h2>
+        <p class="dialog-subtitle">{{ data.habit.title }}</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close slip dialog"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content">
+    <p class="helper-copy">
+      Tracking what got in the way helps spot patterns without guilt — remember, never miss twice.
+    </p>
+
+    <div class="tags-section">
+      <span class="section-label">What got in the way?</span>
+      <div class="tag-chips" role="group" aria-label="Friction reason tags">
+        @for (tag of builtInTags; track tag.value) {
+          <button
+            type="button"
+            class="reason-chip"
+            [class.selected]="selectedTags().includes(tag.value)"
+            (click)="toggleTag(tag.value)"
+          >
+            {{ tag.label }}
+          </button>
+        }
+        @for (custom of customTags(); track custom) {
+          <button
+            type="button"
+            class="reason-chip"
+            [class.selected]="selectedTags().includes(custom)"
+            (click)="toggleTag(custom)"
+          >
+            {{ custom }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <form class="slip-form" [formGroup]="form" (ngSubmit)="save()">
+      <div class="custom-tag-row">
+        <mat-form-field appearance="outline" class="custom-tag-field compact-mat-field">
+          <mat-label>Add custom reason tag</mat-label>
+          <input
+            matInput
+            formControlName="customTag"
+            placeholder="e.g. Late Flight"
+            (keydown.enter)="$event.preventDefault(); addCustomTag()"
+          />
+        </mat-form-field>
+        <button mat-stroked-button type="button" (click)="addCustomTag()">Add</button>
+      </div>
+
+      @if (data.habit.kind === 'QuitAvoid' || data.habit.kind === 'Quantitative') {
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Recorded amount ({{ data.habit.targetUnit || 'count' }})</mat-label>
+          <input matInput type="number" step="0.5" formControlName="loggedValue" />
+        </mat-form-field>
+      }
+
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Quick note (optional)</mat-label>
+        <textarea
+          matInput
+          rows="2"
+          formControlName="note"
+          placeholder="What could make tomorrow's rep easier?"
+        ></textarea>
+      </mat-form-field>
+    </form>
+  </mat-dialog-content>
+
+  <mat-dialog-actions class="dialog-actions" align="end">
+    <button mat-button type="button" (click)="close()">Cancel</button>
+    <button mat-stroked-button type="button" (click)="save('PlannedSkip')">
+      Mark Planned Skip
+    </button>
+    <button mat-flat-button class="btn-destructive" type="button" (click)="save('Slipped')">
+      Save Slip Log
+    </button>
+  </mat-dialog-actions>
+</div>

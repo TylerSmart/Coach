@@ -46,13 +46,14 @@ public sealed class AuthSessionResilienceE2ETests : E2ETestBase
             );
         }
 
-        // Create a todo item to verify data reloads once API recovers
-        var taskTitle = $"Resilient Task {Guid.NewGuid():N}"[..22];
-        await Page.Locator("button", new() { HasText = "Create Task" }).ClickAsync();
-        var dialog = Page.Locator("app-todo-dialog");
-        await dialog.Locator("input[formcontrolname='title']").FillAsync(taskTitle);
+        // Create a habit to verify data reloads once API recovers
+        var habitTitle = $"Resilient Habit {Guid.NewGuid():N}"[..23];
+        await Page.GetByTestId("new-habit-btn").ClickAsync();
+        var dialog = Page.Locator("app-habit-dialog");
+        await Expect(dialog).ToBeVisibleAsync();
+        await dialog.Locator("input[formcontrolname='title']").FillAsync(habitTitle);
         await dialog.Locator("button[type='submit']").ClickAsync();
-        await Expect(Page.Locator("mat-card.todo-card", new() { HasText = taskTitle }))
+        await Expect(Page.Locator("app-habit-check-in-card", new() { HasText = habitTitle }))
             .ToBeVisibleAsync();
 
         var apiOffline = true;
@@ -79,7 +80,7 @@ public sealed class AuthSessionResilienceE2ETests : E2ETestBase
 
         await Page.ReloadAsync();
 
-        await Expect(Page).ToHaveURLAsync(new Regex(".*/dashboard.*"));
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/today.*"));
         await Expect(Page.Locator(".user-name")).ToContainTextAsync(username);
 
         var banner = Page.GetByTestId("connection-banner");
@@ -104,8 +105,9 @@ public sealed class AuthSessionResilienceE2ETests : E2ETestBase
 
         apiOffline = false;
         await Expect(banner).Not.ToBeVisibleAsync(new() { Timeout = 10000 });
-        await Expect(Page).ToHaveURLAsync(new Regex(".*/dashboard.*"));
-        await Expect(Page.Locator("body")).ToContainTextAsync(taskTitle, new() { Timeout = 10000 });
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/today.*"));
+        await Expect(Page.Locator("body"))
+            .ToContainTextAsync(habitTitle, new() { Timeout = 10000 });
     }
 
     [TestMethod]

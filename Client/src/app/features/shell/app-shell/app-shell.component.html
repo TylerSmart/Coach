@@ -2,7 +2,7 @@
   <a class="skip-link" href="#main-content">Skip to content</a>
 
   <header class="top-bar">
-    <a class="brand-section" routerLink="/dashboard" [attr.aria-label]="appName + ' home'">
+    <a class="brand-section" routerLink="/today" [attr.aria-label]="appName + ' home'">
       <span
         class="brand-badge"
         [class.has-svg-mark]="!!brandMarkSrc"
@@ -19,13 +19,55 @@
     </a>
 
     <nav class="desktop-nav" aria-label="Main Navigation">
-      <a mat-button routerLink="/dashboard" routerLinkActive="active-nav-link" class="nav-link">
-        <mat-icon>checklist</mat-icon>
-        <span>Tasks</span>
+      <a mat-button routerLink="/today" routerLinkActive="active-nav-link" class="nav-link">
+        <mat-icon>today</mat-icon>
+        <span>Today</span>
+      </a>
+      <a mat-button routerLink="/schedule" routerLinkActive="active-nav-link" class="nav-link">
+        <mat-icon>calendar_month</mat-icon>
+        <span>Schedule</span>
+      </a>
+      <a mat-button routerLink="/goals" routerLinkActive="active-nav-link" class="nav-link">
+        <mat-icon>flag</mat-icon>
+        <span>Goals</span>
+      </a>
+      <a mat-button routerLink="/coach" routerLinkActive="active-nav-link" class="nav-link">
+        <mat-icon>psychology</mat-icon>
+        <span>Coach</span>
+      </a>
+      <a mat-button routerLink="/analytics" routerLinkActive="active-nav-link" class="nav-link">
+        <mat-icon>insights</mat-icon>
+        <span>Analytics</span>
       </a>
     </nav>
 
     <div class="top-actions">
+      @if (timerService.isActive()) {
+        <button
+          type="button"
+          mat-button
+          class="active-timer-nav-pill"
+          [class.is-completed]="timerService.session()?.state === 'completed'"
+          (click)="openFocusTimer()"
+          [attr.aria-label]="'Open focus timer (' + timerService.formattedClock() + ')'"
+        >
+          <mat-icon class="timer-nav-icon">timer</mat-icon>
+          <span class="timer-nav-time">{{ timerService.formattedClock() }}</span>
+        </button>
+      }
+
+      <button
+        mat-icon-button
+        type="button"
+        class="sos-trigger-btn"
+        data-testid="shell-sos-btn"
+        (click)="openSosRescue()"
+        aria-label="SOS Rescue Mode"
+        matTooltip="SOS Rescue"
+      >
+        <mat-icon>shield</mat-icon>
+      </button>
+
       <!-- Quick Search Trigger -->
       <button
         mat-icon-button
@@ -121,6 +163,10 @@
           </div>
         </div>
         <mat-divider></mat-divider>
+        <button mat-menu-item routerLink="/settings" data-testid="coach-preferences-menu-item">
+          <mat-icon>tune</mat-icon>
+          <span>Coach Preferences</span>
+        </button>
         <button mat-menu-item (click)="accountService.openAccountSettingsDialog('tokens')">
           <mat-icon>hub</mat-icon>
           <span>MCP &amp; API Tokens</span>
@@ -134,6 +180,15 @@
           <span>Notifications</span>
         </button>
         @if (authService.currentUser()?.isAdmin) {
+          <button
+            mat-menu-item
+            routerLink="/settings"
+            [queryParams]="{ tab: 'llm' }"
+            data-testid="admin-llm-menu-item"
+          >
+            <mat-icon>memory</mat-icon>
+            <span>Local LLM (Admin)</span>
+          </button>
           <button
             mat-menu-item
             data-testid="users-menu-item"
@@ -221,4 +276,28 @@
       <router-outlet></router-outlet>
     }
   </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    <a routerLink="/today" routerLinkActive="active-tab" class="mobile-tab">
+      <mat-icon>today</mat-icon>
+      <span>Today</span>
+    </a>
+    <a routerLink="/schedule" routerLinkActive="active-tab" class="mobile-tab">
+      <mat-icon>calendar_month</mat-icon>
+      <span>Schedule</span>
+    </a>
+    <a routerLink="/goals" routerLinkActive="active-tab" class="mobile-tab">
+      <mat-icon>flag</mat-icon>
+      <span>Goals</span>
+    </a>
+    <a routerLink="/coach" routerLinkActive="active-tab" class="mobile-tab">
+      <mat-icon>psychology</mat-icon>
+      <span>Coach</span>
+    </a>
+    <a routerLink="/analytics" routerLinkActive="active-tab" class="mobile-tab">
+      <mat-icon>insights</mat-icon>
+      <span>Analytics</span>
+    </a>
+  </nav>
 </div>

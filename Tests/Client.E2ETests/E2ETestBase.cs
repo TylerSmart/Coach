@@ -175,9 +175,37 @@ public abstract class E2ETestBase : PageTest
         await registerForm.Locator("input[formcontrolname='confirmPassword']").FillAsync(password);
 
         await registerForm.Locator("button[type='submit']").ClickAsync();
-        await Expect(Page).ToHaveURLAsync(new Regex(".*/dashboard.*"), new() { Timeout = 15000 });
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/today.*"), new() { Timeout = 15000 });
 
         return (username, email);
+    }
+
+    protected async Task CaptureVisualQaAsync(
+        string fileName,
+        bool fullPage = true,
+        IPage? targetPage = null
+    )
+    {
+        var dir = Environment.GetEnvironmentVariable("COACH_VISUAL_QA_DIR");
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(dir);
+        var page = targetPage ?? Page;
+        if (fullPage)
+        {
+            await page.EvaluateAsync("() => window.scrollTo(0, 0)");
+            await page.WaitForTimeoutAsync(80);
+        }
+        var path = Path.Combine(
+            dir,
+            fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                ? fileName
+                : $"{fileName}.png"
+        );
+        await page.ScreenshotAsync(new PageScreenshotOptions { Path = path, FullPage = fullPage });
     }
 
     protected async Task<string> SaveDebugArtifactsAsync(

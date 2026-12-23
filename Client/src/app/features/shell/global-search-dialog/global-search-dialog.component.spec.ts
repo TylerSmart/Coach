@@ -3,10 +3,11 @@ import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
-import { TodoItemDto } from '../../../core/models/todo.models';
+import { GoalDto, HabitDto } from '../../../core/models/coach.models';
 import { AccountService } from '../../../core/services/account/account.service';
+import { GoalsService } from '../../../core/services/goals/goals.service';
+import { HabitsService } from '../../../core/services/habits/habits.service';
 import { ThemeService } from '../../../core/services/theme/theme.service';
-import { TodoService } from '../../../core/services/todo/todo.service';
 import { GlobalSearchDialogComponent } from './global-search-dialog.component';
 
 describe('GlobalSearchDialogComponent', () => {
@@ -14,31 +15,105 @@ describe('GlobalSearchDialogComponent', () => {
   let fixture: ComponentFixture<GlobalSearchDialogComponent>;
   let mockDialogRef: { close: ReturnType<typeof vi.fn> };
   let mockDialog: { open: ReturnType<typeof vi.fn> };
-  let mockTodoService: {
-    getTodos: ReturnType<typeof vi.fn>;
-    createTodo: ReturnType<typeof vi.fn>;
-    updateTodo: ReturnType<typeof vi.fn>;
-    notifyTodosChanged: ReturnType<typeof vi.fn>;
+  let mockHabitsService: {
+    getHabits: ReturnType<typeof vi.fn>;
+    createHabit: ReturnType<typeof vi.fn>;
+  };
+  let mockGoalsService: {
+    getGoals: ReturnType<typeof vi.fn>;
   };
   let mockThemeService: { openThemeSettingsDialog: ReturnType<typeof vi.fn> };
   let mockAccountService: { openAccountSettingsDialog: ReturnType<typeof vi.fn> };
 
-  const sampleTodos: TodoItemDto[] = [
+  const sampleHabits: HabitDto[] = [
     {
-      id: 't-1',
-      title: 'Prepare Release Checklist',
-      description: 'Audit UI consistency across apps',
-      isCompleted: false,
+      id: 'h-1',
+      goalId: 'g-1',
+      goalTitle: 'Run Half Marathon',
+      lifeAreaId: null,
+      lifeAreaName: 'Health & Energy',
+      lifeAreaIcon: 'directions_run',
+      lifeAreaColorToken: 'primary',
+      routineStackId: null,
+      routineStackName: null,
+      routineOrder: null,
+      title: 'Morning Mobility Warmup',
+      description: 'Ten minutes of hip and ankle mobility',
+      kind: 'Build',
+      cadenceType: 'Daily',
+      weekdaysMask: null,
+      timesPerWeekTarget: null,
+      everyNDaysInterval: null,
+      startDate: '2026-12-01',
+      targetValue: null,
+      targetUnit: null,
+      minimumViableTitle: '2 minutes of stretching',
+      minimumViableTarget: null,
+      maxAllowedValue: null,
+      autoCleanMode: false,
+      cueText: 'Right after brewing coffee',
+      stackedAfterHabitId: null,
+      stackedAfterHabitTitle: null,
+      ifThenPlan: 'If sore, do gentle foam rolling.',
+      whyStatement: 'Keep joints resilient',
+      preferredWindowStartLocal: '07:00',
+      preferredWindowEndLocal: '08:00',
+      estimatedMinutes: 10,
+      bufferMinutes: 5,
+      autoScheduleEnabled: false,
+      rampEnabled: false,
+      rampStepDelta: null,
+      rampIntervalWeeks: null,
+      rampMaxTarget: null,
+      isMutedForPush: false,
+      isArchived: false,
+      adherence: {
+        rolling30DayConsistency: 85,
+        rolling90DayConsistency: 80,
+        habitStrength: 76,
+        currentStreak: 4,
+        bestStreak: 9,
+        isNeverMissTwiceActive: false,
+        lastRecordedStatus: 'Full',
+        lastCompletedDate: '2026-12-21',
+        weeklyCompletedCount: 4,
+        weeklyTargetCount: 7,
+        isScheduledToday: true,
+        isOnVacationToday: false,
+        totalFullCount: 20,
+        totalMinimumViableCount: 2,
+        totalPlannedSkipCount: 1,
+        totalSlipCount: 0,
+        todayLog: null,
+      },
       createdAt: '2026-12-01T00:00:00Z',
       modifiedAt: '2026-12-01T00:00:00Z',
     },
+  ];
+
+  const sampleGoals: GoalDto[] = [
     {
-      id: 't-2',
-      title: 'Verify SQL Migrations',
-      description: 'Run EF Core update',
-      isCompleted: true,
-      createdAt: '2026-12-02T00:00:00Z',
-      modifiedAt: '2026-12-02T00:00:00Z',
+      id: 'g-1',
+      lifeAreaId: null,
+      lifeAreaName: 'Health & Energy',
+      lifeAreaIcon: 'directions_run',
+      lifeAreaColorToken: 'primary',
+      title: 'Run Half Marathon',
+      description: 'Finish sub-2hr half marathon comfortably',
+      whyStatement: 'Build lasting aerobic fitness',
+      status: 'Active',
+      targetDate: '2027-04-15',
+      targetValue: 200,
+      targetUnit: 'miles',
+      currentValue: 42,
+      sortOrder: 0,
+      totalMilestoneCount: 0,
+      completedMilestoneCount: 0,
+      progressPercent: 21,
+      milestones: [],
+      linkedHabits: [],
+      createdAt: '2026-12-01T00:00:00Z',
+      modifiedAt: '2026-12-01T00:00:00Z',
     },
   ];
 
@@ -47,11 +122,12 @@ describe('GlobalSearchDialogComponent', () => {
     mockDialog = {
       open: vi.fn().mockReturnValue({ afterClosed: () => of(undefined) }),
     };
-    mockTodoService = {
-      getTodos: vi.fn().mockReturnValue(of(sampleTodos)),
-      createTodo: vi.fn(),
-      updateTodo: vi.fn(),
-      notifyTodosChanged: vi.fn(),
+    mockHabitsService = {
+      getHabits: vi.fn().mockReturnValue(of(sampleHabits)),
+      createHabit: vi.fn(),
+    };
+    mockGoalsService = {
+      getGoals: vi.fn().mockReturnValue(of(sampleGoals)),
     };
     mockThemeService = { openThemeSettingsDialog: vi.fn() };
     mockAccountService = { openAccountSettingsDialog: vi.fn() };
@@ -63,7 +139,8 @@ describe('GlobalSearchDialogComponent', () => {
         { provide: MatDialogRef, useValue: mockDialogRef },
         { provide: MatDialog, useValue: mockDialog },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
-        { provide: TodoService, useValue: mockTodoService },
+        { provide: HabitsService, useValue: mockHabitsService },
+        { provide: GoalsService, useValue: mockGoalsService },
         { provide: ThemeService, useValue: mockThemeService },
         { provide: AccountService, useValue: mockAccountService },
       ],
@@ -74,23 +151,24 @@ describe('GlobalSearchDialogComponent', () => {
     fixture.detectChanges();
   });
 
-  it('loads tasks and displays quick actions and task results', () => {
+  it('loads habits and goals and displays quick actions and results', () => {
     expect(component).toBeTruthy();
-    expect(mockTodoService.getTodos).toHaveBeenCalled();
+    expect(mockHabitsService.getHabits).toHaveBeenCalled();
+    expect(mockGoalsService.getGoals).toHaveBeenCalled();
 
     const text = fixture.nativeElement.textContent;
-    expect(text).toContain('New Task');
-    expect(text).toContain('Prepare Release Checklist');
-    expect(text).toContain('Verify SQL Migrations');
+    expect(text).toContain('New Habit');
+    expect(text).toContain('Morning Mobility Warmup');
+    expect(text).toContain('Run Half Marathon');
   });
 
-  it('filters quick actions and tasks by query and shows empty state when unmatched', () => {
-    component['searchControl'].setValue('Release');
+  it('filters quick actions, habits, and goals by query and shows empty state when unmatched', () => {
+    component['searchControl'].setValue('Mobility');
     fixture.detectChanges();
 
     const hits = fixture.nativeElement.querySelectorAll('[data-testid="global-search-hit"]');
     expect(hits.length).toBe(1);
-    expect(hits[0].textContent).toContain('Prepare Release Checklist');
+    expect(hits[0].textContent).toContain('Morning Mobility Warmup');
     expect(
       fixture.nativeElement.querySelectorAll('[data-testid="global-search-quick-action"]').length,
     ).toBe(0);
@@ -102,7 +180,7 @@ describe('GlobalSearchDialogComponent', () => {
     );
   });
 
-  it('supports keyboard arrow navigation and activating theme/account quick actions', () => {
+  it('supports keyboard arrow navigation and activating Today Hub quick action', () => {
     const router = TestBed.inject(Router);
     vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
@@ -111,6 +189,6 @@ describe('GlobalSearchDialogComponent', () => {
 
     component.onEnter(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(mockDialogRef.close).toHaveBeenCalled();
-    expect(router.navigate).toHaveBeenCalledWith(['/dashboard']);
+    expect(router.navigate).toHaveBeenCalledWith(['/today']);
   });
 });

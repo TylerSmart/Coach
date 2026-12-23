@@ -45,7 +45,7 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
 
         // 3. Check 360px mobile layout has no horizontal overflow
         await Page.SetViewportSizeAsync(360, 640);
-        await Expect(Page.Locator("h1")).ToContainTextAsync("My Tasks");
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Today");
         var hasOverflow = await Page.EvaluateAsync<bool>(
             "() => document.documentElement.scrollWidth > window.innerWidth + 1"
         );
@@ -85,7 +85,7 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         {
             await Page.SetViewportSizeAsync(width, height);
             await Page.WaitForTimeoutAsync(150);
-            await Expect(Page.Locator("h1")).ToContainTextAsync("My Tasks");
+            await Expect(Page.Locator("h1")).ToContainTextAsync("Today");
             await AssertNoHorizontalOverflowAsync($"dashboard at {width}x{height}");
             await AssertVisibleIconButtonsCircularAsync(
                 Page.Locator(".top-actions button[mat-icon-button]"),
@@ -112,12 +112,12 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         await Page.Keyboard.PressAsync("Escape");
         await Expect(searchDialog).Not.ToBeVisibleAsync();
 
-        await Page.Locator("button", new() { HasText = "New Task" }).ClickAsync();
-        var todoDialog = Page.Locator("app-todo-dialog");
-        await Expect(todoDialog).ToBeVisibleAsync();
-        await AssertDialogMobileHeaderAndBoundsAsync(todoDialog, 360, "todo dialog");
-        await todoDialog.Locator("button.close-btn").ClickAsync();
-        await Expect(todoDialog).Not.ToBeVisibleAsync();
+        await Page.GetByTestId("new-habit-btn").ClickAsync();
+        var habitDialog = Page.Locator("app-habit-dialog");
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await AssertDialogMobileHeaderAndBoundsAsync(habitDialog, 360, "habit dialog");
+        await habitDialog.Locator("button.close-btn").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
 
         await Page.Locator("button.user-profile-btn").ClickAsync();
         await Page.Locator("button[role='menuitem']", new() { HasText = "Account Settings" })
@@ -140,20 +140,20 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
 
     [TestMethod]
     [Timeout(DefaultTestTimeoutMs)]
-    public async Task GlobalSearchDialog_CtrlKToggleAndTaskSearch_WorksEndToEnd()
+    public async Task GlobalSearchDialog_CtrlKToggleAndHabitSearch_WorksEndToEnd()
     {
         await RegisterAndLoginAsync();
 
-        // Create a task so search finds it
-        var taskTitle = $"Searchable Task {Guid.NewGuid():N}"[..24];
-        await Page.Locator("button", new() { HasText = "Create Task" }).ClickAsync();
-        var todoDialog = Page.Locator("app-todo-dialog");
-        await Expect(todoDialog).ToBeVisibleAsync();
-        await todoDialog.Locator("input[formcontrolname='title']").FillAsync(taskTitle);
-        await todoDialog.Locator("button[type='submit']").ClickAsync();
-        await Expect(todoDialog).Not.ToBeVisibleAsync();
+        // Create a habit so search finds it
+        var habitTitle = $"Searchable Habit {Guid.NewGuid():N}"[..24];
+        await Page.GetByTestId("new-habit-btn").ClickAsync();
+        var habitDialog = Page.Locator("app-habit-dialog");
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync(habitTitle);
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
 
-        // Toggle open via Ctrl+K, search for task, verify quick actions filter out
+        // Toggle open via Ctrl+K, search for habit, verify quick actions filter out
         await Page.Locator("main h1").First.ClickAsync();
         await Page.Keyboard.PressAsync("Control+k");
         var searchDialog = Page.GetByTestId("global-search-dialog");
@@ -161,10 +161,10 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         await Expect(searchDialog.GetByTestId("global-search-quick-action").First)
             .ToBeVisibleAsync();
 
-        await searchDialog.GetByTestId("global-search-input").FillAsync(taskTitle);
+        await searchDialog.GetByTestId("global-search-input").FillAsync(habitTitle);
         var hit = searchDialog.GetByTestId("global-search-hit");
         await Expect(hit).ToHaveCountAsync(1);
-        await Expect(hit.First).ToContainTextAsync(taskTitle);
+        await Expect(hit.First).ToContainTextAsync(habitTitle);
         await Expect(searchDialog.GetByTestId("global-search-quick-action")).ToHaveCountAsync(0);
 
         // Ctrl+K while already open toggles it closed cleanly

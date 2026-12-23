@@ -1,0 +1,54 @@
+<div class="area-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">{{ form.controls.iconName.value }}</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">
+          {{ isEdit ? 'Edit Life Area' : 'New Life Area' }}
+        </h2>
+        <p class="dialog-subtitle">Organize goals and habits by life pillar.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close life area dialog"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-dialog-content class="dialog-content">
+      <div class="form-stack">
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Life Area name</mat-label>
+          <input matInput formControlName="name" placeholder="e.g. Creativity & Craft" />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Icon</mat-label>
+          <mat-select formControlName="iconName">
+            @for (icon of iconChoices; track icon) {
+              <mat-option [value]="icon">
+                <mat-icon aria-hidden="true">{{ icon }}</mat-icon>
+                <span>{{ icon }}</span>
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    </mat-dialog-content>
+
+    <mat-dialog-actions class="dialog-actions" align="end">
+      <button mat-button type="button" (click)="close()">Cancel</button>
+      <button mat-flat-button color="primary" type="submit">
+        {{ isEdit ? 'Save Area' : 'Create Area' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</div>
