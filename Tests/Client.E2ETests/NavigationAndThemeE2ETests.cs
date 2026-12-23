@@ -112,7 +112,9 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         await Page.Keyboard.PressAsync("Escape");
         await Expect(searchDialog).Not.ToBeVisibleAsync();
 
-        await Page.GetByTestId("new-habit-btn").ClickAsync();
+        await Page.Locator("nav.mobile-bottom-nav a[routerlink='/goals']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Goals");
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
         var habitDialog = Page.Locator("app-habit-dialog");
         await Expect(habitDialog).ToBeVisibleAsync();
         await AssertDialogMobileHeaderAndBoundsAsync(habitDialog, 360, "habit dialog");
@@ -145,14 +147,9 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
     {
         await RegisterAndLoginAsync();
 
-        // Create a habit so search finds it
+        // Create a habit via Goals workspace so search finds it
         var habitTitle = $"Searchable Habit {Guid.NewGuid():N}"[..24];
-        await Page.GetByTestId("new-habit-btn").ClickAsync();
-        var habitDialog = Page.Locator("app-habit-dialog");
-        await Expect(habitDialog).ToBeVisibleAsync();
-        await habitDialog.Locator("input[formcontrolname='title']").FillAsync(habitTitle);
-        await habitDialog.Locator("button[type='submit']").ClickAsync();
-        await Expect(habitDialog).Not.ToBeVisibleAsync();
+        await CreateHabitViaGoalsAsync(habitTitle);
 
         // Toggle open via Ctrl+K, search for habit, verify quick actions filter out
         await Page.Locator("main h1").First.ClickAsync();

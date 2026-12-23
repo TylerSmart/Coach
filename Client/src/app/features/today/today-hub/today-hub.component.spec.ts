@@ -145,4 +145,16 @@ describe('TodayHubComponent', () => {
     expect(text).toContain('84%');
     expect(component['morningIntention']).toBe('Focus on one deep block');
   });
+
+  it('shows date navigation and SOS Rescue without header New Habit or Focus Timer buttons', () => {
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="today-date-nav-group"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="today-sos-btn"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="new-habit-btn"]')).toBeNull();
+    expect(el.querySelector('[data-testid="today-timer-btn"]')).toBeNull();
+
+    const goalsLink = el.querySelector('.empty-state-card a[href="/goals"]');
+    expect(goalsLink).not.toBeNull();
+    expect(goalsLink?.textContent).toContain('Go to Goals & Habits');
+  });
 });

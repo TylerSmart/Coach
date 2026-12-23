@@ -180,6 +180,25 @@ public abstract class E2ETestBase : PageTest
         return (username, email);
     }
 
+    protected async Task CreateHabitViaGoalsAsync(string title, bool returnToToday = true)
+    {
+        await Page.Locator("nav.desktop-nav a[routerlink='/goals']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Goals");
+
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        var habitDialog = Page.Locator("app-habit-dialog");
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync(title);
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        if (returnToToday)
+        {
+            await Page.Locator("nav.desktop-nav a[routerlink='/today']").ClickAsync();
+            await Expect(Page.Locator("h1")).ToContainTextAsync("Today");
+        }
+    }
+
     protected async Task CaptureVisualQaAsync(
         string fileName,
         bool fullPage = true,

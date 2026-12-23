@@ -86,11 +86,7 @@ public sealed class PwaE2ETests : E2ETestBase
         }
 
         var habitTitle = $"Offline Habit {Guid.NewGuid():N}"[..21];
-        await Page.GetByTestId("new-habit-btn").ClickAsync();
-        var dialog = Page.Locator("app-habit-dialog");
-        await Expect(dialog).ToBeVisibleAsync();
-        await dialog.Locator("input[formcontrolname='title']").FillAsync(habitTitle);
-        await dialog.Locator("button[type='submit']").ClickAsync();
+        await CreateHabitViaGoalsAsync(habitTitle);
         await Expect(Page.Locator("app-habit-check-in-card", new() { HasText = habitTitle }))
             .ToBeVisibleAsync();
 

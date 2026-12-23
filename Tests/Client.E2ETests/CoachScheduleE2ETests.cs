@@ -12,8 +12,10 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
         await Page.SetViewportSizeAsync(1280, 800);
         await RegisterAndLoginAsync();
 
-        // 1. Create an auto-scheduled habit starting tomorrow/morning via Today Hub
-        await Page.GetByTestId("new-habit-btn").ClickAsync();
+        // 1. Create an auto-scheduled habit starting tomorrow/morning via Goals workspace
+        await Page.Locator("nav.desktop-nav a[routerlink='/goals']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Goals");
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
         var habitDialog = Page.Locator("app-habit-dialog");
         await Expect(habitDialog).ToBeVisibleAsync();
         await habitDialog

@@ -14,12 +14,26 @@
     </div>
 
     <div class="header-actions">
-      <div class="date-nav-group">
-        <button mat-icon-button type="button" aria-label="Previous day" (click)="shiftDay(-1)">
+      <div class="date-nav-group" data-testid="today-date-nav-group">
+        <button
+          mat-icon-button
+          type="button"
+          class="date-nav-step-btn"
+          aria-label="Previous day"
+          (click)="shiftDay(-1)"
+        >
           <mat-icon>chevron_left</mat-icon>
         </button>
-        <button mat-stroked-button type="button" (click)="resetToToday()">Today</button>
-        <button mat-icon-button type="button" aria-label="Next day" (click)="shiftDay(1)">
+        <button mat-stroked-button type="button" class="today-date-btn" (click)="resetToToday()">
+          Today
+        </button>
+        <button
+          mat-icon-button
+          type="button"
+          class="date-nav-step-btn"
+          aria-label="Next day"
+          (click)="shiftDay(1)"
+        >
           <mat-icon>chevron_right</mat-icon>
         </button>
       </div>
@@ -27,32 +41,12 @@
       <button
         mat-stroked-button
         type="button"
+        class="today-sos-btn"
         data-testid="today-sos-btn"
         (click)="openSosRescue()"
       >
         <mat-icon>shield</mat-icon>
         <span>SOS Rescue</span>
-      </button>
-
-      <button
-        mat-stroked-button
-        type="button"
-        data-testid="today-timer-btn"
-        (click)="openFocusTimer()"
-      >
-        <mat-icon>timer</mat-icon>
-        <span>Focus Timer</span>
-      </button>
-
-      <button
-        mat-flat-button
-        color="primary"
-        type="button"
-        data-testid="new-habit-btn"
-        (click)="openCreateHabit()"
-      >
-        <mat-icon>add</mat-icon>
-        <span>New Habit</span>
       </button>
     </div>
   </div>
@@ -397,15 +391,14 @@
             </div>
             <h3>No habits scheduled yet</h3>
             <p>
-              Create your first habit with a Minimum Viable fallback, or organize goals and routine
-              stacks in the Goals workspace.
+              Create habits with Minimum Viable fallbacks, goals, and routine stacks in the Goals
+              workspace.
             </p>
             <div class="empty-actions">
-              <button mat-flat-button color="primary" type="button" (click)="openCreateHabit()">
-                <mat-icon>add</mat-icon>
-                <span>Create First Habit</span>
-              </button>
-              <a mat-stroked-button routerLink="/goals">Explore Goals</a>
+              <a mat-flat-button color="primary" routerLink="/goals">
+                <mat-icon>flag</mat-icon>
+                <span>Go to Goals &amp; Habits</span>
+              </a>
             </div>
           </div>
         }

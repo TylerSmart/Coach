@@ -12,13 +12,8 @@ public sealed class CoachAnalyticsE2ETests : E2ETestBase
         await Page.SetViewportSizeAsync(1280, 800);
         await RegisterAndLoginAsync();
 
-        // 1. Seed a habit + log a Full completion on Today Hub so Analytics has rich live signals
-        await Page.GetByTestId("new-habit-btn").ClickAsync();
-        var habitDialog = Page.Locator("app-habit-dialog");
-        await Expect(habitDialog).ToBeVisibleAsync();
-        await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Morning Mobility");
-        await habitDialog.Locator("button[type='submit']").ClickAsync();
-        await Expect(habitDialog).Not.ToBeVisibleAsync();
+        // 1. Seed a habit via Goals workspace + log a Full completion on Today Hub so Analytics has rich live signals
+        await CreateHabitViaGoalsAsync("Morning Mobility");
 
         await Page.Locator("app-habit-check-in-card button", new() { HasText = "Done" })
             .First.ClickAsync();

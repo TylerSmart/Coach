@@ -46,13 +46,9 @@ public sealed class AuthSessionResilienceE2ETests : E2ETestBase
             );
         }
 
-        // Create a habit to verify data reloads once API recovers
+        // Create a habit via Goals workspace to verify data reloads on Today once API recovers
         var habitTitle = $"Resilient Habit {Guid.NewGuid():N}"[..23];
-        await Page.GetByTestId("new-habit-btn").ClickAsync();
-        var dialog = Page.Locator("app-habit-dialog");
-        await Expect(dialog).ToBeVisibleAsync();
-        await dialog.Locator("input[formcontrolname='title']").FillAsync(habitTitle);
-        await dialog.Locator("button[type='submit']").ClickAsync();
+        await CreateHabitViaGoalsAsync(habitTitle);
         await Expect(Page.Locator("app-habit-check-in-card", new() { HasText = habitTitle }))
             .ToBeVisibleAsync();
 

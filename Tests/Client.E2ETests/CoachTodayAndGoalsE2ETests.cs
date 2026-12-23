@@ -190,9 +190,11 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         );
         missedResp.EnsureSuccessStatusCode();
 
-        // 4. Return to Today Hub and verify Never Miss Twice banner, Routine Stack, and Habits
+        // 4. Return to Today Hub and verify header cleanup, Never Miss Twice banner, Routine Stack, and Habits
         await Page.Locator("nav.desktop-nav a[routerlink='/today']").ClickAsync();
         await Expect(Page.Locator("h1")).ToContainTextAsync("Today");
+        await Expect(Page.GetByTestId("new-habit-btn")).ToHaveCountAsync(0);
+        await Expect(Page.GetByTestId("today-timer-btn")).ToHaveCountAsync(0);
         await Expect(Page.Locator(".nmt-section")).ToBeVisibleAsync();
         await Expect(Page.Locator(".nmt-section")).ToContainTextAsync("Morning Run & Stretch");
         await Expect(Page.Locator("body")).ToContainTextAsync("Morning Launchpad");
@@ -258,8 +260,16 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await Expect(Page.Locator("textarea[placeholder*='Set a clear']"))
             .ToHaveValueAsync("Protect deep focus block before noon");
 
-        // e) Open Focus Timer dialog, start countdown, verify top-bar pill and screenshot
-        await Page.GetByTestId("today-timer-btn").ClickAsync();
+        // e) Open Focus Timer dialog from habit card menu, start countdown, verify top-bar pill and screenshot
+        var timerHabitCard = Page.Locator(
+            "app-habit-check-in-card",
+            new() { HasText = "Hydrate Daily" }
+        ).First;
+        await timerHabitCard
+            .Locator("button[aria-label='More options for Hydrate Daily']")
+            .ClickAsync();
+        await Page.Locator("button[role='menuitem']", new() { HasText = "Focus Timer" })
+            .ClickAsync();
         var timerDialog = Page.Locator("app-focus-timer-dialog");
         await Expect(timerDialog).ToBeVisibleAsync();
         await timerDialog.GetByTestId("focus-timer-start-btn").ClickAsync();
@@ -304,6 +314,24 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
             "() => document.documentElement.scrollWidth > window.innerWidth + 1"
         );
         Assert.IsFalse(mobileOverflowToday, "Today Hub overflowed horizontally at 360x800.");
+
+        var headerBox = await Page.Locator(".today-header").BoundingBoxAsync();
+        var dateNavBox = await Page.GetByTestId("today-date-nav-group").BoundingBoxAsync();
+        var sosBtnBox = await Page.GetByTestId("today-sos-btn").BoundingBoxAsync();
+        Assert.IsNotNull(headerBox);
+        Assert.IsNotNull(dateNavBox);
+        Assert.IsNotNull(sosBtnBox);
+        Assert.IsLessThanOrEqualTo(
+            4.0f,
+            Math.Abs(dateNavBox.Width - headerBox.Width),
+            $"Mobile date nav group should span full header width ({dateNavBox.Width} vs {headerBox.Width})."
+        );
+        Assert.IsLessThanOrEqualTo(
+            4.0f,
+            Math.Abs(sosBtnBox.Width - headerBox.Width),
+            $"Mobile SOS Rescue button should span full header width ({sosBtnBox.Width} vs {headerBox.Width})."
+        );
+
         await CaptureVisualQaAsync("08-today-mobile-360-dark");
 
         // Switch to Light on Mobile and capture /today and /goals

@@ -295,10 +295,6 @@ export class TodayHubComponent implements OnInit {
     ref.afterClosed().subscribe(() => this.loadToday(false));
   }
 
-  protected openCreateHabit(): void {
-    this.openHabitDialog(undefined);
-  }
-
   protected openEditHabit(habit: HabitDto): void {
     this.openHabitDialog(habit);
   }
@@ -405,7 +401,7 @@ export class TodayHubComponent implements OnInit {
       });
   }
 
-  private openHabitDialog(habit?: HabitDto): void {
+  private openHabitDialog(habit: HabitDto): void {
     const ref = this.dialog.open<HabitDialogComponent, HabitDialogData, UpsertHabitRequest>(
       HabitDialogComponent,
       {
@@ -425,15 +421,12 @@ export class TodayHubComponent implements OnInit {
       if (!result) {
         return;
       }
-      const req$ = habit
-        ? this.habitsService.updateHabit(habit.id, result)
-        : this.habitsService.createHabit(result);
 
-      req$.subscribe({
+      this.habitsService.updateHabit(habit.id, result).subscribe({
         next: () => {
           this.habitsService.notifyHabitsChanged();
           this.loadToday(false);
-          this.snackBar.open(habit ? 'Habit updated.' : 'Habit created.', 'Close', {
+          this.snackBar.open('Habit updated.', 'Close', {
             duration: 2500,
           });
         },

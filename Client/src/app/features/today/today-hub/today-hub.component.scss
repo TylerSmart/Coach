@@ -406,6 +406,40 @@
 }
 
 @media (max-width: 600px) {
+  .page-header.today-header {
+    .header-actions {
+      width: 100%;
+      flex: 1 1 100%;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.6rem;
+    }
+  }
+
+  .date-nav-group {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    border: 1px solid var(--mat-sys-outline);
+    border-radius: 9999px;
+    min-height: 44px;
+    overflow: hidden;
+  }
+
+  .today-date-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    border-color: transparent;
+    border-radius: 0;
+    --mat-button-outlined-outline-color: transparent;
+    --mat-button-outlined-outline-width: 0px;
+  }
+
+  .today-sos-btn {
+    width: 100%;
+  }
+
   .kpi-strip {
     grid-template-columns: 1fr;
   }
