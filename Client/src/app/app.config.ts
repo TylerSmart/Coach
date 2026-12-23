@@ -13,6 +13,7 @@ import { provideRouter, withInMemoryScrolling } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
 import { lenserInterceptor, provideLenser } from '@tylersmart/lenser-angular';
 import { routes } from './app.routes';
+import { provideCoachDateAdapter } from './core/api/coach-date-adapter';
 import { authInterceptor } from './core/interceptors/auth.interceptor';
 import { AuthService } from './core/services/auth/auth.service';
 import { PushNotificationService } from './core/services/push-notification/push-notification.service';
@@ -48,6 +49,7 @@ export const appConfig: ApplicationConfig = {
     }),
     { provide: CDK_DRAG_CONFIG, useValue: appDragDropConfig },
     { provide: MAT_TOOLTIP_DEFAULT_OPTIONS, useValue: appTooltipConfig },
+    provideCoachDateAdapter(),
     provideAppInitializer(() => {
       inject(MatIconRegistry).setDefaultFontSetClass(
         'material-symbols-outlined',

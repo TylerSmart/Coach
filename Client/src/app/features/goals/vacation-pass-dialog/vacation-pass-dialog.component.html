@@ -31,11 +31,15 @@
         <div class="two-col">
           <mat-form-field appearance="outline">
             <mat-label>Start date</mat-label>
-            <input matInput type="date" formControlName="startDate" />
+            <input matInput [matDatepicker]="startPicker" formControlName="startDate" />
+            <mat-datepicker-toggle matIconSuffix [for]="startPicker" />
+            <mat-datepicker #startPicker />
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>End date</mat-label>
-            <input matInput type="date" formControlName="endDate" />
+            <input matInput [matDatepicker]="endPicker" formControlName="endDate" />
+            <mat-datepicker-toggle matIconSuffix [for]="endPicker" />
+            <mat-datepicker #endPicker />
           </mat-form-field>
         </div>
 

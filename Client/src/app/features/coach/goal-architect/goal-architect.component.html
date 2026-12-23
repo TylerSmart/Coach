@@ -11,7 +11,9 @@
         <mat-label>What goal are you working toward?</mat-label>
         <textarea
           matInput
-          rows="2"
+          cdkTextareaAutosize
+          cdkAutosizeMinRows="2"
+          cdkAutosizeMaxRows="5"
           [(ngModel)]="promptText"
           data-testid="architect-prompt-input"
           placeholder="e.g. Train for a 10K by October without burning out on shift-work weeks"
@@ -77,16 +79,30 @@
           <input matInput [(ngModel)]="draftGoalTitle" data-testid="architect-goal-title" />
         </mat-form-field>
         <mat-form-field appearance="outline">
-          <mat-label>Target date (yyyy-MM-dd)</mat-label>
-          <input matInput [(ngModel)]="draftTargetDate" />
+          <mat-label>Target date</mat-label>
+          <input matInput [matDatepicker]="architectTargetPicker" [(ngModel)]="draftTargetDate" />
+          <mat-datepicker-toggle matIconSuffix [for]="architectTargetPicker" />
+          <mat-datepicker #architectTargetPicker />
         </mat-form-field>
         <mat-form-field appearance="outline" class="span-2">
           <mat-label>Why this goal matters</mat-label>
-          <input matInput [(ngModel)]="draftWhyStatement" />
+          <textarea
+            matInput
+            cdkTextareaAutosize
+            cdkAutosizeMinRows="2"
+            cdkAutosizeMaxRows="4"
+            [(ngModel)]="draftWhyStatement"
+          ></textarea>
         </mat-form-field>
         <mat-form-field appearance="outline" class="span-2">
           <mat-label>Description</mat-label>
-          <textarea matInput rows="2" [(ngModel)]="draftDescription"></textarea>
+          <textarea
+            matInput
+            cdkTextareaAutosize
+            cdkAutosizeMinRows="2"
+            cdkAutosizeMaxRows="5"
+            [(ngModel)]="draftDescription"
+          ></textarea>
         </mat-form-field>
       </div>
 
@@ -135,13 +151,25 @@
                 <mat-label>Minimum Viable backup</mat-label>
                 <input matInput [(ngModel)]="h.minimumViableTitle" />
               </mat-form-field>
-              <mat-form-field appearance="outline">
+              <mat-form-field appearance="outline" class="span-2">
                 <mat-label>Cue</mat-label>
-                <input matInput [(ngModel)]="h.cueText" />
+                <textarea
+                  matInput
+                  cdkTextareaAutosize
+                  cdkAutosizeMinRows="2"
+                  cdkAutosizeMaxRows="4"
+                  [(ngModel)]="h.cueText"
+                ></textarea>
               </mat-form-field>
               <mat-form-field appearance="outline" class="span-2">
                 <mat-label>If-Then rescue plan</mat-label>
-                <input matInput [(ngModel)]="h.ifThenPlan" />
+                <textarea
+                  matInput
+                  cdkTextareaAutosize
+                  cdkAutosizeMinRows="2"
+                  cdkAutosizeMaxRows="4"
+                  [(ngModel)]="h.ifThenPlan"
+                ></textarea>
               </mat-form-field>
             </div>
           </div>

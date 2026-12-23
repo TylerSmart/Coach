@@ -1,6 +1,8 @@
+import { CdkTextareaAutosize } from '@angular/cdk/text-field';
 import { Component, inject } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import {
   MAT_DIALOG_DATA,
   MatDialogActions,
@@ -12,6 +14,8 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
+import { fromDateOnly, toDateOnlyOrNull } from '../../../core/api/iso-date';
 import {
   GoalDto,
   GoalStatus,
@@ -28,15 +32,18 @@ export interface GoalDialogData {
   selector: 'app-goal-dialog',
   imports: [
     ReactiveFormsModule,
+    CdkTextareaAutosize,
     MatDialogTitle,
     MatDialogContent,
     MatDialogActions,
     MatButtonModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
     MatIconModule,
   ],
+  providers: [provideCoachDateAdapter()],
   templateUrl: './goal-dialog.component.html',
   styleUrl: './goal-dialog.component.scss',
 })
@@ -57,7 +64,7 @@ export class GoalDialogComponent {
     title: [this.data.goal?.title ?? '', [Validators.required, Validators.maxLength(200)]],
     lifeAreaId: [this.data.goal?.lifeAreaId ?? (null as string | null)],
     status: [this.data.goal?.status ?? ('Active' as GoalStatus)],
-    targetDate: [this.data.goal?.targetDate ?? ''],
+    targetDate: [fromDateOnly(this.data.goal?.targetDate) as Date | null],
     targetValue: [this.data.goal?.targetValue ?? (null as number | null)],
     targetUnit: [this.data.goal?.targetUnit ?? ''],
     currentValue: [this.data.goal?.currentValue ?? (null as number | null)],
@@ -76,7 +83,7 @@ export class GoalDialogComponent {
       title: v.title.trim(),
       lifeAreaId: v.lifeAreaId || null,
       status: v.status,
-      targetDate: v.targetDate.trim() || null,
+      targetDate: toDateOnlyOrNull(v.targetDate),
       targetValue: v.targetValue,
       targetUnit: v.targetUnit.trim() || null,
       currentValue: v.currentValue,

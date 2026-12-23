@@ -1,8 +1,10 @@
+import { CdkTextareaAutosize } from '@angular/cdk/text-field';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -11,7 +13,8 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { forkJoin, of, switchMap } from 'rxjs';
-import { toDateOnly } from '../../../core/api/iso-date';
+import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
+import { fromDateOnly, toDateOnly, toDateOnlyOrNull } from '../../../core/api/iso-date';
 import {
   GoalArchitectDraftDto,
   HabitCadenceType,
@@ -47,15 +50,18 @@ interface EditableHabit {
   imports: [
     FormsModule,
     RouterLink,
+    CdkTextareaAutosize,
     MatButtonModule,
     MatCardModule,
     MatCheckboxModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
     MatSelectModule,
   ],
+  providers: [provideCoachDateAdapter()],
   templateUrl: './goal-architect.component.html',
   styleUrl: './goal-architect.component.scss',
 })
@@ -81,7 +87,7 @@ export class GoalArchitectComponent implements OnInit {
   protected draftGoalTitle = '';
   protected draftDescription = '';
   protected draftWhyStatement = '';
-  protected draftTargetDate = '';
+  protected draftTargetDate: Date | null = null;
   protected draftMilestones: EditableMilestone[] = [];
   protected draftHabits: EditableHabit[] = [];
 
@@ -145,7 +151,7 @@ export class GoalArchitectComponent implements OnInit {
 
     this.isSaving.set(true);
     const baseDate = new Date();
-    const targetDate = this.draftTargetDate.trim() || null;
+    const targetDate = toDateOnlyOrNull(this.draftTargetDate);
 
     this.goalsService
       .createGoal({
@@ -223,7 +229,7 @@ export class GoalArchitectComponent implements OnInit {
     this.draftGoalTitle = draft.goalTitle;
     this.draftDescription = draft.description;
     this.draftWhyStatement = draft.whyStatement;
-    this.draftTargetDate = draft.suggestedTargetDate ?? '';
+    this.draftTargetDate = fromDateOnly(draft.suggestedTargetDate);
     this.draftNotice.set(draft.notice);
     this.draftMilestones = draft.milestones.map((m) => ({
       included: true,

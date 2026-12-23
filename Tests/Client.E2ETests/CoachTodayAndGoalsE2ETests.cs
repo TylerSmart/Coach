@@ -41,7 +41,7 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await goalDialog.Locator("input[formcontrolname='targetValue']").FillAsync("100");
         await goalDialog.Locator("input[formcontrolname='targetUnit']").FillAsync("miles");
         await goalDialog
-            .Locator("input[formcontrolname='whyStatement']")
+            .Locator("textarea[formcontrolname='whyStatement']")
             .FillAsync("Stay energized for long days and weekends");
         await goalDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(goalDialog).Not.ToBeVisibleAsync();
@@ -62,6 +62,7 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await msDialog
             .Locator("input[formcontrolname='dueDate']")
             .FillAsync(localToday.ToString("yyyy-MM-dd"));
+        await msDialog.Locator("input[formcontrolname='dueDate']").BlurAsync();
         await msDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(msDialog).Not.ToBeVisibleAsync();
         await Expect(goalCard).ToContainTextAsync("Schedule Saturday 5K pace test");
@@ -86,7 +87,7 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
             .Locator("input[formcontrolname='minimumViableTitle']")
             .FillAsync("4 glasses before 3pm");
         await habitDialog
-            .Locator("input[formcontrolname='cueText']")
+            .Locator("textarea[formcontrolname='cueText']")
             .FillAsync("Keep water bottle on desk");
 
         await habitDialog.Locator("button[type='submit']").ClickAsync();
@@ -106,10 +107,10 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
             .Locator(".mat-step-header", new() { HasText = "Guardrails" })
             .ClickAsync();
         await habitDialog
-            .Locator("input[formcontrolname='whyStatement']")
+            .Locator("textarea[formcontrolname='whyStatement']")
             .FillAsync("Protect deep sleep without crashing at 3pm");
         await habitDialog
-            .Locator("input[formcontrolname='ifThenPlan']")
+            .Locator("textarea[formcontrolname='ifThenPlan']")
             .FillAsync("If craving coffee after 1pm, steep peppermint tea instead.");
         await habitDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(habitDialog).Not.ToBeVisibleAsync();
@@ -124,6 +125,8 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await habitDialog
             .Locator("input[formcontrolname='startDate']")
             .FillAsync(localToday.AddDays(-1).ToString("yyyy-MM-dd"));
+        await habitDialog.Locator("input[formcontrolname='startDate']").BlurAsync();
+        await CaptureVisualQaAsync("04c-habit-step2-cadence-desktop-light", fullPage: false);
         await habitDialog
             .Locator(".mat-step-header", new() { HasText = "Guardrails" })
             .ClickAsync();
@@ -131,11 +134,14 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
             .Locator("input[formcontrolname='minimumViableTitle']")
             .FillAsync("10-min brisk walk");
         await habitDialog
-            .Locator("input[formcontrolname='cueText']")
+            .Locator("textarea[formcontrolname='cueText']")
             .FillAsync("Right after lacing shoes");
         await habitDialog
-            .Locator("input[formcontrolname='whyStatement']")
+            .Locator("textarea[formcontrolname='whyStatement']")
             .FillAsync("Clear head before opening work chat");
+        await CaptureVisualQaAsync("04d-habit-step3-guardrails-desktop-light", fullPage: false);
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Schedule" }).ClickAsync();
+        await CaptureVisualQaAsync("04e-habit-step4-schedule-desktop-light", fullPage: false);
         await habitDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(habitDialog).Not.ToBeVisibleAsync();
 

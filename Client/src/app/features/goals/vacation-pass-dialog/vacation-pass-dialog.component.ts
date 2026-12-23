@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import {
   MAT_DIALOG_DATA,
   MatDialogActions,
@@ -13,7 +14,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { toDateOnly } from '../../../core/api/iso-date';
+import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
+import { toDateOnly, toDateOnlyOrNull } from '../../../core/api/iso-date';
 import { HabitDto, UpsertVacationPassRequest } from '../../../core/models/coach.models';
 
 export interface VacationPassDialogData {
@@ -28,12 +30,14 @@ export interface VacationPassDialogData {
     MatDialogContent,
     MatDialogActions,
     MatButtonModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
     MatSlideToggleModule,
     MatIconModule,
   ],
+  providers: [provideCoachDateAdapter()],
   templateUrl: './vacation-pass-dialog.component.html',
   styleUrl: './vacation-pass-dialog.component.scss',
 })
@@ -42,12 +46,12 @@ export class VacationPassDialogComponent {
   private readonly dialogRef = inject(MatDialogRef<VacationPassDialogComponent>);
   protected readonly data = inject<VacationPassDialogData>(MAT_DIALOG_DATA);
 
-  private readonly todayIso = toDateOnly(new Date());
+  private readonly today = new Date();
 
   protected readonly form = this.fb.nonNullable.group({
     title: ['', [Validators.required, Validators.maxLength(120)]],
-    startDate: [this.todayIso, [Validators.required]],
-    endDate: [this.todayIso, [Validators.required]],
+    startDate: [this.today as Date | null, [Validators.required]],
+    endDate: [this.today as Date | null, [Validators.required]],
     appliesToAllHabits: [true],
     habitIds: [[] as string[]],
   });
@@ -61,8 +65,8 @@ export class VacationPassDialogComponent {
     const v = this.form.getRawValue();
     this.dialogRef.close({
       title: v.title.trim(),
-      startDate: v.startDate,
-      endDate: v.endDate,
+      startDate: toDateOnlyOrNull(v.startDate) ?? toDateOnly(new Date()),
+      endDate: toDateOnlyOrNull(v.endDate) ?? toDateOnly(new Date()),
       appliesToAllHabits: v.appliesToAllHabits,
       habitIds: v.appliesToAllHabits ? null : v.habitIds,
     } satisfies UpsertVacationPassRequest);

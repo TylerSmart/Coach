@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { fromDateOnly, fromLocalTime } from '../../../core/api/iso-date';
 import { HabitDialogComponent } from './habit-dialog.component';
 
 describe('HabitDialogComponent', () => {
@@ -83,5 +84,40 @@ describe('HabitDialogComponent', () => {
     component['previousStep']();
     fixture.detectChanges();
     expect(component['activeStepIndex']()).toBe(0);
+  });
+
+  it('serializes Datepicker startDate, Timepicker windows, and renders textareas for long text', () => {
+    component['form'].patchValue({
+      title: 'Evening Walk',
+      startDate: fromDateOnly('2026-12-20'),
+      preferredWindowStartLocal: fromLocalTime('18:15'),
+      preferredWindowEndLocal: fromLocalTime('19:30'),
+      cueText: 'Right after dinner',
+      ifThenPlan: 'If raining, walk indoors for 10 minutes',
+      whyStatement: 'Unwind without screens',
+    });
+    component['submit']();
+
+    expect(mockDialogRef.close).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Evening Walk',
+        startDate: '2026-12-20',
+        preferredWindowStartLocal: '18:15',
+        preferredWindowEndLocal: '19:30',
+        cueText: 'Right after dinner',
+        ifThenPlan: 'If raining, walk indoors for 10 minutes',
+        whyStatement: 'Unwind without screens',
+      }),
+    );
+
+    expect(
+      fixture.nativeElement.querySelector('textarea[formcontrolname="cueText"]'),
+    ).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('textarea[formcontrolname="ifThenPlan"]'),
+    ).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('textarea[formcontrolname="whyStatement"]'),
+    ).not.toBeNull();
   });
 });

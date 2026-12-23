@@ -33,7 +33,9 @@
         <div class="two-col">
           <mat-form-field appearance="outline">
             <mat-label>Due date (optional)</mat-label>
-            <input matInput type="date" formControlName="dueDate" />
+            <input matInput [matDatepicker]="dueDatePicker" formControlName="dueDate" />
+            <mat-datepicker-toggle matIconSuffix [for]="dueDatePicker" />
+            <mat-datepicker #dueDatePicker />
           </mat-form-field>
 
           <mat-form-field appearance="outline">
@@ -44,7 +46,13 @@
 
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>Notes (optional)</mat-label>
-          <textarea matInput rows="2" formControlName="notes"></textarea>
+          <textarea
+            matInput
+            cdkTextareaAutosize
+            cdkAutosizeMinRows="2"
+            cdkAutosizeMaxRows="5"
+            formControlName="notes"
+          ></textarea>
         </mat-form-field>
       </div>
     </mat-dialog-content>

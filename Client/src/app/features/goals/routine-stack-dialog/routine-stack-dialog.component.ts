@@ -1,3 +1,4 @@
+import { CdkTextareaAutosize } from '@angular/cdk/text-field';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -12,6 +13,9 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatTimepickerModule } from '@angular/material/timepicker';
+import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
+import { fromLocalTime, toLocalTime } from '../../../core/api/iso-date';
 import {
   HabitDto,
   RoutineStackDto,
@@ -27,6 +31,7 @@ export interface RoutineStackDialogData {
   selector: 'app-routine-stack-dialog',
   imports: [
     ReactiveFormsModule,
+    CdkTextareaAutosize,
     MatDialogTitle,
     MatDialogContent,
     MatDialogActions,
@@ -35,7 +40,9 @@ export interface RoutineStackDialogData {
     MatInputModule,
     MatSlideToggleModule,
     MatIconModule,
+    MatTimepickerModule,
   ],
+  providers: [provideCoachDateAdapter()],
   templateUrl: './routine-stack-dialog.component.html',
   styleUrl: './routine-stack-dialog.component.scss',
 })
@@ -52,8 +59,12 @@ export class RoutineStackDialogComponent {
   protected readonly form = this.fb.nonNullable.group({
     name: [this.data.routine?.name ?? '', [Validators.required, Validators.maxLength(120)]],
     description: [this.data.routine?.description ?? ''],
-    preferredWindowStartLocal: [this.data.routine?.preferredWindowStartLocal ?? '07:00'],
-    preferredWindowEndLocal: [this.data.routine?.preferredWindowEndLocal ?? '08:30'],
+    preferredWindowStartLocal: [
+      fromLocalTime(this.data.routine?.preferredWindowStartLocal ?? '07:00') as Date | null,
+    ],
+    preferredWindowEndLocal: [
+      fromLocalTime(this.data.routine?.preferredWindowEndLocal ?? '08:30') as Date | null,
+    ],
     scheduleAsSingleBlock: [this.data.routine?.scheduleAsSingleBlock ?? true],
   });
 
@@ -105,8 +116,8 @@ export class RoutineStackDialogComponent {
     const payload: UpsertRoutineStackRequest = {
       name: v.name.trim(),
       description: v.description.trim() || null,
-      preferredWindowStartLocal: v.preferredWindowStartLocal.trim() || null,
-      preferredWindowEndLocal: v.preferredWindowEndLocal.trim() || null,
+      preferredWindowStartLocal: toLocalTime(v.preferredWindowStartLocal),
+      preferredWindowEndLocal: toLocalTime(v.preferredWindowEndLocal),
       scheduleAsSingleBlock: v.scheduleAsSingleBlock,
       sortOrder: this.data.routine?.sortOrder ?? 0,
       orderedHabitIds: this.selectedHabitIds(),

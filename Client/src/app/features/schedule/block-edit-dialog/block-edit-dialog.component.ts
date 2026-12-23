@@ -1,6 +1,8 @@
+import { CdkTextareaAutosize } from '@angular/cdk/text-field';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import {
   MAT_DIALOG_DATA,
   MatDialogActions,
@@ -13,7 +15,14 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
-import { toDateOnly } from '../../../core/api/iso-date';
+import { MatTimepickerModule } from '@angular/material/timepicker';
+import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
+import {
+  fromDateOnly,
+  fromLocalTime,
+  toDateOnlyOrNull,
+  toLocalTime,
+} from '../../../core/api/iso-date';
 import {
   CreateOrUpdateBlockRequest,
   HabitDto,
@@ -37,16 +46,20 @@ export interface BlockEditDialogData {
   selector: 'app-block-edit-dialog',
   imports: [
     ReactiveFormsModule,
+    CdkTextareaAutosize,
     MatDialogTitle,
     MatDialogContent,
     MatDialogActions,
     MatButtonModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
     MatSlideToggleModule,
     MatIconModule,
+    MatTimepickerModule,
   ],
+  providers: [provideCoachDateAdapter()],
   templateUrl: './block-edit-dialog.component.html',
   styleUrl: './block-edit-dialog.component.scss',
 })
@@ -69,11 +82,12 @@ export class BlockEditDialogComponent {
       [Validators.required, Validators.maxLength(200)],
     ],
     localDate: [
-      this.data?.block?.localDate ?? this.data?.defaultDate ?? toDateOnly(new Date()),
+      (fromDateOnly(this.data?.block?.localDate ?? this.data?.defaultDate) ??
+        new Date()) as Date | null,
       [Validators.required],
     ],
-    startTime: [this.initialStart, [Validators.required]],
-    endTime: [this.initialEnd, [Validators.required]],
+    startTime: [fromLocalTime(this.initialStart) as Date | null, [Validators.required]],
+    endTime: [fromLocalTime(this.initialEnd) as Date | null, [Validators.required]],
     bufferMinutes: [this.data?.block?.bufferMinutes ?? 5],
     habitId: [this.data?.block?.habitId ?? this.data?.defaultHabitId ?? (null as string | null)],
     routineStackId: [
@@ -144,7 +158,15 @@ export class BlockEditDialogComponent {
     return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
   }
 
-  private combineLocalDateTimeToIso(dateStr: string, timeStr: string): string | null {
+  private combineLocalDateTimeToIso(
+    dateVal: Date | string | null,
+    timeVal: Date | string | null,
+  ): string | null {
+    const dateStr = toDateOnlyOrNull(dateVal);
+    const timeStr = toLocalTime(timeVal);
+    if (!dateStr || !timeStr) {
+      return null;
+    }
     const [y, mo, d] = dateStr.split('-').map(Number);
     const [h, mi] = timeStr.split(':').map(Number);
     if (!y || !mo || !d || Number.isNaN(h) || Number.isNaN(mi)) {

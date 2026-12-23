@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { fromDateOnly } from '../../../core/api/iso-date';
 import { VacationPassDialogComponent } from './vacation-pass-dialog.component';
 
 describe('VacationPassDialogComponent', () => {
@@ -25,8 +26,8 @@ describe('VacationPassDialogComponent', () => {
   it('submits vacation pass date range', () => {
     component['form'].patchValue({
       title: 'Holiday Trip',
-      startDate: '2026-12-24',
-      endDate: '2026-12-27',
+      startDate: fromDateOnly('2026-12-24'),
+      endDate: fromDateOnly('2026-12-27'),
       appliesToAllHabits: true,
     });
     component['submit']();

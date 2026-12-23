@@ -1,6 +1,8 @@
+import { CdkTextareaAutosize } from '@angular/cdk/text-field';
 import { Component, inject } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import {
   MAT_DIALOG_DATA,
   MatDialogActions,
@@ -11,6 +13,8 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
+import { fromDateOnly, toDateOnlyOrNull } from '../../../core/api/iso-date';
 import { GoalMilestoneDto, UpsertGoalMilestoneRequest } from '../../../core/models/coach.models';
 
 export interface MilestoneDialogData {
@@ -22,14 +26,17 @@ export interface MilestoneDialogData {
   selector: 'app-milestone-dialog',
   imports: [
     ReactiveFormsModule,
+    CdkTextareaAutosize,
     MatDialogTitle,
     MatDialogContent,
     MatDialogActions,
     MatButtonModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatInputModule,
     MatIconModule,
   ],
+  providers: [provideCoachDateAdapter()],
   templateUrl: './milestone-dialog.component.html',
   styleUrl: './milestone-dialog.component.scss',
 })
@@ -42,7 +49,7 @@ export class MilestoneDialogComponent {
 
   protected readonly form = this.fb.nonNullable.group({
     title: [this.data.milestone?.title ?? '', [Validators.required, Validators.maxLength(200)]],
-    dueDate: [this.data.milestone?.dueDate ?? ''],
+    dueDate: [fromDateOnly(this.data.milestone?.dueDate) as Date | null],
     estimatedMinutes: [this.data.milestone?.estimatedMinutes ?? (null as number | null)],
     notes: [this.data.milestone?.notes ?? ''],
   });
@@ -56,7 +63,7 @@ export class MilestoneDialogComponent {
     const v = this.form.getRawValue();
     const payload: UpsertGoalMilestoneRequest = {
       title: v.title.trim(),
-      dueDate: v.dueDate.trim() || null,
+      dueDate: toDateOnlyOrNull(v.dueDate),
       estimatedMinutes: v.estimatedMinutes,
       notes: v.notes.trim() || null,
       sortOrder: this.data.milestone?.sortOrder ?? 0,

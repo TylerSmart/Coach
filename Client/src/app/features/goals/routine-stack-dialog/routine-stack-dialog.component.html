@@ -33,11 +33,23 @@
         <div class="two-col">
           <mat-form-field appearance="outline">
             <mat-label>Preferred window start</mat-label>
-            <input matInput type="time" formControlName="preferredWindowStartLocal" />
+            <input
+              matInput
+              [matTimepicker]="routineStartPicker"
+              formControlName="preferredWindowStartLocal"
+            />
+            <mat-timepicker-toggle matIconSuffix [for]="routineStartPicker" />
+            <mat-timepicker #routineStartPicker />
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>Preferred window end</mat-label>
-            <input matInput type="time" formControlName="preferredWindowEndLocal" />
+            <input
+              matInput
+              [matTimepicker]="routineEndPicker"
+              formControlName="preferredWindowEndLocal"
+            />
+            <mat-timepicker-toggle matIconSuffix [for]="routineEndPicker" />
+            <mat-timepicker #routineEndPicker />
           </mat-form-field>
         </div>
 
@@ -47,7 +59,13 @@
 
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>Description (optional)</mat-label>
-          <textarea matInput rows="2" formControlName="description"></textarea>
+          <textarea
+            matInput
+            cdkTextareaAutosize
+            cdkAutosizeMinRows="2"
+            cdkAutosizeMaxRows="4"
+            formControlName="description"
+          ></textarea>
         </mat-form-field>
 
         <div class="members-box">

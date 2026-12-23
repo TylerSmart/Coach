@@ -104,6 +104,9 @@ describe('CoachSettingsComponent', () => {
       expect.objectContaining({
         personaPreset: 'AnalyticalDataDriven',
         timeZoneId: 'America/Denver',
+        activeDayStartLocal: '07:00',
+        quietHoursStartLocal: '22:30',
+        morningRitualTimeLocal: '07:30',
       }),
     );
   });

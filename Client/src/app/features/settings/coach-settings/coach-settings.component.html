@@ -37,19 +37,43 @@
             <div class="two-col">
               <mat-form-field appearance="outline">
                 <mat-label>Active day start</mat-label>
-                <input matInput type="time" formControlName="activeDayStartLocal" />
+                <input
+                  matInput
+                  [matTimepicker]="activeDayStartPicker"
+                  formControlName="activeDayStartLocal"
+                />
+                <mat-timepicker-toggle matIconSuffix [for]="activeDayStartPicker" />
+                <mat-timepicker #activeDayStartPicker />
               </mat-form-field>
               <mat-form-field appearance="outline">
                 <mat-label>Active day end</mat-label>
-                <input matInput type="time" formControlName="activeDayEndLocal" />
+                <input
+                  matInput
+                  [matTimepicker]="activeDayEndPicker"
+                  formControlName="activeDayEndLocal"
+                />
+                <mat-timepicker-toggle matIconSuffix [for]="activeDayEndPicker" />
+                <mat-timepicker #activeDayEndPicker />
               </mat-form-field>
               <mat-form-field appearance="outline">
                 <mat-label>Quiet hours start</mat-label>
-                <input matInput type="time" formControlName="quietHoursStartLocal" />
+                <input
+                  matInput
+                  [matTimepicker]="quietStartPicker"
+                  formControlName="quietHoursStartLocal"
+                />
+                <mat-timepicker-toggle matIconSuffix [for]="quietStartPicker" />
+                <mat-timepicker #quietStartPicker />
               </mat-form-field>
               <mat-form-field appearance="outline">
                 <mat-label>Quiet hours end</mat-label>
-                <input matInput type="time" formControlName="quietHoursEndLocal" />
+                <input
+                  matInput
+                  [matTimepicker]="quietEndPicker"
+                  formControlName="quietHoursEndLocal"
+                />
+                <mat-timepicker-toggle matIconSuffix [for]="quietEndPicker" />
+                <mat-timepicker #quietEndPicker />
               </mat-form-field>
               <mat-form-field appearance="outline">
                 <mat-label>Peak energy window</mat-label>
@@ -100,7 +124,9 @@
               <mat-label>About me &amp; preferences (optional note for AI Coach)</mat-label>
               <textarea
                 matInput
-                rows="3"
+                cdkTextareaAutosize
+                cdkAutosizeMinRows="3"
+                cdkAutosizeMaxRows="6"
                 formControlName="personalContextNote"
                 placeholder="e.g. Shift schedule Tue/Thu, training gently after knee injury..."
               ></textarea>
@@ -112,11 +138,23 @@
             <div class="two-col">
               <mat-form-field appearance="outline">
                 <mat-label>Morning plan reminder</mat-label>
-                <input matInput type="time" formControlName="morningRitualTimeLocal" />
+                <input
+                  matInput
+                  [matTimepicker]="morningRitualPicker"
+                  formControlName="morningRitualTimeLocal"
+                />
+                <mat-timepicker-toggle matIconSuffix [for]="morningRitualPicker" />
+                <mat-timepicker #morningRitualPicker />
               </mat-form-field>
               <mat-form-field appearance="outline">
                 <mat-label>Evening reflection reminder</mat-label>
-                <input matInput type="time" formControlName="eveningRitualTimeLocal" />
+                <input
+                  matInput
+                  [matTimepicker]="eveningRitualPicker"
+                  formControlName="eveningRitualTimeLocal"
+                />
+                <mat-timepicker-toggle matIconSuffix [for]="eveningRitualPicker" />
+                <mat-timepicker #eveningRitualPicker />
               </mat-form-field>
             </div>
             <div class="toggles-col">

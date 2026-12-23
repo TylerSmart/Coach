@@ -1,6 +1,8 @@
+import { CdkTextareaAutosize } from '@angular/cdk/text-field';
 import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import {
   MAT_DIALOG_DATA,
   MatDialogActions,
@@ -14,6 +16,14 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatStepper, MatStepperModule } from '@angular/material/stepper';
+import { MatTimepickerModule } from '@angular/material/timepicker';
+import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
+import {
+  fromDateOnly,
+  fromLocalTime,
+  toDateOnlyOrNull,
+  toLocalTime,
+} from '../../../core/api/iso-date';
 import {
   COACH_WEEKDAY_OPTIONS,
   GoalDto,
@@ -24,7 +34,6 @@ import {
   RoutineStackDto,
   UpsertHabitRequest,
 } from '../../../core/models/coach.models';
-import { toDateOnly } from '../../../core/api/iso-date';
 
 export interface HabitFieldHelpItem {
   readonly title: string;
@@ -125,17 +134,21 @@ export interface HabitDialogData {
   selector: 'app-habit-dialog',
   imports: [
     ReactiveFormsModule,
+    CdkTextareaAutosize,
     MatDialogTitle,
     MatDialogContent,
     MatDialogActions,
     MatButtonModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
     MatSlideToggleModule,
     MatIconModule,
     MatStepperModule,
+    MatTimepickerModule,
   ],
+  providers: [provideCoachDateAdapter()],
   templateUrl: './habit-dialog.component.html',
   styleUrl: './habit-dialog.component.scss',
 })
@@ -168,7 +181,7 @@ export class HabitDialogComponent {
     cadenceType: [this.data.habit?.cadenceType ?? ('Daily' as HabitCadenceType)],
     timesPerWeekTarget: [this.data.habit?.timesPerWeekTarget ?? 3],
     everyNDaysInterval: [this.data.habit?.everyNDaysInterval ?? 2],
-    startDate: [this.data.habit?.startDate ?? toDateOnly(new Date())],
+    startDate: [fromDateOnly(this.data.habit?.startDate) ?? (new Date() as Date | null)],
     targetValue: [this.data.habit?.targetValue ?? (null as number | null)],
     targetUnit: [this.data.habit?.targetUnit ?? ''],
     minimumViableTitle: [this.data.habit?.minimumViableTitle ?? ''],
@@ -179,8 +192,12 @@ export class HabitDialogComponent {
     stackedAfterHabitId: [this.data.habit?.stackedAfterHabitId ?? (null as string | null)],
     ifThenPlan: [this.data.habit?.ifThenPlan ?? ''],
     whyStatement: [this.data.habit?.whyStatement ?? ''],
-    preferredWindowStartLocal: [this.data.habit?.preferredWindowStartLocal ?? ''],
-    preferredWindowEndLocal: [this.data.habit?.preferredWindowEndLocal ?? ''],
+    preferredWindowStartLocal: [
+      fromLocalTime(this.data.habit?.preferredWindowStartLocal) as Date | null,
+    ],
+    preferredWindowEndLocal: [
+      fromLocalTime(this.data.habit?.preferredWindowEndLocal) as Date | null,
+    ],
     estimatedMinutes: [this.data.habit?.estimatedMinutes ?? 20],
     bufferMinutes: [this.data.habit?.bufferMinutes ?? 5],
     autoScheduleEnabled: [this.data.habit?.autoScheduleEnabled ?? false],
@@ -278,7 +295,7 @@ export class HabitDialogComponent {
       weekdaysMask: v.cadenceType === 'SpecificWeekdays' ? this.weekdaysMask() : 127,
       timesPerWeekTarget: v.cadenceType === 'TimesPerWeek' ? v.timesPerWeekTarget : null,
       everyNDaysInterval: v.cadenceType === 'EveryNDays' ? v.everyNDaysInterval : null,
-      startDate: v.startDate || null,
+      startDate: toDateOnlyOrNull(v.startDate),
       targetValue: v.targetValue,
       targetUnit: v.targetUnit.trim() || null,
       minimumViableTitle: v.minimumViableTitle.trim() || null,
@@ -289,8 +306,8 @@ export class HabitDialogComponent {
       stackedAfterHabitId: v.stackedAfterHabitId || null,
       ifThenPlan: v.ifThenPlan.trim() || null,
       whyStatement: v.whyStatement.trim() || null,
-      preferredWindowStartLocal: v.preferredWindowStartLocal.trim() || null,
-      preferredWindowEndLocal: v.preferredWindowEndLocal.trim() || null,
+      preferredWindowStartLocal: toLocalTime(v.preferredWindowStartLocal),
+      preferredWindowEndLocal: toLocalTime(v.preferredWindowEndLocal),
       estimatedMinutes: v.estimatedMinutes,
       bufferMinutes: v.bufferMinutes,
       autoScheduleEnabled: v.autoScheduleEnabled,

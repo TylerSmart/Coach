@@ -1,3 +1,4 @@
+import { CdkTextareaAutosize } from '@angular/cdk/text-field';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -10,7 +11,10 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
+import { MatTimepickerModule } from '@angular/material/timepicker';
 import { ActivatedRoute } from '@angular/router';
+import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
+import { fromLocalTime, toLocalTime } from '../../../core/api/iso-date';
 import {
   CoachPersonaPreset,
   EnergyPeakWindow,
@@ -25,6 +29,7 @@ import { CalendarSettingsPanelComponent } from '../calendar-settings-panel/calen
   selector: 'app-coach-settings',
   imports: [
     ReactiveFormsModule,
+    CdkTextareaAutosize,
     MatButtonModule,
     MatCardModule,
     MatFormFieldModule,
@@ -34,9 +39,11 @@ import { CalendarSettingsPanelComponent } from '../calendar-settings-panel/calen
     MatSelectModule,
     MatSlideToggleModule,
     MatTabsModule,
+    MatTimepickerModule,
     CalendarSettingsPanelComponent,
     AdminLlmPanelComponent,
   ],
+  providers: [provideCoachDateAdapter()],
   templateUrl: './coach-settings.component.html',
   styleUrl: './coach-settings.component.scss',
 })
@@ -86,16 +93,16 @@ export class CoachSettingsComponent implements OnInit {
 
   protected readonly form = this.fb.nonNullable.group({
     timeZoneId: ['UTC', [Validators.required]],
-    activeDayStartLocal: ['07:00', [Validators.required]],
-    activeDayEndLocal: ['22:00', [Validators.required]],
-    quietHoursStartLocal: ['22:30'],
-    quietHoursEndLocal: ['06:30'],
+    activeDayStartLocal: [fromLocalTime('07:00') as Date | null, [Validators.required]],
+    activeDayEndLocal: [fromLocalTime('22:00') as Date | null, [Validators.required]],
+    quietHoursStartLocal: [fromLocalTime('22:30') as Date | null],
+    quietHoursEndLocal: [fromLocalTime('06:30') as Date | null],
     energyPeakWindow: ['Morning' as EnergyPeakWindow],
     aiEnabled: [true],
     personaPreset: ['SupportivePragmatic' as CoachPersonaPreset],
     personalContextNote: [''],
-    morningRitualTimeLocal: ['07:30', [Validators.required]],
-    eveningRitualTimeLocal: ['20:30', [Validators.required]],
+    morningRitualTimeLocal: [fromLocalTime('07:30') as Date | null, [Validators.required]],
+    eveningRitualTimeLocal: [fromLocalTime('20:30') as Date | null, [Validators.required]],
     enableMorningPush: [true],
     enableEveningPush: [true],
     enableAtRiskNudgePush: [true],
@@ -116,16 +123,16 @@ export class CoachSettingsComponent implements OnInit {
       next: (prefs) => {
         this.form.patchValue({
           timeZoneId: prefs.timeZoneId,
-          activeDayStartLocal: prefs.activeDayStartLocal,
-          activeDayEndLocal: prefs.activeDayEndLocal,
-          quietHoursStartLocal: prefs.quietHoursStartLocal ?? '',
-          quietHoursEndLocal: prefs.quietHoursEndLocal ?? '',
+          activeDayStartLocal: fromLocalTime(prefs.activeDayStartLocal),
+          activeDayEndLocal: fromLocalTime(prefs.activeDayEndLocal),
+          quietHoursStartLocal: fromLocalTime(prefs.quietHoursStartLocal),
+          quietHoursEndLocal: fromLocalTime(prefs.quietHoursEndLocal),
           energyPeakWindow: prefs.energyPeakWindow,
           aiEnabled: prefs.aiEnabled,
           personaPreset: prefs.personaPreset,
           personalContextNote: prefs.personalContextNote ?? '',
-          morningRitualTimeLocal: prefs.morningRitualTimeLocal,
-          eveningRitualTimeLocal: prefs.eveningRitualTimeLocal,
+          morningRitualTimeLocal: fromLocalTime(prefs.morningRitualTimeLocal),
+          eveningRitualTimeLocal: fromLocalTime(prefs.eveningRitualTimeLocal),
           enableMorningPush: prefs.enableMorningPush,
           enableEveningPush: prefs.enableEveningPush,
           enableAtRiskNudgePush: prefs.enableAtRiskNudgePush,
@@ -156,16 +163,16 @@ export class CoachSettingsComponent implements OnInit {
     const v = this.form.getRawValue();
     const req: UpdateCoachPreferencesRequest = {
       timeZoneId: v.timeZoneId.trim(),
-      activeDayStartLocal: v.activeDayStartLocal,
-      activeDayEndLocal: v.activeDayEndLocal,
-      quietHoursStartLocal: v.quietHoursStartLocal.trim() || null,
-      quietHoursEndLocal: v.quietHoursEndLocal.trim() || null,
+      activeDayStartLocal: toLocalTime(v.activeDayStartLocal) ?? '07:00',
+      activeDayEndLocal: toLocalTime(v.activeDayEndLocal) ?? '22:00',
+      quietHoursStartLocal: toLocalTime(v.quietHoursStartLocal),
+      quietHoursEndLocal: toLocalTime(v.quietHoursEndLocal),
       energyPeakWindow: v.energyPeakWindow,
       aiEnabled: v.aiEnabled,
       personaPreset: v.personaPreset,
       personalContextNote: v.personalContextNote.trim() || null,
-      morningRitualTimeLocal: v.morningRitualTimeLocal,
-      eveningRitualTimeLocal: v.eveningRitualTimeLocal,
+      morningRitualTimeLocal: toLocalTime(v.morningRitualTimeLocal) ?? '07:30',
+      eveningRitualTimeLocal: toLocalTime(v.eveningRitualTimeLocal) ?? '20:30',
       enableMorningPush: v.enableMorningPush,
       enableEveningPush: v.enableEveningPush,
       enableAtRiskNudgePush: v.enableAtRiskNudgePush,

@@ -331,7 +331,9 @@
               }
               <mat-form-field appearance="outline" class="full-width">
                 <mat-label>Start date</mat-label>
-                <input matInput type="date" formControlName="startDate" />
+                <input matInput [matDatepicker]="startDatePicker" formControlName="startDate" />
+                <mat-datepicker-toggle matIconSuffix [for]="startDatePicker" />
+                <mat-datepicker #startDatePicker />
               </mat-form-field>
             </div>
           </div>
@@ -409,26 +411,27 @@
                   <p class="help-example">Example: {{ helpContent.cues.example }}</p>
                 </div>
               }
-              <div class="two-col">
-                <mat-form-field appearance="outline">
-                  <mat-label>Routine cue</mat-label>
-                  <input
-                    matInput
-                    formControlName="cueText"
-                    placeholder="e.g. Right after morning coffee"
-                  />
-                </mat-form-field>
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Routine cue</mat-label>
+                <textarea
+                  matInput
+                  cdkTextareaAutosize
+                  cdkAutosizeMinRows="2"
+                  cdkAutosizeMaxRows="4"
+                  formControlName="cueText"
+                  placeholder="e.g. Right after morning coffee"
+                ></textarea>
+              </mat-form-field>
 
-                <mat-form-field appearance="outline">
-                  <mat-label>Stack after habit (optional)</mat-label>
-                  <mat-select formControlName="stackedAfterHabitId">
-                    <mat-option [value]="null">None</mat-option>
-                    @for (other of availableAnchorHabits(); track other.id) {
-                      <mat-option [value]="other.id">{{ other.title }}</mat-option>
-                    }
-                  </mat-select>
-                </mat-form-field>
-              </div>
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Stack after habit (optional)</mat-label>
+                <mat-select formControlName="stackedAfterHabitId">
+                  <mat-option [value]="null">None</mat-option>
+                  @for (other of availableAnchorHabits(); track other.id) {
+                    <mat-option [value]="other.id">{{ other.title }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
             </div>
 
             <div class="field-group section-box">
@@ -454,11 +457,14 @@
               }
               <mat-form-field appearance="outline" class="full-width">
                 <mat-label>If-Then obstacle plan</mat-label>
-                <input
+                <textarea
                   matInput
+                  cdkTextareaAutosize
+                  cdkAutosizeMinRows="2"
+                  cdkAutosizeMaxRows="4"
                   formControlName="ifThenPlan"
                   placeholder="e.g. If work runs late, do 10 min right after closing laptop"
-                />
+                ></textarea>
               </mat-form-field>
             </div>
 
@@ -485,7 +491,14 @@
               }
               <mat-form-field appearance="outline" class="full-width">
                 <mat-label>Personal "Why" statement (shown in SOS Rescue)</mat-label>
-                <input matInput formControlName="whyStatement" />
+                <textarea
+                  matInput
+                  cdkTextareaAutosize
+                  cdkAutosizeMinRows="2"
+                  cdkAutosizeMaxRows="4"
+                  formControlName="whyStatement"
+                  placeholder="e.g. Keep my afternoons steady without a caffeine crash"
+                ></textarea>
               </mat-form-field>
             </div>
           </div>
@@ -560,12 +573,24 @@
               }
               <div class="two-col">
                 <mat-form-field appearance="outline">
-                  <mat-label>Preferred window start (HH:mm)</mat-label>
-                  <input matInput type="time" formControlName="preferredWindowStartLocal" />
+                  <mat-label>Preferred window start</mat-label>
+                  <input
+                    matInput
+                    [matTimepicker]="windowStartPicker"
+                    formControlName="preferredWindowStartLocal"
+                  />
+                  <mat-timepicker-toggle matIconSuffix [for]="windowStartPicker" />
+                  <mat-timepicker #windowStartPicker />
                 </mat-form-field>
                 <mat-form-field appearance="outline">
-                  <mat-label>Preferred window end (HH:mm)</mat-label>
-                  <input matInput type="time" formControlName="preferredWindowEndLocal" />
+                  <mat-label>Preferred window end</mat-label>
+                  <input
+                    matInput
+                    [matTimepicker]="windowEndPicker"
+                    formControlName="preferredWindowEndLocal"
+                  />
+                  <mat-timepicker-toggle matIconSuffix [for]="windowEndPicker" />
+                  <mat-timepicker #windowEndPicker />
                 </mat-form-field>
               </div>
             </div>

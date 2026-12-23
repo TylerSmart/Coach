@@ -36,7 +36,9 @@
         <div class="two-col">
           <mat-form-field appearance="outline">
             <mat-label>Date</mat-label>
-            <input matInput type="date" formControlName="localDate" />
+            <input matInput [matDatepicker]="blockDatePicker" formControlName="localDate" />
+            <mat-datepicker-toggle matIconSuffix [for]="blockDatePicker" />
+            <mat-datepicker #blockDatePicker />
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>Buffer (min)</mat-label>
@@ -47,11 +49,15 @@
         <div class="two-col">
           <mat-form-field appearance="outline">
             <mat-label>Start time</mat-label>
-            <input matInput type="time" formControlName="startTime" />
+            <input matInput [matTimepicker]="blockStartPicker" formControlName="startTime" />
+            <mat-timepicker-toggle matIconSuffix [for]="blockStartPicker" />
+            <mat-timepicker #blockStartPicker />
           </mat-form-field>
           <mat-form-field appearance="outline">
             <mat-label>End time</mat-label>
-            <input matInput type="time" formControlName="endTime" />
+            <input matInput [matTimepicker]="blockEndPicker" formControlName="endTime" />
+            <mat-timepicker-toggle matIconSuffix [for]="blockEndPicker" />
+            <mat-timepicker #blockEndPicker />
           </mat-form-field>
         </div>
 
@@ -87,7 +93,13 @@
 
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>Notes (optional)</mat-label>
-          <textarea matInput rows="2" formControlName="notes"></textarea>
+          <textarea
+            matInput
+            cdkTextareaAutosize
+            cdkAutosizeMinRows="2"
+            cdkAutosizeMaxRows="4"
+            formControlName="notes"
+          ></textarea>
         </mat-form-field>
       </div>
     </mat-dialog-content>
