@@ -44,3 +44,49 @@ export const APP_MCP_CAPABILITIES: readonly { readonly icon: string; readonly la
   { icon: 'calendar_month', label: 'Schedule & Conflicts' },
   { icon: 'psychology', label: 'Coaching & Reviews' },
 ];
+
+export interface AppLegalScope {
+  readonly scope: string;
+  readonly purpose: string;
+}
+
+export interface AppLegalConfig {
+  readonly appSummary: string;
+  readonly features: readonly string[];
+  readonly dataCollected: readonly string[];
+  readonly googleApiScopes?: readonly AppLegalScope[];
+  readonly thirdPartyServices: readonly string[];
+  readonly repositoryUrl: string;
+  readonly lastUpdated: string;
+}
+
+export const APP_LEGAL: AppLegalConfig = {
+  appSummary:
+    'Self-hosted habit and goal coaching platform featuring deterministic daily time-blocking, two-way Google Calendar conflict awareness, streak & Never Miss Twice analytics, and optional local AI coaching.',
+  features: [
+    'Track goals, milestones, build/quit/quantitative habits, routine stacks, and 365-day adherence analytics',
+    'Propose and manage daily time blocks around external calendars with automatic conflict detection',
+    'Sync external busy intervals from Google Calendar and iCalendar (.ics) feeds while writing blocks strictly to a dedicated "Coach" secondary calendar',
+    'Optionally generate coaching insights and habit architecture suggestions using your own local OpenAI-compatible LLM endpoint',
+  ],
+  dataCollected: [
+    'Account identity information (username, email address, and external sign-in provider identifier)',
+    'User-entered goals, milestones, habits, check-in logs, routines, scheduled blocks, and notification preferences',
+    'Encrypted Google Calendar OAuth tokens and selected read/write calendar identifiers stored per user inside this instance',
+    'Optional external iCalendar (.ics) feed URLs and cached busy interval metadata needed to detect scheduling conflicts',
+  ],
+  googleApiScopes: [
+    {
+      scope: 'https://www.googleapis.com/auth/calendar',
+      purpose:
+        'Reads free/busy and event times from calendars you explicitly select to detect schedule conflicts, and creates, updates, or deletes Coach blocks strictly inside your dedicated "Coach" secondary calendar.',
+    },
+  ],
+  thirdPartyServices: [
+    'Google Identity / OAuth 2.0 and Google Calendar API when connected by the user or configured by the administrator',
+    'Optional user-configured ICS calendar feeds and self-hosted OpenAI-compatible local LLM endpoints',
+    'Google Fonts stylesheets loaded by the web client unless customized or disabled by your deployment',
+  ],
+  repositoryUrl: 'https://github.com/TylerSmart/Coach',
+  lastUpdated: 'December 23, 2026',
+};
