@@ -1,0 +1,40 @@
+<div class="heatmap-wrap" data-testid="consistency-heatmap">
+  @if (paddedGrid().length === 0) {
+    <p class="empty-note">No logged history yet for this timeframe.</p>
+  } @else {
+    <div class="heatmap-scroll">
+      <div class="weekday-labels" aria-hidden="true">
+        <span>Mon</span>
+        <span></span>
+        <span>Wed</span>
+        <span></span>
+        <span>Fri</span>
+        <span></span>
+        <span>Sun</span>
+      </div>
+      <div class="heatmap-grid" role="img" aria-label="Consistency calendar heatmap">
+        @for (cell of paddedGrid(); track $index) {
+          @if (cell) {
+            <div
+              class="heat-cell"
+              [class]="'heat-cell level-' + cell.level"
+              [matTooltip]="buildTooltip(cell)"
+              [attr.aria-label]="buildTooltip(cell)"
+            ></div>
+          } @else {
+            <div class="heat-cell is-pad" aria-hidden="true"></div>
+          }
+        }
+      </div>
+    </div>
+
+    <div class="heatmap-legend">
+      <span class="legend-item"><i class="swatch level-full"></i> Full</span>
+      <span class="legend-item"><i class="swatch level-partial"></i> Min Viable / Mixed</span>
+      <span class="legend-item"><i class="swatch level-rest"></i> Rest / Skip</span>
+      <span class="legend-item"><i class="swatch level-slipped"></i> Slipped</span>
+      <span class="legend-item"><i class="swatch level-missed"></i> Missed</span>
+      <span class="legend-item"><i class="swatch level-none"></i> Off / Unlogged</span>
+    </div>
+  }
+</div>

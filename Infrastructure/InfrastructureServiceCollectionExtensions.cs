@@ -1,9 +1,11 @@
 using App.Core.Ai;
+using App.Core.Analytics;
 using App.Core.Authentication;
 using App.Core.Push;
 using App.Core.Scheduling;
 using App.Infrastructure.Ai;
 using App.Infrastructure.Authentication;
+using App.Infrastructure.Notifications;
 using App.Infrastructure.Push;
 using App.Infrastructure.Scheduling;
 using Microsoft.Extensions.Configuration;
@@ -50,6 +52,7 @@ public static class InfrastructureServiceCollectionExtensions
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
         services.AddHostedService<CoachAiBackgroundWorker>();
+        services.AddHostedService<CoachNudgeBackgroundWorker>();
 
         return services;
     }

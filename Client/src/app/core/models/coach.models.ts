@@ -880,3 +880,80 @@ export interface RitualBriefingResponseDto {
   focusPrompts: string[];
   usedFallback: boolean;
 }
+
+export interface HeatmapCellDto {
+  date: string;
+  level: 'none' | 'rest' | 'missed' | 'slipped' | 'partial' | 'full' | string;
+  fullCount: number;
+  minimumViableCount: number;
+  plannedSkipCount: number;
+  slippedCount: number;
+  missedCount: number;
+  dueCount: number;
+}
+
+export interface StrengthTrendPointDto {
+  date: string;
+  rolling30DayRate: number;
+  averageHabitStrength: number;
+}
+
+export interface FrictionBreakdownItemDto {
+  tag: string;
+  count: number;
+  percentage: number;
+}
+
+export interface TimeOfDayBreakdownItemDto {
+  window: string;
+  dueCount: number;
+  completedCount: number;
+  completionRate: number;
+}
+
+export interface WeekdayBreakdownItemDto {
+  dayName: string;
+  dueCount: number;
+  completedCount: number;
+  completionRate: number;
+}
+
+export interface EnergyCorrelationPointDto {
+  pulseLevel: number;
+  daysCount: number;
+  averageCompletionRate: number;
+}
+
+export interface GoalTimelineSummaryDto {
+  goalId: string;
+  title: string;
+  status: GoalStatus;
+  targetDate: string | null;
+  totalMilestones: number;
+  completedMilestones: number;
+  progressPercent: number;
+}
+
+export interface HabitAnalyticsOverviewDto {
+  startDate: string;
+  endDate: string;
+  activeHabitsCount: number;
+  overallRolling30DayRate: number;
+  overallRolling90DayRate: number;
+  averageHabitStrength: number;
+  totalCompletions: number;
+  totalMinimumViable: number;
+  totalSlips: number;
+  heatmap: HeatmapCellDto[];
+  trend: StrengthTrendPointDto[];
+  frictionTags: FrictionBreakdownItemDto[];
+  byTimeOfDay: TimeOfDayBreakdownItemDto[];
+  byWeekday: WeekdayBreakdownItemDto[];
+  byEnergyPulse: EnergyCorrelationPointDto[];
+  goalTimelines: GoalTimelineSummaryDto[];
+}
+
+export interface RampUpEvaluationResultDto {
+  proposalsCreated: number;
+  proposals: CoachProposalDto[];
+}

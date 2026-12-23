@@ -1,0 +1,238 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text.Json;
+using App.API.Mcp;
+using App.Core.Ai;
+using App.Core.Analytics;
+using App.Core.Authentication;
+using App.Core.Coach;
+using App.Core.Notifications;
+using App.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace App.API.IntegrationTests;
+
+[TestClass]
+public sealed class CoachAnalyticsAndExportIntegrationTests
+{
+    private AppWebApplicationFactory _factory = null!;
+    private HttpClient _client = null!;
+    private HttpClient _otherUserClient = null!;
+
+    [TestInitialize]
+    public void Setup()
+    {
+        _factory = new AppWebApplicationFactory();
+        _client = _factory.CreateClient();
+        _otherUserClient = _factory.CreateClient();
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        _client.Dispose();
+        _otherUserClient.Dispose();
+        _factory.Dispose();
+    }
+
+    [TestMethod]
+    public async Task AnalyticsOverview_ProgressiveRampProposal_SafeExport_AndAll17McpToolsWork()
+    {
+        await RegisterAndAuthorizeAsync(_client, "analytics1@example.com", "anauser1");
+        await RegisterAndAuthorizeAsync(_otherUserClient, "analytics2@example.com", "anauser2");
+
+        var todayResp = await _client.GetFromJsonAsync<TodayPlanDto>("/api/today");
+        var today = todayResp!.LocalDate;
+
+        // 1. Create a ramp-enabled Quantitative habit started 14 days ago with 100% completion over 14 days
+        var habitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Zone-2 Ergometer",
+                Kind: HabitKind.Quantitative,
+                CadenceType: HabitCadenceType.Daily,
+                StartDate: today.AddDays(-14),
+                TargetValue: 20m,
+                TargetUnit: "minutes",
+                MinimumViableTitle: "5 minutes spin",
+                PreferredWindowStartLocal: "07:30",
+                PreferredWindowEndLocal: "08:30",
+                RampEnabled: true,
+                RampStepDelta: 5m,
+                RampIntervalWeeks: 2,
+                RampMaxTarget: 40m
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, habitResp.StatusCode);
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        for (var i = 0; i <= 14; i++)
+        {
+            var date = today.AddDays(-i);
+            var isSlip = i == 0;
+            var logResp = await _client.PostAsJsonAsync(
+                $"/api/habits/{habit.Id}/logs",
+                new RecordHabitLogRequest(
+                    LocalDate: date,
+                    Status: isSlip ? HabitLogStatus.Slipped : HabitLogStatus.Full,
+                    LoggedValue: isSlip ? 0m : 20m,
+                    SlipReasonTags: isSlip ? [CoachSlipReasonTags.TooTired] : null,
+                    Note: isSlip
+                        ? "=HYPERLINK(\"http://bad.example\",\"inj\")"
+                        : $"Steady session {i}"
+                )
+            );
+            Assert.AreEqual(HttpStatusCode.OK, logResp.StatusCode);
+        }
+
+        // Check-in energy pulse
+        await _client.PutAsJsonAsync(
+            "/api/today/check-in",
+            new UpsertDailyCheckInRequest(
+                LocalDate: today.AddDays(-1),
+                MorningIntention: "Protect cardio",
+                MorningEnergyPulse: 4,
+                MorningMoodPulse: 4
+            )
+        );
+
+        // 2. Analytics overview reflects logs, friction tags, time-of-day, and energy correlation
+        var overview = await _client.GetFromJsonAsync<HabitAnalyticsOverviewDto>(
+            "/api/analytics/overview?days=30"
+        );
+        Assert.IsNotNull(overview);
+        Assert.AreEqual(1, overview.ActiveHabitsCount);
+        Assert.AreEqual(14, overview.TotalCompletions);
+        Assert.AreEqual(1, overview.TotalSlips);
+        Assert.IsTrue(overview.FrictionTags.Any(f => f.Tag == CoachSlipReasonTags.TooTired));
+
+        // Other user sees zero leakage
+        var otherOverview = await _otherUserClient.GetFromJsonAsync<HabitAnalyticsOverviewDto>(
+            "/api/analytics/overview?days=30"
+        );
+        Assert.IsNotNull(otherOverview);
+        Assert.AreEqual(0, otherOverview.ActiveHabitsCount);
+
+        // 3. Progressive Ramp-Up emits user-confirmed proposal WITHOUT silently mutating habit TargetValue!
+        var rampResp = await _client.PostAsJsonAsync("/api/analytics/ramp-up/evaluate", new { });
+        Assert.AreEqual(HttpStatusCode.OK, rampResp.StatusCode);
+        var rampResult = (await rampResp.Content.ReadFromJsonAsync<RampUpEvaluationResultDto>())!;
+        Assert.AreEqual(1, rampResult.ProposalsCreated);
+        Assert.AreEqual(CoachProposalType.RampTargetUp, rampResult.Proposals[0].Type);
+
+        var habitBeforeAccept = await _client.GetFromJsonAsync<HabitDto>($"/api/habits/{habit.Id}");
+        Assert.AreEqual(20m, habitBeforeAccept!.TargetValue); // Must NOT silently change!
+
+        var acceptResp = await _client.PostAsJsonAsync(
+            $"/api/coach/proposals/{rampResult.Proposals[0].Id}/respond",
+            new RespondToProposalRequest(true)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, acceptResp.StatusCode);
+
+        var habitAfterAccept = await _client.GetFromJsonAsync<HabitDto>($"/api/habits/{habit.Id}");
+        Assert.AreEqual(25m, habitAfterAccept!.TargetValue);
+
+        // 4. JSON Export is valid archive and contains zero secret material; CSV neutralizes spreadsheet formulas
+        var jsonText = await _client.GetStringAsync("/api/export/json");
+        using (var doc = JsonDocument.Parse(jsonText))
+        {
+            Assert.IsTrue(doc.RootElement.TryGetProperty("habits", out _));
+            Assert.IsTrue(doc.RootElement.TryGetProperty("habitLogs", out _));
+        }
+        StringAssert.Contains(jsonText, "Zone-2 Ergometer");
+        Assert.DoesNotContain("EncryptedApiKey", jsonText, StringComparison.OrdinalIgnoreCase);
+
+        var csvText = await _client.GetStringAsync("/api/export/csv");
+        StringAssert.Contains(csvText, "HabitTitle,HabitKind");
+        StringAssert.Contains(csvText, "'=HYPERLINK");
+
+        // 5. Verify ALL 17 PRD MCP tools are registered and get_habit_analytics executes cleanly
+        var expectedTools = new[]
+        {
+            "get_today_plan",
+            "get_habits",
+            "create_or_update_habit",
+            "log_habit",
+            "log_slip",
+            "manage_vacation_pass",
+            "get_goals",
+            "create_or_update_goal",
+            "complete_milestone",
+            "list_schedule_conflicts",
+            "resolve_schedule_conflict",
+            "propose_daily_schedule",
+            "record_daily_checkin",
+            "get_weekly_brief",
+            "list_coach_proposals",
+            "respond_to_coach_proposal",
+            "get_habit_analytics",
+        };
+        var registeredNames = typeof(CoachMcpTools)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var tool in expectedTools)
+        {
+            Assert.Contains(tool, registeredNames, $"Missing expected PRD MCP tool: {tool}");
+        }
+
+        var patResp = await _client.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreatePersonalAccessTokenRequest("Analytics MCP", DateTimeOffset.UtcNow.AddDays(30))
+        );
+        var pat = (await patResp.Content.ReadFromJsonAsync<CreatedPersonalAccessTokenDto>())!;
+
+        using var mcpHttpClient = _factory.CreateClient();
+        mcpHttpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            pat.PlaintextToken
+        );
+        await using var transport = new HttpClientTransport(
+            new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(mcpHttpClient.BaseAddress!, "/api/mcp"),
+                TransportMode = HttpTransportMode.StreamableHttp,
+            },
+            mcpHttpClient,
+            ownsHttpClient: false
+        );
+        await using var mcpClient = await McpClient.CreateAsync(transport);
+
+        var analyticsToolRes = await mcpClient.CallToolAsync(
+            "get_habit_analytics",
+            new Dictionary<string, object?> { ["days"] = 30 }
+        );
+        Assert.AreNotEqual(true, analyticsToolRes.IsError);
+        StringAssert.Contains(
+            ((TextContentBlock)analyticsToolRes.Content[0]).Text,
+            "totalCompletions"
+        );
+    }
+
+    private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
+        HttpClient client,
+        string email,
+        string username
+    )
+    {
+        var resp = await client.PostAsJsonAsync(
+            "/api/auth/register",
+            new RegisterRequest(email, username, "Password123!")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, resp.StatusCode);
+        var auth = (await resp.Content.ReadFromJsonAsync<AuthResponse>())!;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            auth.Token
+        );
+        return auth;
+    }
+}

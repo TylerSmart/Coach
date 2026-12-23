@@ -1,5 +1,6 @@
 using App.Core.Account;
 using App.Core.Ai;
+using App.Core.Analytics;
 using App.Core.Authentication;
 using App.Core.Coach;
 using App.Core.Notifications;
@@ -73,6 +74,7 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IScheduleService, ScheduleService>();
         services.AddScoped<ILlmSettingsService, LlmSettingsService>();
         services.AddScoped<ICoachAiService, CoachAiService>();
+        services.AddScoped<IAnalyticsService, AnalyticsService>();
 
         if (
             string.Equals(

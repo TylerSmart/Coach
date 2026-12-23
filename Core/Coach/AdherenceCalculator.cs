@@ -312,9 +312,9 @@ public static class AdherenceCalculator
         return Math.Max(1, count);
     }
 
-    private static HabitLogStatus? ResolveEffectiveStatus(
+    public static HabitLogStatus? GetEffectiveStatusForDate(
         HabitScheduleSpec spec,
-        Dictionary<DateOnly, HabitLogPoint> logByDate,
+        IReadOnlyDictionary<DateOnly, HabitLogPoint> logByDate,
         IReadOnlyList<VacationWindow> vacations,
         DateOnly date,
         DateOnly today
@@ -343,6 +343,14 @@ public static class AdherenceCalculator
 
         return null;
     }
+
+    private static HabitLogStatus? ResolveEffectiveStatus(
+        HabitScheduleSpec spec,
+        Dictionary<DateOnly, HabitLogPoint> logByDate,
+        IReadOnlyList<VacationWindow> vacations,
+        DateOnly date,
+        DateOnly today
+    ) => GetEffectiveStatusForDate(spec, logByDate, vacations, date, today);
 
     private static int CountPositiveInRange(
         HabitScheduleSpec spec,

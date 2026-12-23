@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Security.Claims;
 using App.Core.Ai;
+using App.Core.Analytics;
 using App.Core.Coach;
 using App.Core.Exceptions;
 using App.Core.Interfaces;
@@ -17,6 +18,7 @@ public sealed class CoachMcpTools(
     IGoalService goalService,
     IScheduleService scheduleService,
     ICoachAiService coachAiService,
+    IAnalyticsService analyticsService,
     IUserContext userContext
 )
 {
@@ -538,6 +540,27 @@ public sealed class CoachMcpTools(
                     accept,
                     cancellationToken
                 ) ?? throw new NotFoundException($"Proposal '{proposalId}' was not found.")
+        );
+
+    [McpServerTool(Name = "get_habit_analytics", ReadOnly = true)]
+    [Description(
+        "Get habit adherence overview, consistency heatmap, Habit Strength trends, slip friction breakdown, energy correlation, and goal timelines."
+    )]
+    public Task<CallToolResult> GetHabitAnalyticsAsync(
+        [Description("Window length in days (7-180, default 90)")] int days = 90,
+        [Description("Optional habit ID filter")] Guid? habitId = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await analyticsService.GetOverviewAsync(
+                    CurrentUserId,
+                    days,
+                    habitId,
+                    cancellationToken
+                )
         );
 
     private static DateOnly? ParseOptionalDate(string? raw, string fieldName)

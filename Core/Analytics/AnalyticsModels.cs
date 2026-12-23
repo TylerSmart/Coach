@@ -1,0 +1,98 @@
+using App.Core.Ai;
+using App.Core.Coach;
+
+namespace App.Core.Analytics;
+
+public sealed record HeatmapCellDto(
+    DateOnly Date,
+    string Level,
+    int FullCount,
+    int MinimumViableCount,
+    int PlannedSkipCount,
+    int SlippedCount,
+    int MissedCount,
+    int DueCount
+);
+
+public sealed record StrengthTrendPointDto(
+    DateOnly Date,
+    double Rolling30DayRate,
+    double AverageHabitStrength
+);
+
+public sealed record FrictionBreakdownItemDto(string Tag, int Count, double Percentage);
+
+public sealed record TimeOfDayBreakdownItemDto(
+    string Window,
+    int DueCount,
+    int CompletedCount,
+    double CompletionRate
+);
+
+public sealed record WeekdayBreakdownItemDto(
+    string DayName,
+    int DueCount,
+    int CompletedCount,
+    double CompletionRate
+);
+
+public sealed record EnergyCorrelationPointDto(
+    int PulseLevel,
+    int DaysCount,
+    double AverageCompletionRate
+);
+
+public sealed record GoalTimelineSummaryDto(
+    Guid GoalId,
+    string Title,
+    GoalStatus Status,
+    DateOnly? TargetDate,
+    int TotalMilestones,
+    int CompletedMilestones,
+    double ProgressPercent
+);
+
+public sealed record HabitAnalyticsOverviewDto(
+    DateOnly StartDate,
+    DateOnly EndDate,
+    int ActiveHabitsCount,
+    double OverallRolling30DayRate,
+    double OverallRolling90DayRate,
+    double AverageHabitStrength,
+    int TotalCompletions,
+    int TotalMinimumViable,
+    int TotalSlips,
+    IReadOnlyList<HeatmapCellDto> Heatmap,
+    IReadOnlyList<StrengthTrendPointDto> Trend,
+    IReadOnlyList<FrictionBreakdownItemDto> FrictionTags,
+    IReadOnlyList<TimeOfDayBreakdownItemDto> ByTimeOfDay,
+    IReadOnlyList<WeekdayBreakdownItemDto> ByWeekday,
+    IReadOnlyList<EnergyCorrelationPointDto> ByEnergyPulse,
+    IReadOnlyList<GoalTimelineSummaryDto> GoalTimelines
+);
+
+public sealed record RampUpEvaluationResultDto(
+    int ProposalsCreated,
+    IReadOnlyList<CoachProposalDto> Proposals
+);
+
+public interface IAnalyticsService
+{
+    Task<HabitAnalyticsOverviewDto> GetOverviewAsync(
+        Guid userId,
+        int days = 90,
+        Guid? habitId = null,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<RampUpEvaluationResultDto> EvaluateProgressiveRampUpsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<int> RunScheduledNudgeAndRampPassAsync(CancellationToken cancellationToken = default);
+
+    Task<string> ExportJsonAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    Task<string> ExportCsvAsync(Guid userId, CancellationToken cancellationToken = default);
+}
