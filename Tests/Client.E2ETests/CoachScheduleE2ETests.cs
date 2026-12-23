@@ -19,6 +19,7 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
         await habitDialog
             .Locator("input[formcontrolname='title']")
             .FillAsync("Evening Deep Reading");
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Schedule" }).ClickAsync();
         await habitDialog.Locator("input[formcontrolname='estimatedMinutes']").FillAsync("30");
         await habitDialog
             .Locator("mat-slide-toggle[formcontrolname='autoScheduleEnabled']")

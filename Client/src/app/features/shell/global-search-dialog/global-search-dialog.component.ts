@@ -18,14 +18,11 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
 import { forkJoin, startWith } from 'rxjs';
-import { GoalDto, HabitDto, UpsertHabitRequest } from '../../../core/models/coach.models';
+import { GoalDto, HabitDto } from '../../../core/models/coach.models';
 import { AccountService } from '../../../core/services/account/account.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { ThemeService } from '../../../core/services/theme/theme.service';
-import { HabitDialogComponent } from '../../goals/habit-dialog/habit-dialog.component';
-import { FocusTimerDialogComponent } from '../../today/focus-timer-dialog/focus-timer-dialog.component';
-import { SosRescueDialogComponent } from '../../today/sos-rescue-dialog/sos-rescue-dialog.component';
 
 export interface SearchResultItem {
   readonly id: string;
@@ -295,7 +292,7 @@ export class GlobalSearchDialogComponent implements OnInit {
     if (item.type === 'action') {
       switch (item.actionId) {
         case 'new-habit':
-          this.openCreateHabitDialog();
+          void this.openCreateHabitDialog();
           break;
         case 'today':
           void this.router.navigate(['/today']);
@@ -313,17 +310,10 @@ export class GlobalSearchDialogComponent implements OnInit {
           void this.router.navigate(['/analytics']);
           break;
         case 'sos':
-          this.dialog.open(SosRescueDialogComponent, {
-            width: '540px',
-            maxWidth: '95vw',
-            data: { habits: this.habits() },
-          });
+          void this.openSosDialog();
           break;
         case 'timer':
-          this.dialog.open(FocusTimerDialogComponent, {
-            width: '440px',
-            maxWidth: '95vw',
-          });
+          void this.openFocusTimerDialog();
           break;
         case 'theme':
           this.themeService.openThemeSettingsDialog();
@@ -336,30 +326,7 @@ export class GlobalSearchDialogComponent implements OnInit {
     }
 
     if (item.habit) {
-      const ref = this.dialog.open<HabitDialogComponent, unknown, UpsertHabitRequest>(
-        HabitDialogComponent,
-        {
-          width: '660px',
-          maxWidth: '95vw',
-          data: { habit: item.habit, goals: this.goals(), otherHabits: this.habits() },
-        },
-      );
-      ref.afterClosed().subscribe((result) => {
-        if (!result) {
-          return;
-        }
-        this.habitsService.updateHabit(item.habit!.id, result).subscribe({
-          next: (updated) => {
-            this.habitsService.notifyHabitsChanged();
-            this.snackBar.open(`Habit "${updated.title}" updated`, 'Close', { duration: 3000 });
-          },
-          error: (err) => {
-            this.snackBar.open(err?.error?.detail || 'Failed to update habit', 'Close', {
-              duration: 4000,
-            });
-          },
-        });
-      });
+      void this.openEditHabitDialog(item.habit);
       return;
     }
 
@@ -368,15 +335,59 @@ export class GlobalSearchDialogComponent implements OnInit {
     }
   }
 
-  private openCreateHabitDialog(): void {
-    const createRef = this.dialog.open<HabitDialogComponent, unknown, UpsertHabitRequest>(
-      HabitDialogComponent,
-      {
-        width: '660px',
-        maxWidth: '95vw',
-        data: { goals: this.goals(), otherHabits: this.habits() },
-      },
-    );
+  private async openSosDialog(): Promise<void> {
+    const { SosRescueDialogComponent } =
+      await import('../../today/sos-rescue-dialog/sos-rescue-dialog.component');
+    this.dialog.open(SosRescueDialogComponent, {
+      width: '540px',
+      maxWidth: '95vw',
+      data: { habits: this.habits() },
+    });
+  }
+
+  private async openFocusTimerDialog(): Promise<void> {
+    const { FocusTimerDialogComponent } =
+      await import('../../today/focus-timer-dialog/focus-timer-dialog.component');
+    this.dialog.open(FocusTimerDialogComponent, {
+      width: '440px',
+      maxWidth: '95vw',
+    });
+  }
+
+  private async openEditHabitDialog(habit: HabitDto): Promise<void> {
+    const { HabitDialogComponent } =
+      await import('../../goals/habit-dialog/habit-dialog.component');
+    const ref = this.dialog.open(HabitDialogComponent, {
+      width: '660px',
+      maxWidth: '95vw',
+      data: { habit, goals: this.goals(), otherHabits: this.habits() },
+    });
+    ref.afterClosed().subscribe((result) => {
+      if (!result) {
+        return;
+      }
+      this.habitsService.updateHabit(habit.id, result).subscribe({
+        next: (updated) => {
+          this.habitsService.notifyHabitsChanged();
+          this.snackBar.open(`Habit "${updated.title}" updated`, 'Close', { duration: 3000 });
+        },
+        error: (err) => {
+          this.snackBar.open(err?.error?.detail || 'Failed to update habit', 'Close', {
+            duration: 4000,
+          });
+        },
+      });
+    });
+  }
+
+  private async openCreateHabitDialog(): Promise<void> {
+    const { HabitDialogComponent } =
+      await import('../../goals/habit-dialog/habit-dialog.component');
+    const createRef = this.dialog.open(HabitDialogComponent, {
+      width: '660px',
+      maxWidth: '95vw',
+      data: { goals: this.goals(), otherHabits: this.habits() },
+    });
 
     createRef.afterClosed().subscribe((result) => {
       if (!result) {

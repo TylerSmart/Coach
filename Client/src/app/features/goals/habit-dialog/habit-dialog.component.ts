@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import {
@@ -13,6 +13,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatStepper, MatStepperModule } from '@angular/material/stepper';
 import {
   COACH_WEEKDAY_OPTIONS,
   GoalDto,
@@ -24,6 +25,91 @@ import {
   UpsertHabitRequest,
 } from '../../../core/models/coach.models';
 import { toDateOnly } from '../../../core/api/iso-date';
+
+export interface HabitFieldHelpItem {
+  readonly title: string;
+  readonly body: string;
+  readonly example?: string;
+}
+
+export const HABIT_FIELD_HELP = {
+  title: {
+    title: 'Habit title',
+    body: 'Use a clear, concrete action name so it reads easily on Today check-in cards and calendar blocks.',
+    example: 'Morning 20-min walk · Read 15 pages · No soda after lunch',
+  },
+  kind: {
+    title: 'Habit type',
+    body: 'Build tracks a yes/no positive action. Quantitative / Timed tracks a numeric goal (pages, minutes, oz). Quit / Avoid / Cap helps you abstain or stay under a daily limit.',
+    example: 'Build: Stretch · Quantitative: 8 glasses of water · Quit/Avoid: Max 2 coffees',
+  },
+  targets: {
+    title: 'Daily target or cap',
+    body: 'For Quantitative habits, set the number and unit that count as a full rep. For Quit / Avoid habits, leave the cap blank for strict zero or enter a max allowed amount. Auto-clean mode automatically marks past days clean unless you log a slip.',
+    example: '8 glasses · 30 min · Cap 2 cups (auto-clean on)',
+  },
+  organization: {
+    title: 'Goal, Life Area & Routine Stack',
+    body: 'All three are optional. Life Areas help filter Analytics, linking to a Goal ties daily reps to bigger milestones, and Routine Stacks group habits you do back-to-back.',
+    example: 'Life Area: Health · Routine Stack: Morning Startup',
+  },
+  cadence: {
+    title: 'Frequency & cadence',
+    body: 'Daily expects every day. Specific Weekdays lets you choose exact days. X Times per Week is flexible—any combination counts toward your weekly quota. Every N Days repeats on a fixed interval.',
+    example: 'Gym: 4 times/week · Water plants: Every 3 days',
+  },
+  startDate: {
+    title: 'Start date',
+    body: 'Consistency percentages and Never Miss Twice tracking begin on this date. Pick an earlier date if you are migrating an existing habit, or a future date to plan ahead.',
+  },
+  minimumViable: {
+    title: 'Minimum Viable fallback',
+    body: 'A tiny backup version for low-energy, travel, or busy days. Logging Min Viable protects your Habit Strength and keeps you from dropping into an all-or-nothing break.',
+    example: 'Full: 30-min run · Min Viable: 5-min walk outside',
+  },
+  cues: {
+    title: 'Routine cue & Habit Stacking',
+    body: 'Attach the habit to an existing trigger or anchor habit ("After X, I will do Y") so starting takes less willpower.',
+    example: 'Right after brewing morning coffee, before opening email',
+  },
+  ifThen: {
+    title: 'If-Then obstacle plan',
+    body: 'Decide ahead of time how you will respond when the usual obstacle hits. Coach surfaces this plan during friction and SOS Rescue.',
+    example: 'If work runs past 6pm, do a 10-min bodyweight circuit at home.',
+  },
+  why: {
+    title: 'Personal "Why"',
+    body: 'A short reminder of why this habit matters to you. It appears right inside SOS Rescue Mode when urges or resistance spike.',
+    example: 'Keep my afternoons steady without a caffeine crash.',
+  },
+  duration: {
+    title: 'Estimated duration & buffer',
+    body: 'Used as the default Focus Timer length and the block size (plus breathing room before/after) in the Schedule planner.',
+    example: '25 min habit + 5 min buffer',
+  },
+  window: {
+    title: 'Preferred time window',
+    body: 'Guides the Propose & Confirm scheduler to suggest slots inside your ideal part of the day instead of anywhere free.',
+    example: '07:00 to 09:00 for a morning routine',
+  },
+  autoSchedule: {
+    title: 'Propose & Confirm calendar planner',
+    body: 'When enabled, clicking Propose Schedule on the Schedule tab suggests open slots for this habit around busy events. Nothing is written to your dedicated "Coach" Google Calendar until you confirm.',
+  },
+  rampUp: {
+    title: 'Progressive ramp-up proposals',
+    body: 'When enabled on a numeric habit, Coach checks your sustained consistency in Analytics and proposes small step increases. Changes are never applied silently—you always confirm first.',
+    example: '+2 pages every 2 weeks up to 30 pages',
+  },
+  notifications: {
+    title: 'Push reminders & archiving',
+    body: 'Mute push nudges just for this habit without turning off notifications globally. When editing, Archiving hides it from Today while keeping past Analytics history.',
+  },
+} as const satisfies Record<string, HabitFieldHelpItem>;
+
+export type HabitHelpKey = keyof typeof HABIT_FIELD_HELP;
+
+const ALL_HELP_KEYS = Object.keys(HABIT_FIELD_HELP) as HabitHelpKey[];
 
 export interface HabitDialogData {
   habit?: HabitDto;
@@ -48,6 +134,7 @@ export interface HabitDialogData {
     MatSelectModule,
     MatSlideToggleModule,
     MatIconModule,
+    MatStepperModule,
   ],
   templateUrl: './habit-dialog.component.html',
   styleUrl: './habit-dialog.component.scss',
@@ -57,9 +144,18 @@ export class HabitDialogComponent {
   private readonly dialogRef = inject(MatDialogRef<HabitDialogComponent>);
   protected readonly data = inject<HabitDialogData>(MAT_DIALOG_DATA);
 
+  protected readonly stepper = viewChild<MatStepper>('habitStepper');
+  protected readonly dialogContent = viewChild<ElementRef<HTMLElement>>('dialogContent');
+
   protected readonly isEdit = Boolean(this.data.habit);
   protected readonly weekdayOptions = COACH_WEEKDAY_OPTIONS;
   protected readonly weekdaysMask = signal<number>(this.data.habit?.weekdaysMask ?? 31);
+  protected readonly activeStepIndex = signal<number>(0);
+  protected readonly totalSteps = 4;
+
+  protected readonly helpContent = HABIT_FIELD_HELP;
+  protected readonly showAllHelp = signal<boolean>(false);
+  protected readonly expandedHelpKeys = signal<ReadonlySet<HabitHelpKey>>(new Set());
 
   protected readonly form = this.fb.nonNullable.group({
     title: [this.data.habit?.title ?? '', [Validators.required, Validators.maxLength(200)]],
@@ -100,6 +196,55 @@ export class HabitDialogComponent {
     (this.data.otherHabits ?? []).filter((h) => h.id !== this.data.habit?.id),
   );
 
+  protected isHelpVisible(key: HabitHelpKey): boolean {
+    return this.showAllHelp() || this.expandedHelpKeys().has(key);
+  }
+
+  protected toggleHelp(key: HabitHelpKey): void {
+    if (this.showAllHelp()) {
+      this.showAllHelp.set(false);
+      this.expandedHelpKeys.set(new Set(ALL_HELP_KEYS.filter((k) => k !== key)));
+      return;
+    }
+
+    const next = new Set(this.expandedHelpKeys());
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    this.expandedHelpKeys.set(next);
+  }
+
+  protected toggleAllHelp(): void {
+    if (this.showAllHelp()) {
+      this.showAllHelp.set(false);
+      this.expandedHelpKeys.set(new Set());
+    } else {
+      this.showAllHelp.set(true);
+    }
+  }
+
+  protected onStepChange(index: number): void {
+    this.activeStepIndex.set(index);
+    const el = this.dialogContent()?.nativeElement;
+    if (el) {
+      el.scrollTop = 0;
+    }
+  }
+
+  protected previousStep(): void {
+    this.stepper()?.previous();
+  }
+
+  protected nextStep(): void {
+    if (this.activeStepIndex() === 0 && this.form.controls.title.invalid) {
+      this.form.controls.title.markAsTouched();
+      return;
+    }
+    this.stepper()?.next();
+  }
+
   protected isWeekdaySelected(bit: number): boolean {
     return (this.weekdaysMask() & bit) !== 0;
   }
@@ -114,6 +259,11 @@ export class HabitDialogComponent {
   protected submit(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
+      const s = this.stepper();
+      if (s) {
+        s.selectedIndex = 0;
+      }
+      this.activeStepIndex.set(0);
       return;
     }
 

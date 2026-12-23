@@ -6,7 +6,7 @@
       </div>
       <div class="dialog-title-group">
         <h2 mat-dialog-title class="dialog-title">{{ isEdit ? 'Edit Habit' : 'New Habit' }}</h2>
-        <p class="dialog-subtitle">Design cues, Minimum Viable fallbacks, and schedule windows.</p>
+        <p class="dialog-subtitle">Build step by step, or save as soon as it has a name.</p>
       </div>
     </div>
     <button
@@ -21,263 +21,692 @@
   </div>
 
   <form [formGroup]="form" (ngSubmit)="submit()">
-    <mat-dialog-content class="dialog-content">
-      <div class="form-sections">
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>Habit title</mat-label>
-          <input
-            matInput
-            formControlName="title"
-            placeholder="e.g. Morning Walk or Zero Doomscrolling"
-          />
-          @if (form.controls.title.hasError('required')) {
-            <mat-error>Habit title is required</mat-error>
-          }
-        </mat-form-field>
+    <mat-dialog-content #dialogContent class="dialog-content">
+      <div class="all-tips-bar">
+        <span class="step-progress-text">Step {{ activeStepIndex() + 1 }} of {{ totalSteps }}</span>
+        <button
+          type="button"
+          class="tips-toggle-pill"
+          [class.active]="showAllHelp()"
+          [attr.aria-pressed]="showAllHelp()"
+          data-testid="habit-toggle-all-help-btn"
+          (click)="toggleAllHelp()"
+        >
+          <mat-icon aria-hidden="true">{{
+            showAllHelp() ? 'visibility_off' : 'help_outline'
+          }}</mat-icon>
+          <span>{{ showAllHelp() ? 'Hide explanations' : 'Show explanations' }}</span>
+        </button>
+      </div>
 
-        <div class="two-col">
-          <mat-form-field appearance="outline">
-            <mat-label>Habit type</mat-label>
-            <mat-select formControlName="kind">
-              <mat-option value="Build">Build (Positive action)</mat-option>
-              <mat-option value="Quantitative">Quantitative / Timed</mat-option>
-              <mat-option value="QuitAvoid">Quit / Avoid / Cap</mat-option>
-            </mat-select>
-          </mat-form-field>
+      <mat-stepper
+        #habitStepper
+        [linear]="false"
+        labelPosition="bottom"
+        (selectionChange)="onStepChange($event.selectedIndex)"
+        class="habit-stepper"
+        data-testid="habit-stepper"
+      >
+        <!-- Step 1: Basics -->
+        <mat-step label="Basics">
+          <div class="step-panel">
+            <p class="step-intro">
+              Name what you want to do, pick how it is tracked, and optionally connect it to a goal
+              or routine.
+            </p>
 
-          <mat-form-field appearance="outline">
-            <mat-label>Life Area</mat-label>
-            <mat-select formControlName="lifeAreaId">
-              <mat-option [value]="null">None</mat-option>
-              @for (area of data.lifeAreas ?? []; track area.id) {
-                <mat-option [value]="area.id">{{ area.name }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-        </div>
-
-        <div class="two-col">
-          <mat-form-field appearance="outline">
-            <mat-label>Link to Goal (optional)</mat-label>
-            <mat-select formControlName="goalId">
-              <mat-option [value]="null">Standalone habit</mat-option>
-              @for (g of data.goals ?? []; track g.id) {
-                <mat-option [value]="g.id">{{ g.title }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Routine Stack (optional)</mat-label>
-            <mat-select formControlName="routineStackId">
-              <mat-option [value]="null">None</mat-option>
-              @for (r of data.routines ?? []; track r.id) {
-                <mat-option [value]="r.id">{{ r.name }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-        </div>
-
-        <!-- Cadence -->
-        <div class="section-box">
-          <h3 class="section-heading">Cadence</h3>
-          <div class="two-col">
-            <mat-form-field appearance="outline">
-              <mat-label>Frequency</mat-label>
-              <mat-select formControlName="cadenceType">
-                <mat-option value="Daily">Daily</mat-option>
-                <mat-option value="SpecificWeekdays">Specific Weekdays</mat-option>
-                <mat-option value="TimesPerWeek">X Times per Week</mat-option>
-                <mat-option value="EveryNDays">Every N Days</mat-option>
-              </mat-select>
-            </mat-form-field>
-
-            <mat-form-field appearance="outline">
-              <mat-label>Start date</mat-label>
-              <input matInput type="date" formControlName="startDate" />
-            </mat-form-field>
-          </div>
-
-          @if (form.controls.cadenceType.value === 'SpecificWeekdays') {
-            <div class="weekday-pills" role="group" aria-label="Select weekdays">
-              @for (day of weekdayOptions; track day.bit) {
+            <div class="field-group">
+              <div class="field-label-row">
+                <span class="field-group-label">Title &amp; action</span>
                 <button
                   type="button"
-                  class="weekday-pill"
-                  [class.selected]="isWeekdaySelected(day.bit)"
-                  (click)="toggleWeekday(day.bit)"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('title')"
+                  [attr.aria-expanded]="isHelpVisible('title')"
+                  aria-label="Explain habit title"
+                  data-testid="help-btn-title"
+                  (click)="toggleHelp('title')"
                 >
-                  {{ day.short }}
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
                 </button>
+              </div>
+              @if (isHelpVisible('title')) {
+                <div class="help-callout" role="note" data-testid="help-box-title">
+                  <p class="help-body">{{ helpContent.title.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.title.example }}</p>
+                </div>
               }
-            </div>
-          } @else if (form.controls.cadenceType.value === 'TimesPerWeek') {
-            <mat-form-field appearance="outline" class="compact-num">
-              <mat-label>Times per week (1-7)</mat-label>
-              <input matInput type="number" min="1" max="7" formControlName="timesPerWeekTarget" />
-            </mat-form-field>
-          } @else if (form.controls.cadenceType.value === 'EveryNDays') {
-            <mat-form-field appearance="outline" class="compact-num">
-              <mat-label>Repeat every N days</mat-label>
-              <input matInput type="number" min="2" max="90" formControlName="everyNDaysInterval" />
-            </mat-form-field>
-          }
-        </div>
-
-        <!-- Anti-Breaking & Targets -->
-        <div class="section-box">
-          <h3 class="section-heading">Anti-Breaking Guardrails</h3>
-
-          @if (form.controls.kind.value === 'Quantitative') {
-            <div class="two-col">
-              <mat-form-field appearance="outline">
-                <mat-label>Daily target amount</mat-label>
-                <input matInput type="number" step="0.5" formControlName="targetValue" />
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Unit (pages, min, oz)</mat-label>
-                <input matInput formControlName="targetUnit" />
-              </mat-form-field>
-            </div>
-          }
-
-          @if (form.controls.kind.value === 'QuitAvoid') {
-            <div class="two-col">
-              <mat-form-field appearance="outline">
-                <mat-label>Optional daily cap (blank = zero)</mat-label>
-                <input matInput type="number" step="0.5" formControlName="maxAllowedValue" />
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Cap unit (e.g. coffees, min)</mat-label>
-                <input matInput formControlName="targetUnit" />
-              </mat-form-field>
-            </div>
-            <mat-slide-toggle formControlName="autoCleanMode">
-              Auto-clean mode (count past days clean automatically unless a slip is logged)
-            </mat-slide-toggle>
-          } @else {
-            <div class="two-col">
-              <mat-form-field appearance="outline">
-                <mat-label>Minimum Viable fallback (hard days)</mat-label>
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Habit title</mat-label>
                 <input
                   matInput
-                  formControlName="minimumViableTitle"
-                  placeholder="e.g. 10-min walk around the block"
+                  formControlName="title"
+                  placeholder="e.g. Morning Walk or Zero Doomscrolling"
                 />
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Min viable target (optional)</mat-label>
-                <input matInput type="number" step="0.5" formControlName="minimumViableTarget" />
+                @if (form.controls.title.hasError('required')) {
+                  <mat-error>Habit title is required</mat-error>
+                }
               </mat-form-field>
             </div>
-          }
 
-          <div class="two-col">
-            <mat-form-field appearance="outline">
-              <mat-label>Routine cue</mat-label>
-              <input
-                matInput
-                formControlName="cueText"
-                placeholder="e.g. Right after morning coffee"
-              />
-            </mat-form-field>
+            <div class="field-group">
+              <div class="field-label-row">
+                <span class="field-group-label">Habit type</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('kind')"
+                  [attr.aria-expanded]="isHelpVisible('kind')"
+                  aria-label="Explain habit type"
+                  data-testid="help-btn-kind"
+                  (click)="toggleHelp('kind')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('kind')) {
+                <div class="help-callout" role="note" data-testid="help-box-kind">
+                  <p class="help-body">{{ helpContent.kind.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.kind.example }}</p>
+                </div>
+              }
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Habit type</mat-label>
+                <mat-select formControlName="kind">
+                  <mat-option value="Build">Build (Positive action)</mat-option>
+                  <mat-option value="Quantitative">Quantitative / Timed</mat-option>
+                  <mat-option value="QuitAvoid">Quit / Avoid / Cap</mat-option>
+                </mat-select>
+              </mat-form-field>
+            </div>
 
-            <mat-form-field appearance="outline">
-              <mat-label>Stack after habit (optional)</mat-label>
-              <mat-select formControlName="stackedAfterHabitId">
-                <mat-option [value]="null">None</mat-option>
-                @for (other of availableAnchorHabits(); track other.id) {
-                  <mat-option [value]="other.id">{{ other.title }}</mat-option>
+            @if (
+              form.controls.kind.value === 'Quantitative' ||
+              form.controls.kind.value === 'QuitAvoid'
+            ) {
+              <div class="field-group section-box">
+                <div class="field-label-row">
+                  <span class="field-group-label">
+                    {{
+                      form.controls.kind.value === 'QuitAvoid' ? 'Cap & tracking' : 'Target & unit'
+                    }}
+                  </span>
+                  <button
+                    type="button"
+                    class="help-toggle-btn"
+                    [class.expanded]="isHelpVisible('targets')"
+                    [attr.aria-expanded]="isHelpVisible('targets')"
+                    aria-label="Explain daily target or cap"
+                    data-testid="help-btn-targets"
+                    (click)="toggleHelp('targets')"
+                  >
+                    <mat-icon aria-hidden="true">help_outline</mat-icon>
+                  </button>
+                </div>
+                @if (isHelpVisible('targets')) {
+                  <div class="help-callout" role="note" data-testid="help-box-targets">
+                    <p class="help-body">{{ helpContent.targets.body }}</p>
+                    <p class="help-example">Example: {{ helpContent.targets.example }}</p>
+                  </div>
                 }
-              </mat-select>
-            </mat-form-field>
-          </div>
 
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>If-Then obstacle plan</mat-label>
-            <input
-              matInput
-              formControlName="ifThenPlan"
-              placeholder="e.g. If work runs late, do 10 min right after closing laptop"
-            />
-          </mat-form-field>
+                @if (form.controls.kind.value === 'Quantitative') {
+                  <div class="two-col">
+                    <mat-form-field appearance="outline">
+                      <mat-label>Daily target amount</mat-label>
+                      <input matInput type="number" step="0.5" formControlName="targetValue" />
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Unit (pages, min, oz)</mat-label>
+                      <input matInput formControlName="targetUnit" />
+                    </mat-form-field>
+                  </div>
+                } @else {
+                  <div class="two-col">
+                    <mat-form-field appearance="outline">
+                      <mat-label>Optional daily cap (blank = zero)</mat-label>
+                      <input matInput type="number" step="0.5" formControlName="maxAllowedValue" />
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Cap unit (e.g. coffees, min)</mat-label>
+                      <input matInput formControlName="targetUnit" />
+                    </mat-form-field>
+                  </div>
+                  <mat-slide-toggle formControlName="autoCleanMode">
+                    Auto-clean mode (count past days clean automatically unless a slip is logged)
+                  </mat-slide-toggle>
+                }
+              </div>
+            }
 
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>Personal "Why" statement (shown in SOS Rescue)</mat-label>
-            <input matInput formControlName="whyStatement" />
-          </mat-form-field>
-        </div>
-
-        <!-- Scheduling & Progressive Ramp-Up -->
-        <div class="section-box">
-          <h3 class="section-heading">Scheduling &amp; Progressive Ramp-Up</h3>
-          <div class="two-col">
-            <mat-form-field appearance="outline">
-              <mat-label>Estimated duration (min)</mat-label>
-              <input matInput type="number" min="5" max="480" formControlName="estimatedMinutes" />
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Buffer minutes</mat-label>
-              <input matInput type="number" min="0" max="60" formControlName="bufferMinutes" />
-            </mat-form-field>
-          </div>
-
-          <div class="two-col">
-            <mat-form-field appearance="outline">
-              <mat-label>Preferred window start (HH:mm)</mat-label>
-              <input matInput type="time" formControlName="preferredWindowStartLocal" />
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>Preferred window end (HH:mm)</mat-label>
-              <input matInput type="time" formControlName="preferredWindowEndLocal" />
-            </mat-form-field>
-          </div>
-
-          <div class="toggles-col">
-            <mat-slide-toggle formControlName="autoScheduleEnabled">
-              Include in Propose &amp; Confirm calendar planner
-            </mat-slide-toggle>
-            <mat-slide-toggle formControlName="rampEnabled">
-              Enable progressive ramp-up proposals (never silent)
-            </mat-slide-toggle>
-            @if (form.controls.rampEnabled.value) {
-              <div class="three-col">
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Organization (optional)</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('organization')"
+                  [attr.aria-expanded]="isHelpVisible('organization')"
+                  aria-label="Explain life area, goal, and routine stack"
+                  data-testid="help-btn-organization"
+                  (click)="toggleHelp('organization')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('organization')) {
+                <div class="help-callout" role="note" data-testid="help-box-organization">
+                  <p class="help-body">{{ helpContent.organization.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.organization.example }}</p>
+                </div>
+              }
+              <div class="two-col">
                 <mat-form-field appearance="outline">
-                  <mat-label>Step delta</mat-label>
-                  <input matInput type="number" step="0.5" formControlName="rampStepDelta" />
+                  <mat-label>Life Area</mat-label>
+                  <mat-select formControlName="lifeAreaId">
+                    <mat-option [value]="null">None</mat-option>
+                    @for (area of data.lifeAreas ?? []; track area.id) {
+                      <mat-option [value]="area.id">{{ area.name }}</mat-option>
+                    }
+                  </mat-select>
                 </mat-form-field>
+
                 <mat-form-field appearance="outline">
-                  <mat-label>Every N weeks</mat-label>
+                  <mat-label>Link to Goal (optional)</mat-label>
+                  <mat-select formControlName="goalId">
+                    <mat-option [value]="null">Standalone habit</mat-option>
+                    @for (g of data.goals ?? []; track g.id) {
+                      <mat-option [value]="g.id">{{ g.title }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              </div>
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Routine Stack (optional)</mat-label>
+                <mat-select formControlName="routineStackId">
+                  <mat-option [value]="null">None</mat-option>
+                  @for (r of data.routines ?? []; track r.id) {
+                    <mat-option [value]="r.id">{{ r.name }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            </div>
+          </div>
+        </mat-step>
+
+        <!-- Step 2: Cadence -->
+        <mat-step label="Cadence" [optional]="true">
+          <div class="step-panel">
+            <p class="step-intro">Choose how often this habit is due and when tracking begins.</p>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Frequency</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('cadence')"
+                  [attr.aria-expanded]="isHelpVisible('cadence')"
+                  aria-label="Explain cadence options"
+                  data-testid="help-btn-cadence"
+                  (click)="toggleHelp('cadence')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('cadence')) {
+                <div class="help-callout" role="note" data-testid="help-box-cadence">
+                  <p class="help-body">{{ helpContent.cadence.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.cadence.example }}</p>
+                </div>
+              }
+
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Frequency</mat-label>
+                <mat-select formControlName="cadenceType">
+                  <mat-option value="Daily">Daily</mat-option>
+                  <mat-option value="SpecificWeekdays">Specific Weekdays</mat-option>
+                  <mat-option value="TimesPerWeek">X Times per Week</mat-option>
+                  <mat-option value="EveryNDays">Every N Days</mat-option>
+                </mat-select>
+              </mat-form-field>
+
+              @if (form.controls.cadenceType.value === 'SpecificWeekdays') {
+                <div class="weekday-pills" role="group" aria-label="Select weekdays">
+                  @for (day of weekdayOptions; track day.bit) {
+                    <button
+                      type="button"
+                      class="weekday-pill"
+                      [class.selected]="isWeekdaySelected(day.bit)"
+                      (click)="toggleWeekday(day.bit)"
+                    >
+                      {{ day.short }}
+                    </button>
+                  }
+                </div>
+              } @else if (form.controls.cadenceType.value === 'TimesPerWeek') {
+                <mat-form-field appearance="outline" class="compact-num">
+                  <mat-label>Times per week (1-7)</mat-label>
                   <input
                     matInput
                     type="number"
                     min="1"
-                    max="26"
-                    formControlName="rampIntervalWeeks"
+                    max="7"
+                    formControlName="timesPerWeekTarget"
+                  />
+                </mat-form-field>
+              } @else if (form.controls.cadenceType.value === 'EveryNDays') {
+                <mat-form-field appearance="outline" class="compact-num">
+                  <mat-label>Repeat every N days</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="2"
+                    max="90"
+                    formControlName="everyNDaysInterval"
+                  />
+                </mat-form-field>
+              }
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Start date</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('startDate')"
+                  [attr.aria-expanded]="isHelpVisible('startDate')"
+                  aria-label="Explain start date"
+                  data-testid="help-btn-startDate"
+                  (click)="toggleHelp('startDate')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('startDate')) {
+                <div class="help-callout" role="note" data-testid="help-box-startDate">
+                  <p class="help-body">{{ helpContent.startDate.body }}</p>
+                </div>
+              }
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Start date</mat-label>
+                <input matInput type="date" formControlName="startDate" />
+              </mat-form-field>
+            </div>
+          </div>
+        </mat-step>
+
+        <!-- Step 3: Guardrails -->
+        <mat-step label="Guardrails" [optional]="true">
+          <div class="step-panel">
+            <p class="step-intro">
+              Optional backup plans that keep momentum alive on tough, tired, or busy days.
+            </p>
+
+            @if (form.controls.kind.value !== 'QuitAvoid') {
+              <div class="field-group section-box">
+                <div class="field-label-row">
+                  <span class="field-group-label">Minimum Viable fallback</span>
+                  <button
+                    type="button"
+                    class="help-toggle-btn"
+                    [class.expanded]="isHelpVisible('minimumViable')"
+                    [attr.aria-expanded]="isHelpVisible('minimumViable')"
+                    aria-label="Explain Minimum Viable fallback"
+                    data-testid="help-btn-minimumViable"
+                    (click)="toggleHelp('minimumViable')"
+                  >
+                    <mat-icon aria-hidden="true">help_outline</mat-icon>
+                  </button>
+                </div>
+                @if (isHelpVisible('minimumViable')) {
+                  <div class="help-callout" role="note" data-testid="help-box-minimumViable">
+                    <p class="help-body">{{ helpContent.minimumViable.body }}</p>
+                    <p class="help-example">Example: {{ helpContent.minimumViable.example }}</p>
+                  </div>
+                }
+                <div class="two-col">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Minimum Viable fallback (hard days)</mat-label>
+                    <input
+                      matInput
+                      formControlName="minimumViableTitle"
+                      placeholder="e.g. 10-min walk around the block"
+                    />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Min viable target (optional)</mat-label>
+                    <input
+                      matInput
+                      type="number"
+                      step="0.5"
+                      formControlName="minimumViableTarget"
+                    />
+                  </mat-form-field>
+                </div>
+              </div>
+            }
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Routine cue &amp; stacking</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('cues')"
+                  [attr.aria-expanded]="isHelpVisible('cues')"
+                  aria-label="Explain routine cue and habit stacking"
+                  data-testid="help-btn-cues"
+                  (click)="toggleHelp('cues')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('cues')) {
+                <div class="help-callout" role="note" data-testid="help-box-cues">
+                  <p class="help-body">{{ helpContent.cues.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.cues.example }}</p>
+                </div>
+              }
+              <div class="two-col">
+                <mat-form-field appearance="outline">
+                  <mat-label>Routine cue</mat-label>
+                  <input
+                    matInput
+                    formControlName="cueText"
+                    placeholder="e.g. Right after morning coffee"
+                  />
+                </mat-form-field>
+
+                <mat-form-field appearance="outline">
+                  <mat-label>Stack after habit (optional)</mat-label>
+                  <mat-select formControlName="stackedAfterHabitId">
+                    <mat-option [value]="null">None</mat-option>
+                    @for (other of availableAnchorHabits(); track other.id) {
+                      <mat-option [value]="other.id">{{ other.title }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              </div>
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">If-Then obstacle plan</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('ifThen')"
+                  [attr.aria-expanded]="isHelpVisible('ifThen')"
+                  aria-label="Explain If-Then obstacle plan"
+                  data-testid="help-btn-ifThen"
+                  (click)="toggleHelp('ifThen')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('ifThen')) {
+                <div class="help-callout" role="note" data-testid="help-box-ifThen">
+                  <p class="help-body">{{ helpContent.ifThen.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.ifThen.example }}</p>
+                </div>
+              }
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>If-Then obstacle plan</mat-label>
+                <input
+                  matInput
+                  formControlName="ifThenPlan"
+                  placeholder="e.g. If work runs late, do 10 min right after closing laptop"
+                />
+              </mat-form-field>
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Personal "Why"</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('why')"
+                  [attr.aria-expanded]="isHelpVisible('why')"
+                  aria-label="Explain Personal Why statement"
+                  data-testid="help-btn-why"
+                  (click)="toggleHelp('why')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('why')) {
+                <div class="help-callout" role="note" data-testid="help-box-why">
+                  <p class="help-body">{{ helpContent.why.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.why.example }}</p>
+                </div>
+              }
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Personal "Why" statement (shown in SOS Rescue)</mat-label>
+                <input matInput formControlName="whyStatement" />
+              </mat-form-field>
+            </div>
+          </div>
+        </mat-step>
+
+        <!-- Step 4: Schedule -->
+        <mat-step label="Schedule" [optional]="true">
+          <div class="step-panel">
+            <p class="step-intro">
+              Configure duration, preferred windows, optional ramp-up, and reminders.
+            </p>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Duration &amp; buffer</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('duration')"
+                  [attr.aria-expanded]="isHelpVisible('duration')"
+                  aria-label="Explain estimated duration and buffer minutes"
+                  data-testid="help-btn-duration"
+                  (click)="toggleHelp('duration')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('duration')) {
+                <div class="help-callout" role="note" data-testid="help-box-duration">
+                  <p class="help-body">{{ helpContent.duration.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.duration.example }}</p>
+                </div>
+              }
+              <div class="two-col">
+                <mat-form-field appearance="outline">
+                  <mat-label>Estimated duration (min)</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="5"
+                    max="480"
+                    formControlName="estimatedMinutes"
                   />
                 </mat-form-field>
                 <mat-form-field appearance="outline">
-                  <mat-label>Max target</mat-label>
-                  <input matInput type="number" step="0.5" formControlName="rampMaxTarget" />
+                  <mat-label>Buffer minutes</mat-label>
+                  <input matInput type="number" min="0" max="60" formControlName="bufferMinutes" />
                 </mat-form-field>
               </div>
-            }
-            <mat-slide-toggle formControlName="isMutedForPush">
-              Mute push reminders for this habit
-            </mat-slide-toggle>
-            @if (isEdit) {
-              <mat-slide-toggle formControlName="isArchived">Archive habit</mat-slide-toggle>
-            }
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Preferred time window</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('window')"
+                  [attr.aria-expanded]="isHelpVisible('window')"
+                  aria-label="Explain preferred time window"
+                  data-testid="help-btn-window"
+                  (click)="toggleHelp('window')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('window')) {
+                <div class="help-callout" role="note" data-testid="help-box-window">
+                  <p class="help-body">{{ helpContent.window.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.window.example }}</p>
+                </div>
+              }
+              <div class="two-col">
+                <mat-form-field appearance="outline">
+                  <mat-label>Preferred window start (HH:mm)</mat-label>
+                  <input matInput type="time" formControlName="preferredWindowStartLocal" />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Preferred window end (HH:mm)</mat-label>
+                  <input matInput type="time" formControlName="preferredWindowEndLocal" />
+                </mat-form-field>
+              </div>
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Calendar &amp; progressive ramp-up</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('autoSchedule')"
+                  [attr.aria-expanded]="isHelpVisible('autoSchedule')"
+                  aria-label="Explain auto-scheduling"
+                  data-testid="help-btn-autoSchedule"
+                  (click)="toggleHelp('autoSchedule')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('autoSchedule')) {
+                <div class="help-callout" role="note" data-testid="help-box-autoSchedule">
+                  <p class="help-body">{{ helpContent.autoSchedule.body }}</p>
+                </div>
+              }
+              <mat-slide-toggle formControlName="autoScheduleEnabled">
+                Include in Propose &amp; Confirm calendar planner
+              </mat-slide-toggle>
+
+              <div class="field-label-row toggle-help-row">
+                <mat-slide-toggle formControlName="rampEnabled">
+                  Enable progressive ramp-up proposals (never silent)
+                </mat-slide-toggle>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('rampUp')"
+                  [attr.aria-expanded]="isHelpVisible('rampUp')"
+                  aria-label="Explain progressive ramp-up"
+                  data-testid="help-btn-rampUp"
+                  (click)="toggleHelp('rampUp')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('rampUp')) {
+                <div class="help-callout" role="note" data-testid="help-box-rampUp">
+                  <p class="help-body">{{ helpContent.rampUp.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.rampUp.example }}</p>
+                </div>
+              }
+              @if (form.controls.rampEnabled.value) {
+                <div class="three-col">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Step delta</mat-label>
+                    <input matInput type="number" step="0.5" formControlName="rampStepDelta" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Every N weeks</mat-label>
+                    <input
+                      matInput
+                      type="number"
+                      min="1"
+                      max="26"
+                      formControlName="rampIntervalWeeks"
+                    />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Max target</mat-label>
+                    <input matInput type="number" step="0.5" formControlName="rampMaxTarget" />
+                  </mat-form-field>
+                </div>
+              }
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label">Reminders{{ isEdit ? ' & archive' : '' }}</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('notifications')"
+                  [attr.aria-expanded]="isHelpVisible('notifications')"
+                  aria-label="Explain push reminders and archiving"
+                  data-testid="help-btn-notifications"
+                  (click)="toggleHelp('notifications')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('notifications')) {
+                <div class="help-callout" role="note" data-testid="help-box-notifications">
+                  <p class="help-body">{{ helpContent.notifications.body }}</p>
+                </div>
+              }
+              <div class="toggles-col">
+                <mat-slide-toggle formControlName="isMutedForPush">
+                  Mute push reminders for this habit
+                </mat-slide-toggle>
+                @if (isEdit) {
+                  <mat-slide-toggle formControlName="isArchived">Archive habit</mat-slide-toggle>
+                }
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
+        </mat-step>
+      </mat-stepper>
     </mat-dialog-content>
 
-    <mat-dialog-actions class="dialog-actions" align="end">
-      <button mat-button type="button" (click)="close()">Cancel</button>
-      <button mat-flat-button color="primary" type="submit">
-        {{ isEdit ? 'Save Habit' : 'Create Habit' }}
-      </button>
+    <mat-dialog-actions class="dialog-actions stepper-footer">
+      <div class="footer-left">
+        @if (activeStepIndex() > 0) {
+          <button
+            mat-button
+            type="button"
+            data-testid="habit-step-back-btn"
+            (click)="previousStep()"
+          >
+            <mat-icon aria-hidden="true">arrow_back</mat-icon>
+            <span>Back</span>
+          </button>
+        } @else {
+          <button mat-button type="button" (click)="close()">Cancel</button>
+        }
+      </div>
+
+      <div class="footer-right">
+        @if (activeStepIndex() < totalSteps - 1) {
+          <button
+            mat-stroked-button
+            type="button"
+            data-testid="habit-step-next-btn"
+            (click)="nextStep()"
+          >
+            <span>Next</span>
+            <mat-icon aria-hidden="true">arrow_forward</mat-icon>
+          </button>
+        }
+        <button mat-flat-button color="primary" type="submit" data-testid="habit-submit-btn">
+          {{ isEdit ? 'Save Habit' : 'Create Habit' }}
+        </button>
+      </div>
     </mat-dialog-actions>
   </form>
 </div>

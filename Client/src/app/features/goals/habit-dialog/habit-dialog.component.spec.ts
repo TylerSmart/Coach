@@ -49,4 +49,39 @@ describe('HabitDialogComponent', () => {
     component['toggleWeekday'](1);
     expect(component['weekdaysMask']()).not.toBe(initial);
   });
+
+  it('keeps field explanations hidden by default and toggles individually or all at once', () => {
+    expect(fixture.nativeElement.querySelector('[data-testid="help-box-title"]')).toBeNull();
+
+    fixture.nativeElement.querySelector('[data-testid="help-btn-title"]').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="help-box-title"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="help-box-kind"]')).toBeNull();
+
+    fixture.nativeElement.querySelector('[data-testid="habit-toggle-all-help-btn"]').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="help-box-kind"]')).not.toBeNull();
+    expect(component['showAllHelp']()).toBe(true);
+
+    fixture.nativeElement.querySelector('[data-testid="habit-toggle-all-help-btn"]').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="help-box-title"]')).toBeNull();
+  });
+
+  it('blocks advancing from Basics without a title and advances once valid', () => {
+    expect(component['activeStepIndex']()).toBe(0);
+    component['nextStep']();
+    fixture.detectChanges();
+    expect(component['activeStepIndex']()).toBe(0);
+    expect(component['form'].controls.title.touched).toBe(true);
+
+    component['form'].controls.title.setValue('Read 15 pages');
+    component['nextStep']();
+    fixture.detectChanges();
+    expect(component['activeStepIndex']()).toBe(1);
+
+    component['previousStep']();
+    fixture.detectChanges();
+    expect(component['activeStepIndex']()).toBe(0);
+  });
 });

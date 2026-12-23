@@ -75,15 +75,19 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await Page.Locator("mat-option", new() { HasText = "Quantitative" }).ClickAsync();
         await habitDialog.Locator("input[formcontrolname='targetValue']").FillAsync("8");
         await habitDialog.Locator("input[formcontrolname='targetUnit']").FillAsync("glasses");
+        await habitDialog.GetByTestId("habit-toggle-all-help-btn").ClickAsync();
+        await Page.WaitForTimeoutAsync(220);
+        await CaptureVisualQaAsync("04-habit-dialog-desktop-light", fullPage: false);
+
+        await habitDialog
+            .Locator(".mat-step-header", new() { HasText = "Guardrails" })
+            .ClickAsync();
         await habitDialog
             .Locator("input[formcontrolname='minimumViableTitle']")
             .FillAsync("4 glasses before 3pm");
         await habitDialog
             .Locator("input[formcontrolname='cueText']")
             .FillAsync("Keep water bottle on desk");
-
-        await Page.WaitForTimeoutAsync(220);
-        await CaptureVisualQaAsync("04-habit-dialog-desktop-light", fullPage: false);
 
         await habitDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(habitDialog).Not.ToBeVisibleAsync();
@@ -99,6 +103,9 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await habitDialog.Locator("input[formcontrolname='maxAllowedValue']").FillAsync("2");
         await habitDialog.Locator("input[formcontrolname='targetUnit']").FillAsync("cups");
         await habitDialog
+            .Locator(".mat-step-header", new() { HasText = "Guardrails" })
+            .ClickAsync();
+        await habitDialog
             .Locator("input[formcontrolname='whyStatement']")
             .FillAsync("Protect deep sleep without crashing at 3pm");
         await habitDialog
@@ -113,9 +120,13 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await habitDialog
             .Locator("input[formcontrolname='title']")
             .FillAsync("Morning Run & Stretch");
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
         await habitDialog
             .Locator("input[formcontrolname='startDate']")
             .FillAsync(localToday.AddDays(-1).ToString("yyyy-MM-dd"));
+        await habitDialog
+            .Locator(".mat-step-header", new() { HasText = "Guardrails" })
+            .ClickAsync();
         await habitDialog
             .Locator("input[formcontrolname='minimumViableTitle']")
             .FillAsync("10-min brisk walk");

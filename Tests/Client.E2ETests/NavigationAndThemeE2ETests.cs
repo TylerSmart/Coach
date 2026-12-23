@@ -116,6 +116,7 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         var habitDialog = Page.Locator("app-habit-dialog");
         await Expect(habitDialog).ToBeVisibleAsync();
         await AssertDialogMobileHeaderAndBoundsAsync(habitDialog, 360, "habit dialog");
+        await CaptureVisualQaAsync("04b-habit-dialog-mobile-360", fullPage: false);
         await habitDialog.Locator("button.close-btn").ClickAsync();
         await Expect(habitDialog).Not.ToBeVisibleAsync();
 
