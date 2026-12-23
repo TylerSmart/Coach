@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using App.Core.Scheduling;
 
 namespace App.Core.Coach;
 
@@ -85,7 +86,9 @@ public sealed record HabitDto(
     bool IsArchived,
     HabitAdherenceSnapshotDto Adherence,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    GoalCalendarScopeMode? CalendarConflictMode = null,
+    IReadOnlyList<string>? ConflictCalendarIds = null
 );
 
 public sealed record UpsertHabitRequest(
@@ -122,7 +125,9 @@ public sealed record UpsertHabitRequest(
     [Range(0.01, 1000000)] decimal? RampMaxTarget = null,
     bool IsMutedForPush = false,
     bool IsArchived = false,
-    IReadOnlyList<HabitPreferredWindowDto>? PreferredWindows = null
+    IReadOnlyList<HabitPreferredWindowDto>? PreferredWindows = null,
+    GoalCalendarScopeMode? CalendarConflictMode = null,
+    IReadOnlyList<string>? ConflictCalendarIds = null
 );
 
 public sealed record RecordHabitLogRequest(

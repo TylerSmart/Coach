@@ -201,4 +201,52 @@ describe('HabitDialogComponent', () => {
     fixture.detectChanges();
     expect(mockDialogRef.close).toHaveBeenCalledWith(savedHabit);
   });
+
+  it('defaults to inherit calendar scoping and submits per-habit calendar overrides when configured', () => {
+    component['calendarSources'].set([
+      {
+        key: 'google:primary',
+        label: 'Personal',
+        sourceType: 'Google',
+        isDefaultConflictSource: true,
+        isPrimary: true,
+      },
+      {
+        key: 'google:wife@example.com',
+        label: 'Spouse',
+        sourceType: 'Google',
+        isDefaultConflictSource: false,
+        isPrimary: false,
+      },
+    ]);
+
+    component['form'].controls.title.setValue('Morning Run');
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Morning Run',
+        calendarConflictMode: null,
+        conflictCalendarIds: [],
+      }),
+    );
+
+    mockHabitsService.createHabit.mockClear();
+    component['form'].controls.title.setValue('Nightly Prayer');
+    component['form'].controls.calendarConflictMode.setValue('DefaultPlusAdditional');
+    component['toggleCalendarSelection']('google:wife@example.com', true);
+    fixture.detectChanges();
+    expect(component['additionalSelectableSources']().map((s) => s.key)).toEqual([
+      'google:wife@example.com',
+    ]);
+
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Nightly Prayer',
+        calendarConflictMode: 'DefaultPlusAdditional',
+        conflictCalendarIds: ['google:wife@example.com'],
+      }),
+    );
+    expect(mockDialogRef.close).toHaveBeenCalledWith(savedHabit);
+  });
 });

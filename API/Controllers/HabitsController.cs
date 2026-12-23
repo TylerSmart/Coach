@@ -1,4 +1,5 @@
 using App.Core.Coach;
+using App.Core.Scheduling;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -7,7 +8,8 @@ namespace App.API.Controllers;
 [ApiController]
 [Route("habits")]
 [Authorize]
-public sealed class HabitsController(IHabitService habitService) : CoachApiControllerBase
+public sealed class HabitsController(IHabitService habitService, IScheduleService scheduleService)
+    : CoachApiControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<HabitDto>), StatusCodes.Status200OK)]
@@ -89,7 +91,17 @@ public sealed class HabitsController(IHabitService habitService) : CoachApiContr
                 request,
                 cancellationToken
             );
-            return updated is not null ? Ok(updated) : NotFound();
+            if (updated is null)
+            {
+                return NotFound();
+            }
+
+            await scheduleService.RecalculateConflictsAsync(
+                CurrentUserId,
+                notifyUser: false,
+                cancellationToken
+            );
+            return Ok(updated);
         });
 
     [HttpDelete("{id:guid}")]

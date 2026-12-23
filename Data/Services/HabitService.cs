@@ -771,6 +771,11 @@ public sealed class HabitService(
         entity.PreferredWindowEndLocal = preferredWindows.FirstOrDefault()?.EndLocal;
         entity.EstimatedMinutes = request.EstimatedMinutes ?? 20;
         entity.BufferMinutes = request.BufferMinutes ?? 0;
+        entity.CalendarConflictMode = request.CalendarConflictMode;
+        entity.ConflictCalendarIdsJson = CoachServiceHelpers.SerializeConflictCalendarIds(
+            request.CalendarConflictMode,
+            request.ConflictCalendarIds
+        );
         entity.AutoScheduleEnabled = request.AutoScheduleEnabled;
         entity.RampEnabled = request.RampEnabled;
         entity.RampStepDelta = request.RampEnabled ? request.RampStepDelta : null;

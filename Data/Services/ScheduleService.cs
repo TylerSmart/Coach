@@ -830,7 +830,7 @@ public sealed class ScheduleService(
         }
 
         var scopeContext = await LoadCalendarScopeContextAsync(userId, cancellationToken);
-        var routineGoalsById = await LoadRoutineGoalsMapAsync(
+        var routineHabitsById = await LoadRoutineHabitsMapAsync(
             userId,
             blocks.Where(b => b.RoutineStackId.HasValue).Select(b => b.RoutineStackId!.Value),
             cancellationToken
@@ -877,7 +877,7 @@ public sealed class ScheduleService(
             var applicableKeys = ResolveBlockApplicableKeysFromLoaded(
                 block,
                 scopeContext.DefaultSourceKeys,
-                routineGoalsById
+                routineHabitsById
             );
             var matchingExternalBusy = scopedExternalBusy
                 .Where(e =>
@@ -1223,10 +1223,7 @@ public sealed class ScheduleService(
 
             var totalMins = Math.Max(10, dueMembers.Sum(h => h.EstimatedMinutes ?? 15));
             var minBuffer = dueMembers.Max(h => h.BufferMinutes);
-            var routineKeys = ResolveEffectiveCalendarKeysForGoals(
-                dueMembers.Select(h => h.Goal),
-                defaultSourceKeys
-            );
+            var routineKeys = ResolveEffectiveCalendarKeysForHabits(dueMembers, defaultSourceKeys);
             candidates.Add(
                 new ScheduleCandidate(
                     "Routine",
@@ -1289,7 +1286,7 @@ public sealed class ScheduleService(
                     PriorityRank: 2,
                     PreferredWindows: habitWindows,
                     ApplicableCalendarSourceKeys: ResolveEffectiveCalendarKeys(
-                        habit.Goal,
+                        habit,
                         defaultSourceKeys
                     )
                 )
@@ -1634,7 +1631,7 @@ public sealed class ScheduleService(
         return new CalendarScopeContext(defaultKeys, goalOnlyKeys);
     }
 
-    private async Task<Dictionary<Guid, List<Goal>>> LoadRoutineGoalsMapAsync(
+    private async Task<Dictionary<Guid, List<Habit>>> LoadRoutineHabitsMapAsync(
         Guid userId,
         IEnumerable<Guid> routineIds,
         CancellationToken cancellationToken
@@ -1657,10 +1654,10 @@ public sealed class ScheduleService(
             )
             .ToListAsync(cancellationToken);
 
-        var map = new Dictionary<Guid, List<Goal>>();
+        var map = new Dictionary<Guid, List<Habit>>();
         foreach (var h in habits)
         {
-            if (h.RoutineStackId is null || h.Goal is null)
+            if (h.RoutineStackId is null)
             {
                 continue;
             }
@@ -1669,7 +1666,7 @@ public sealed class ScheduleService(
                 list = [];
                 map[h.RoutineStackId.Value] = list;
             }
-            list.Add(h.Goal);
+            list.Add(h);
         }
 
         return map;
@@ -1682,8 +1679,8 @@ public sealed class ScheduleService(
         CancellationToken cancellationToken
     )
     {
-        Dictionary<Guid, List<Goal>> routineGoalsById = block.RoutineStackId.HasValue
-            ? await LoadRoutineGoalsMapAsync(
+        Dictionary<Guid, List<Habit>> routineHabitsById = block.RoutineStackId.HasValue
+            ? await LoadRoutineHabitsMapAsync(
                 userId,
                 [block.RoutineStackId.Value],
                 cancellationToken
@@ -1692,19 +1689,19 @@ public sealed class ScheduleService(
         return ResolveBlockApplicableKeysFromLoaded(
             block,
             scopeContext.DefaultSourceKeys,
-            routineGoalsById
+            routineHabitsById
         );
     }
 
     private static IReadOnlySet<string> ResolveBlockApplicableKeysFromLoaded(
         ScheduledBlock block,
         IReadOnlySet<string> defaultSourceKeys,
-        Dictionary<Guid, List<Goal>> routineGoalsById
+        Dictionary<Guid, List<Habit>> routineHabitsById
     )
     {
-        if (block.Habit?.Goal is not null)
+        if (block.Habit is not null)
         {
-            return ResolveEffectiveCalendarKeys(block.Habit.Goal, defaultSourceKeys);
+            return ResolveEffectiveCalendarKeys(block.Habit, defaultSourceKeys);
         }
 
         if (block.GoalMilestone?.Goal is not null)
@@ -1714,14 +1711,27 @@ public sealed class ScheduleService(
 
         if (
             block.RoutineStackId.HasValue
-            && routineGoalsById.TryGetValue(block.RoutineStackId.Value, out var routineGoals)
-            && routineGoals.Count > 0
+            && routineHabitsById.TryGetValue(block.RoutineStackId.Value, out var routineHabits)
+            && routineHabits.Count > 0
         )
         {
-            return ResolveEffectiveCalendarKeysForGoals(routineGoals, defaultSourceKeys);
+            return ResolveEffectiveCalendarKeysForHabits(routineHabits, defaultSourceKeys);
         }
 
         return defaultSourceKeys;
+    }
+
+    private static HashSet<string> ResolveEffectiveCalendarKeys(
+        Habit? habit,
+        IReadOnlySet<string> defaultSourceKeys
+    )
+    {
+        if (habit?.CalendarConflictMode is { } habitMode)
+        {
+            return ResolveScopeKeys(habitMode, habit.ConflictCalendarIdsJson, defaultSourceKeys);
+        }
+
+        return ResolveEffectiveCalendarKeys(habit?.Goal, defaultSourceKeys);
     }
 
     private static HashSet<string> ResolveEffectiveCalendarKeys(
@@ -1729,13 +1739,31 @@ public sealed class ScheduleService(
         IReadOnlySet<string> defaultSourceKeys
     )
     {
-        if (goal is null || goal.CalendarConflictMode == GoalCalendarScopeMode.Default)
+        if (goal is null)
         {
             return new HashSet<string>(defaultSourceKeys, StringComparer.Ordinal);
         }
 
-        var selected = DeserializeStringList(goal.ConflictCalendarIdsJson);
-        if (goal.CalendarConflictMode == GoalCalendarScopeMode.CustomOnly)
+        return ResolveScopeKeys(
+            goal.CalendarConflictMode,
+            goal.ConflictCalendarIdsJson,
+            defaultSourceKeys
+        );
+    }
+
+    private static HashSet<string> ResolveScopeKeys(
+        GoalCalendarScopeMode mode,
+        string? conflictCalendarIdsJson,
+        IReadOnlySet<string> defaultSourceKeys
+    )
+    {
+        if (mode == GoalCalendarScopeMode.Default)
+        {
+            return new HashSet<string>(defaultSourceKeys, StringComparer.Ordinal);
+        }
+
+        var selected = DeserializeStringList(conflictCalendarIdsJson);
+        if (mode == GoalCalendarScopeMode.CustomOnly)
         {
             return new HashSet<string>(selected, StringComparer.Ordinal);
         }
@@ -1748,17 +1776,17 @@ public sealed class ScheduleService(
         return merged;
     }
 
-    private static HashSet<string> ResolveEffectiveCalendarKeysForGoals(
-        IEnumerable<Goal?> goals,
+    private static HashSet<string> ResolveEffectiveCalendarKeysForHabits(
+        IEnumerable<Habit> habits,
         IReadOnlySet<string> defaultSourceKeys
     )
     {
         var merged = new HashSet<string>(StringComparer.Ordinal);
         var any = false;
-        foreach (var g in goals)
+        foreach (var h in habits)
         {
             any = true;
-            foreach (var key in ResolveEffectiveCalendarKeys(g, defaultSourceKeys))
+            foreach (var key in ResolveEffectiveCalendarKeys(h, defaultSourceKeys))
             {
                 merged.Add(key);
             }

@@ -729,6 +729,99 @@
 
             <div class="field-group section-box">
               <div class="field-label-row">
+                <span class="field-group-label">Conflict calendar scope</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('calendars')"
+                  [attr.aria-expanded]="isHelpVisible('calendars')"
+                  aria-label="Explain calendar scoping"
+                  data-testid="help-btn-calendars"
+                  (click)="toggleHelp('calendars')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('calendars')) {
+                <div class="help-callout" role="note" data-testid="help-box-calendars">
+                  <p class="help-body">{{ helpContent.calendars.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.calendars.example }}</p>
+                </div>
+              }
+
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Which calendars count as conflicts?</mat-label>
+                <mat-select
+                  formControlName="calendarConflictMode"
+                  data-testid="habit-calendar-mode-select"
+                >
+                  <mat-option [value]="null">
+                    @if (linkedGoal(); as g) {
+                      Inherit from goal ({{ g.title }})
+                    } @else {
+                      Default calendars (inherit)
+                    }
+                  </mat-option>
+                  <mat-option value="Default">Default calendars only</mat-option>
+                  <mat-option value="DefaultPlusAdditional">
+                    Default calendars + extra selected calendars
+                  </mat-option>
+                  <mat-option value="CustomOnly">Custom calendar selection only</mat-option>
+                </mat-select>
+              </mat-form-field>
+
+              @if (calendarConflictModeValue() === 'DefaultPlusAdditional') {
+                <div class="calendar-checklist" data-testid="habit-additional-calendars-list">
+                  @if (additionalSelectableSources().length > 0) {
+                    <span class="checklist-label">
+                      Additional calendars to check for this habit:
+                    </span>
+                    @for (cal of additionalSelectableSources(); track cal.key) {
+                      <mat-checkbox
+                        [checked]="isCalendarSelected(cal.key)"
+                        (change)="toggleCalendarSelection(cal.key, $event.checked)"
+                        [attr.data-testid]="'habit-cal-checkbox-' + cal.key"
+                      >
+                        {{ cal.label }} ({{ cal.sourceType }})
+                      </mat-checkbox>
+                    }
+                  } @else {
+                    <p class="calendar-scope-hint">
+                      No calendars are marked &ldquo;Selected goals / habits only&rdquo; yet. In
+                      <strong>Settings &rarr; Calendar Sync</strong>, mark shared or partner
+                      calendars as &ldquo;Selected goals / habits only&rdquo; so they appear here
+                      without blocking personal habits.
+                    </p>
+                  }
+                </div>
+              } @else if (calendarConflictModeValue() === 'CustomOnly') {
+                <div class="calendar-checklist" data-testid="habit-custom-calendars-list">
+                  @if (allSelectableSources().length > 0) {
+                    <span class="checklist-label">
+                      Only check these calendars (leave all unchecked to ignore external calendars):
+                    </span>
+                    @for (cal of allSelectableSources(); track cal.key) {
+                      <mat-checkbox
+                        [checked]="isCalendarSelected(cal.key)"
+                        (change)="toggleCalendarSelection(cal.key, $event.checked)"
+                        [attr.data-testid]="'habit-cal-checkbox-' + cal.key"
+                      >
+                        {{ cal.label }} &middot; {{ cal.sourceType }}
+                        {{ cal.isDefaultConflictSource ? '(Default)' : '(Goal/Habit-only)' }}
+                      </mat-checkbox>
+                    }
+                  } @else {
+                    <p class="calendar-scope-hint">
+                      No synced Google calendars or ICS feeds found. Configure them under
+                      <strong>Settings &rarr; Calendar Sync</strong>.
+                    </p>
+                  }
+                </div>
+              }
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
                 <span class="field-group-label">Reminders{{ isEdit ? ' & archive' : '' }}</span>
                 <button
                   type="button"

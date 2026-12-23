@@ -581,6 +581,196 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         Assert.IsFalse(remainingConflicts.Any(c => c.Id == climbingBlock.Id));
     }
 
+    [TestMethod]
+    public async Task PerHabitCalendarScoping_AllowsStandaloneHabitAndOverridesLinkedGoal()
+    {
+        await RegisterAndAuthorizeAsync(_client, "habitcal@example.com", "habitcaluser");
+
+        _factory.FakeGoogleClient.Calendars =
+        [
+            new("primary", "Personal", "#4285f4", true, false, "owner"),
+            new("wife@example.com", "Spouse Calendar", "#e67c73", false, false, "reader"),
+            new("coach-sub-cal-123", "Coach", "#33b679", false, true, "owner"),
+        ];
+
+        var startResp = await _client.PostAsJsonAsync("/api/calendar/google/start", new { });
+        var startDto = (await startResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>())!;
+        var state = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(startDto.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var callbackResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=mock-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, callbackResp.StatusCode);
+
+        var updateCalResp = await _client.PutAsJsonAsync(
+            "/api/calendar/google/calendars",
+            new UpdateSelectedCalendarsRequest(
+                SelectedReadCalendarIds: ["primary", "wife@example.com"],
+                GoalOnlyCalendarIds: ["wife@example.com"]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateCalResp.StatusCode);
+
+        var today = await GetUserTodayAsync(_client);
+        var conflictDay = today.AddDays(1);
+        var proposeDay = today.AddDays(2);
+        var spouseConflictStart = new DateTimeOffset(
+            conflictDay.Year,
+            conflictDay.Month,
+            conflictDay.Day,
+            19,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+        var spouseConflictEnd = spouseConflictStart.AddHours(1);
+        var spouseProposeStart = new DateTimeOffset(
+            proposeDay.Year,
+            proposeDay.Month,
+            proposeDay.Day,
+            19,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+        var spouseProposeEnd = spouseProposeStart.AddHours(1);
+
+        _factory.FakeGoogleClient.EventsByCalendarId["wife@example.com"] =
+        [
+            new GoogleExternalEventItem(
+                "wife-evt-conflict",
+                "wife@example.com",
+                "Wife Book Club",
+                spouseConflictStart,
+                spouseConflictEnd,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+            new GoogleExternalEventItem(
+                "wife-evt-propose",
+                "wife@example.com",
+                "Wife Evening Appointment",
+                spouseProposeStart,
+                spouseProposeEnd,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+
+        // Goal opts into wife@example.com
+        var sharedGoal = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/goals",
+                    new UpsertGoalRequest(
+                        Title: "Shared Goals",
+                        CalendarConflictMode: GoalCalendarScopeMode.DefaultPlusAdditional,
+                        ConflictCalendarIds: ["google:wife@example.com"]
+                    )
+                )
+            ).Content.ReadFromJsonAsync<GoalDto>()
+        )!;
+
+        // 1. Standalone habit explicitly opts into wife@example.com
+        var standaloneSharedResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Nightly Prayer",
+                GoalId: null,
+                PreferredWindowStartLocal: "19:00",
+                PreferredWindowEndLocal: "20:00",
+                EstimatedMinutes: 60,
+                BufferMinutes: 0,
+                AutoScheduleEnabled: true,
+                CalendarConflictMode: GoalCalendarScopeMode.DefaultPlusAdditional,
+                ConflictCalendarIds: ["google:wife@example.com"]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, standaloneSharedResp.StatusCode);
+        var standaloneShared = (await standaloneSharedResp.Content.ReadFromJsonAsync<HabitDto>())!;
+        Assert.AreEqual(
+            GoalCalendarScopeMode.DefaultPlusAdditional,
+            standaloneShared.CalendarConflictMode
+        );
+        CollectionAssert.Contains(
+            standaloneShared.ConflictCalendarIds!.ToList(),
+            "google:wife@example.com"
+        );
+
+        // 2. Linked habit overrides goal back to Default only (ignores wife@example.com)
+        var linkedOverrideResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Solo Stretch",
+                GoalId: sharedGoal.Id,
+                PreferredWindowStartLocal: "19:00",
+                PreferredWindowEndLocal: "20:00",
+                EstimatedMinutes: 60,
+                BufferMinutes: 0,
+                AutoScheduleEnabled: false,
+                CalendarConflictMode: GoalCalendarScopeMode.Default
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, linkedOverrideResp.StatusCode);
+        var linkedOverride = (await linkedOverrideResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var sharedBlock = await CreateBlockAsync(
+            _client,
+            "Nightly Prayer",
+            spouseConflictStart,
+            spouseConflictEnd,
+            standaloneShared.Id
+        );
+        var overrideBlock = await CreateBlockAsync(
+            _client,
+            "Solo Stretch",
+            spouseConflictStart,
+            spouseConflictEnd,
+            linkedOverride.Id
+        );
+
+        var syncResp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, syncResp.StatusCode);
+
+        var conflicts = await _client.GetFromJsonAsync<List<ScheduledBlockDto>>(
+            "/api/schedule/conflicts"
+        );
+        Assert.IsNotNull(conflicts);
+        Assert.IsTrue(conflicts.Any(c => c.Id == sharedBlock.Id));
+        Assert.IsFalse(conflicts.Any(c => c.Id == overrideBlock.Id));
+
+        // Proposing on proposeDay places Nightly Prayer outside 19:00-20:00 due to wife-evt-propose
+        var proposeResp = await _client.PostAsJsonAsync(
+            "/api/schedule/propose",
+            new ProposeScheduleRequest(StartDate: proposeDay, Days: 1)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, proposeResp.StatusCode);
+        var proposed = (await proposeResp.Content.ReadFromJsonAsync<DayScheduleDto>())!;
+        var prayerProposal = proposed.Blocks.FirstOrDefault(b => b.HabitId == standaloneShared.Id);
+        Assert.IsNotNull(prayerProposal);
+        Assert.IsTrue(
+            prayerProposal.EndUtc <= spouseProposeStart
+                || prayerProposal.StartUtc >= spouseProposeEnd,
+            "Standalone habit opted into spouse calendar must avoid spouse busy window."
+        );
+
+        // Updating standalone habit back to inherit (null) triggers conflict recalculation and clears conflict
+        var resetResp = await _client.PutAsJsonAsync(
+            $"/api/habits/{standaloneShared.Id}",
+            new UpsertHabitRequest(Title: standaloneShared.Title, CalendarConflictMode: null)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, resetResp.StatusCode);
+
+        var afterResetConflicts = await _client.GetFromJsonAsync<List<ScheduledBlockDto>>(
+            "/api/schedule/conflicts"
+        );
+        Assert.IsNotNull(afterResetConflicts);
+        Assert.IsFalse(afterResetConflicts.Any(c => c.Id == sharedBlock.Id));
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,

@@ -639,6 +639,13 @@ namespace App.Data.Migrations
                     b.Property<int>("CadenceType")
                         .HasColumnType("int");
 
+                    b.Property<int?>("CalendarConflictMode")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConflictCalendarIdsJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 

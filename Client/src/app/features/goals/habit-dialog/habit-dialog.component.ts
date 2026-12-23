@@ -3,12 +3,13 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  OnInit,
   computed,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   FormArray,
   FormBuilder,
@@ -18,6 +19,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import {
   MAT_DIALOG_DATA,
@@ -34,6 +36,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatStepper, MatStepperModule } from '@angular/material/stepper';
 import { MatTimepickerModule } from '@angular/material/timepicker';
+import { catchError, of } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
 import {
@@ -43,7 +46,9 @@ import {
   toLocalTime,
 } from '../../../core/api/iso-date';
 import {
+  AvailableCalendarSourceDto,
   COACH_WEEKDAY_OPTIONS,
+  GoalCalendarScopeMode,
   GoalDto,
   HabitCadenceType,
   HabitDto,
@@ -53,6 +58,7 @@ import {
   RoutineStackDto,
   UpsertHabitRequest,
 } from '../../../core/models/coach.models';
+import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 
 export interface HabitFieldHelpItem {
@@ -135,6 +141,11 @@ export const HABIT_FIELD_HELP = {
     title: 'Push reminders & archiving',
     body: 'Mute push nudges just for this habit without turning off notifications globally. When editing, Archiving hides it from Today while keeping past Analytics history.',
   },
+  calendars: {
+    title: 'Calendar conflict scoping',
+    body: 'Leave on Inherit to follow the linked goal (or your default calendars for standalone habits), or override this habit to add extra calendars (like a partner calendar) or check a custom calendar subset.',
+    example: 'Default calendars + Spouse calendar for a shared evening habit',
+  },
 } as const satisfies Record<string, HabitFieldHelpItem>;
 
 export type HabitHelpKey = keyof typeof HABIT_FIELD_HELP;
@@ -149,6 +160,7 @@ export interface HabitDialogData {
   otherHabits?: HabitDto[];
   defaultGoalId?: string | null;
   defaultLifeAreaId?: string | null;
+  calendarSources?: AvailableCalendarSourceDto[];
 }
 
 @Component({
@@ -160,6 +172,7 @@ export interface HabitDialogData {
     MatDialogContent,
     MatDialogActions,
     MatButtonModule,
+    MatCheckboxModule,
     MatDatepickerModule,
     MatFormFieldModule,
     MatInputModule,
@@ -174,10 +187,11 @@ export interface HabitDialogData {
   templateUrl: './habit-dialog.component.html',
   styleUrl: './habit-dialog.component.scss',
 })
-export class HabitDialogComponent {
+export class HabitDialogComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
   private readonly habitsService = inject(HabitsService);
+  private readonly calendarService = inject(CalendarService, { optional: true });
   private readonly dialogRef = inject(MatDialogRef<HabitDialogComponent, HabitDto | undefined>);
   protected readonly data = inject<HabitDialogData>(MAT_DIALOG_DATA);
 
@@ -197,6 +211,9 @@ export class HabitDialogComponent {
   protected readonly windowError = signal<string | null>(null);
   protected readonly isSaving = signal<boolean>(false);
   protected readonly saveError = signal<string | null>(null);
+  protected readonly calendarSources = signal<AvailableCalendarSourceDto[]>(
+    this.data.calendarSources ?? [],
+  );
 
   protected readonly form = this.fb.nonNullable.group({
     title: [this.data.habit?.title ?? '', [Validators.required, Validators.maxLength(200)]],
@@ -256,11 +273,97 @@ export class HabitDialogComponent {
     ],
     isMutedForPush: [this.data.habit?.isMutedForPush ?? false],
     isArchived: [this.data.habit?.isArchived ?? false],
+    calendarConflictMode: [
+      this.data.habit?.calendarConflictMode ?? (null as GoalCalendarScopeMode | null),
+    ],
+    conflictCalendarIds: [
+      this.data.habit?.conflictCalendarIds
+        ? [...this.data.habit.conflictCalendarIds]
+        : ([] as string[]),
+    ],
+  });
+
+  protected readonly calendarConflictModeValue = toSignal(
+    this.form.controls.calendarConflictMode.valueChanges,
+    { initialValue: this.form.controls.calendarConflictMode.value },
+  );
+  private readonly conflictCalendarIdsValue = toSignal(
+    this.form.controls.conflictCalendarIds.valueChanges,
+    { initialValue: this.form.controls.conflictCalendarIds.value },
+  );
+  protected readonly selectedGoalIdValue = toSignal(this.form.controls.goalId.valueChanges, {
+    initialValue: this.form.controls.goalId.value,
+  });
+
+  protected readonly linkedGoal = computed(() => {
+    const goalId = this.selectedGoalIdValue();
+    return goalId ? (this.data.goals?.find((g) => g.id === goalId) ?? null) : null;
+  });
+
+  protected readonly additionalSelectableSources = computed<AvailableCalendarSourceDto[]>(() => {
+    const selectedKeys = new Set(this.conflictCalendarIdsValue());
+    const items = this.calendarSources().filter(
+      (s) => !s.isDefaultConflictSource || selectedKeys.has(s.key),
+    );
+    const knownKeys = new Set(items.map((s) => s.key));
+    for (const key of selectedKeys) {
+      if (!knownKeys.has(key)) {
+        items.push({
+          key,
+          label: key,
+          sourceType: key.startsWith('ics:') ? 'Ics' : 'Google',
+          isDefaultConflictSource: false,
+          isPrimary: false,
+        });
+      }
+    }
+    return items;
+  });
+
+  protected readonly allSelectableSources = computed<AvailableCalendarSourceDto[]>(() => {
+    const items = [...this.calendarSources()];
+    const knownKeys = new Set(items.map((s) => s.key));
+    for (const key of this.conflictCalendarIdsValue()) {
+      if (!knownKeys.has(key)) {
+        items.push({
+          key,
+          label: key,
+          sourceType: key.startsWith('ics:') ? 'Ics' : 'Google',
+          isDefaultConflictSource: false,
+          isPrimary: false,
+        });
+      }
+    }
+    return items;
   });
 
   protected readonly availableAnchorHabits = computed(() =>
     (this.data.otherHabits ?? []).filter((h) => h.id !== this.data.habit?.id),
   );
+
+  ngOnInit(): void {
+    if (this.data.calendarSources === undefined && this.calendarService) {
+      this.calendarService
+        .getConflictSources()
+        .pipe(
+          catchError(() => of([] as AvailableCalendarSourceDto[])),
+          takeUntilDestroyed(this.destroyRef),
+        )
+        .subscribe((sources) => this.calendarSources.set(sources));
+    }
+  }
+
+  protected isCalendarSelected(key: string): boolean {
+    return this.conflictCalendarIdsValue().includes(key);
+  }
+
+  protected toggleCalendarSelection(key: string, checked: boolean): void {
+    const current = this.form.controls.conflictCalendarIds.value;
+    const next = checked
+      ? Array.from(new Set([...current, key]))
+      : current.filter((id) => id !== key);
+    this.form.controls.conflictCalendarIds.setValue(next);
+  }
 
   protected isHelpVisible(key: HabitHelpKey): boolean {
     return this.showAllHelp() || this.expandedHelpKeys().has(key);
@@ -430,6 +533,12 @@ export class HabitDialogComponent {
       rampMaxTarget: v.rampEnabled ? v.rampMaxTarget : null,
       isMutedForPush: v.isMutedForPush,
       isArchived: v.isArchived,
+      calendarConflictMode: v.calendarConflictMode,
+      conflictCalendarIds:
+        v.calendarConflictMode === 'DefaultPlusAdditional' ||
+        v.calendarConflictMode === 'CustomOnly'
+          ? [...v.conflictCalendarIds]
+          : [],
     };
 
     this.isSaving.set(true);

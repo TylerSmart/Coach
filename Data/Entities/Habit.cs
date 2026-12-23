@@ -1,4 +1,5 @@
 using App.Core.Coach;
+using App.Core.Scheduling;
 
 namespace App.Data.Entities;
 
@@ -61,6 +62,10 @@ public sealed class Habit : IAuditable
     public int? EstimatedMinutes { get; set; }
 
     public int BufferMinutes { get; set; } = 5;
+
+    public GoalCalendarScopeMode? CalendarConflictMode { get; set; }
+
+    public string? ConflictCalendarIdsJson { get; set; }
 
     public bool AutoScheduleEnabled { get; set; }
 

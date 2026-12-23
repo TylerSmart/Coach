@@ -66,8 +66,8 @@
             <div class="cal-checklist">
               <span class="list-label">Read-only conflict sources:</span>
               <span class="list-hint">
-                Keep shared or partner calendars on &ldquo;Selected goals only&rdquo; so they sync
-                for specific goals without blocking personal habits.
+                Keep shared or partner calendars on &ldquo;Selected goals / habits only&rdquo; so
+                they sync for specific goals or habits without blocking personal ones.
               </span>
               @for (cal of conn.availableCalendars; track cal.id) {
                 @if (!cal.isCoachCalendar) {
@@ -93,7 +93,7 @@
                           [attr.data-testid]="'google-cal-scope-' + cal.id"
                         >
                           <mat-option value="default">All goals (default)</mat-option>
-                          <mat-option value="goalOnly">Selected goals only</mat-option>
+                          <mat-option value="goalOnly">Selected goals / habits only</mat-option>
                         </mat-select>
                       </mat-form-field>
                     }
@@ -225,7 +225,7 @@
                     [attr.data-testid]="'ics-feed-scope-' + feed.name"
                   >
                     <mat-option value="default">All goals (default)</mat-option>
-                    <mat-option value="goalOnly">Selected goals only</mat-option>
+                    <mat-option value="goalOnly">Selected goals / habits only</mat-option>
                   </mat-select>
                 </mat-form-field>
                 <mat-slide-toggle

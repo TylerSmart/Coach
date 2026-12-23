@@ -288,6 +288,8 @@ export interface HabitDto {
   adherence: HabitAdherenceSnapshotDto;
   createdAt: string;
   modifiedAt: string;
+  calendarConflictMode?: GoalCalendarScopeMode | null;
+  conflictCalendarIds?: string[] | null;
 }
 
 export interface UpsertHabitRequest {
@@ -325,6 +327,8 @@ export interface UpsertHabitRequest {
   rampMaxTarget?: number | null;
   isMutedForPush?: boolean;
   isArchived?: boolean;
+  calendarConflictMode?: GoalCalendarScopeMode | null;
+  conflictCalendarIds?: string[] | null;
 }
 
 export interface RecordHabitLogRequest {

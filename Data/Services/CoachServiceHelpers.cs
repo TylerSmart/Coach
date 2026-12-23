@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using App.Core.Coach;
 using App.Core.Exceptions;
+using App.Core.Scheduling;
 using App.Data.Entities;
 
 namespace App.Data.Services;
@@ -341,7 +342,45 @@ internal static class CoachServiceHelpers
             habit.IsArchived,
             adherence,
             habit.CreatedAt,
-            habit.ModifiedAt
+            habit.ModifiedAt,
+            habit.CalendarConflictMode,
+            DeserializeConflictCalendarIds(habit.ConflictCalendarIdsJson)
         );
+    }
+
+    internal static string? SerializeConflictCalendarIds(
+        GoalCalendarScopeMode? mode,
+        IReadOnlyList<string>? ids
+    )
+    {
+        if (mode is null or GoalCalendarScopeMode.Default || ids is null || ids.Count == 0)
+        {
+            return null;
+        }
+
+        var cleaned = ids.Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .Take(50)
+            .ToList();
+
+        return cleaned.Count == 0 ? null : JsonSerializer.Serialize(cleaned);
+    }
+
+    internal static IReadOnlyList<string> DeserializeConflictCalendarIds(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
     }
 }

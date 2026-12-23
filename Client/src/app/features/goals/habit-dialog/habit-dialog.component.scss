@@ -227,6 +227,29 @@
   gap: 0.55rem;
 }
 
+.calendar-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.65rem;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
+
+  .checklist-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .calendar-scope-hint {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
 .windows-list {
   display: flex;
   flex-direction: column;

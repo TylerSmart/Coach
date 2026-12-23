@@ -223,6 +223,7 @@ export class GoalsWorkspaceComponent implements OnInit {
         routines: this.routines(),
         otherHabits: this.habits(),
         defaultGoalId: defaultGoalId ?? null,
+        calendarSources: this.calendarSources(),
       },
     });
 

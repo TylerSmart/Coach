@@ -254,6 +254,31 @@
                   <div class="badges-row">
                     <span class="pill-chip">{{ habit.kind }}</span>
                     <span class="pill-chip">{{ habit.cadenceType }}</span>
+                    @if (habit.calendarConflictMode === 'DefaultPlusAdditional') {
+                      <span
+                        class="pill-chip"
+                        [attr.data-testid]="'habit-calendar-badge-' + habit.id"
+                      >
+                        <mat-icon aria-hidden="true">calendar_month</mat-icon>
+                        +{{ habit.conflictCalendarIds?.length ?? 0 }} calendar(s)
+                      </span>
+                    } @else if (habit.calendarConflictMode === 'CustomOnly') {
+                      <span
+                        class="pill-chip"
+                        [attr.data-testid]="'habit-calendar-badge-' + habit.id"
+                      >
+                        <mat-icon aria-hidden="true">calendar_month</mat-icon>
+                        {{ habit.conflictCalendarIds?.length ?? 0 }} custom cal(s)
+                      </span>
+                    } @else if (habit.calendarConflictMode === 'Default' && habit.goalId) {
+                      <span
+                        class="pill-chip"
+                        [attr.data-testid]="'habit-calendar-badge-' + habit.id"
+                      >
+                        <mat-icon aria-hidden="true">calendar_month</mat-icon>
+                        Default cal only
+                      </span>
+                    }
                   </div>
                   <div class="card-btns">
                     <button
