@@ -3,6 +3,7 @@
     "target": "http://127.0.0.1:5413",
     "secure": false,
     "changeOrigin": true,
+    "ws": true,
     "xfwd": true,
     "logLevel": "silent"
   },
