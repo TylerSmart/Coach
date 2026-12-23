@@ -14,6 +14,7 @@ public sealed class AnalyticsController(IAnalyticsService analyticsService) : Co
     public Task<IActionResult> GetOverview(
         [FromQuery] int days = 90,
         [FromQuery] Guid? habitId = null,
+        [FromQuery] Guid? goalId = null,
         [FromQuery] int? heatmapYear = null,
         CancellationToken cancellationToken = default
     ) =>
@@ -23,7 +24,30 @@ public sealed class AnalyticsController(IAnalyticsService analyticsService) : Co
                     CurrentUserId,
                     days,
                     habitId,
+                    goalId,
                     heatmapYear,
+                    cancellationToken
+                )
+            )
+        );
+
+    [HttpGet("heatmap")]
+    [ProducesResponseType(typeof(ConsistencyHeatmapDto), StatusCodes.Status200OK)]
+    public Task<IActionResult> GetHeatmap(
+        [FromQuery] int days = 365,
+        [FromQuery] Guid? habitId = null,
+        [FromQuery] Guid? goalId = null,
+        [FromQuery] int? year = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        ExecuteDomainAsync(async () =>
+            Ok(
+                await analyticsService.GetHeatmapAsync(
+                    CurrentUserId,
+                    days,
+                    habitId,
+                    goalId,
+                    year,
                     cancellationToken
                 )
             )

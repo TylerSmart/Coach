@@ -5,6 +5,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { TodayPlanDto } from '../../../core/models/coach.models';
+import { AnalyticsService } from '../../../core/services/analytics/analytics.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
 import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
@@ -19,6 +20,7 @@ import { TodayHubComponent } from './today-hub.component';
 describe('TodayHubComponent', () => {
   let fixture: ComponentFixture<TodayHubComponent>;
   let component: TodayHubComponent;
+  let getHeatmapSpy: ReturnType<typeof vi.fn>;
 
   const samplePlan: TodayPlanDto = {
     localDate: '2026-12-22',
@@ -54,6 +56,30 @@ describe('TodayHubComponent', () => {
   };
 
   beforeEach(async () => {
+    getHeatmapSpy = vi.fn().mockReturnValue(
+      of({
+        startDate: '2025-12-24',
+        endDate: '2026-12-23',
+        year: null,
+        availableYears: [2026],
+        includedHabitsCount: 2,
+        includedGoalsCount: 1,
+        cells: [
+          {
+            date: '2026-12-23',
+            level: 'full',
+            fullCount: 2,
+            minimumViableCount: 0,
+            plannedSkipCount: 0,
+            slippedCount: 0,
+            missedCount: 0,
+            dueCount: 2,
+            milestonesCompletedCount: 0,
+          },
+        ],
+      }),
+    );
+
     await TestBed.configureTestingModule({
       imports: [TodayHubComponent],
       providers: [
@@ -67,9 +93,16 @@ describe('TodayHubComponent', () => {
           },
         },
         {
+          provide: AnalyticsService,
+          useValue: {
+            getHeatmap: getHeatmapSpy,
+          },
+        },
+        {
           provide: HabitsService,
           useValue: {
             habitsChanged$: new Subject<void>(),
+            getHabits: vi.fn().mockReturnValue(of([])),
             recordLog: vi.fn(),
             deleteLog: vi.fn(),
             createHabit: vi.fn(),
@@ -156,5 +189,20 @@ describe('TodayHubComponent', () => {
     const goalsLink = el.querySelector('.empty-state-card a[href="/goals"]');
     expect(goalsLink).not.toBeNull();
     expect(goalsLink?.textContent).toContain('Go to Goals & Habits');
+  });
+
+  it('renders yearly consistency heatmap card with goal/habit scope and year selectors', () => {
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('[data-testid="today-heatmap-card"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="today-heatmap-scope-select"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="today-heatmap-year-select"]')).not.toBeNull();
+    expect(getHeatmapSpy).toHaveBeenCalledWith(365, null, null, null);
+
+    component['onTodayHeatmapScopeChange']('goal:goal-9');
+    expect(getHeatmapSpy).toHaveBeenLastCalledWith(365, null, 'goal-9', null);
+
+    component['onTodayHeatmapScopeChange']('habit:hab-3');
+    component['onTodayHeatmapYearChange'](2025);
+    expect(getHeatmapSpy).toHaveBeenLastCalledWith(365, 'hab-3', null, 2025);
   });
 });

@@ -28,4 +28,31 @@ describe('ConsistencyHeatmapComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Jan');
     expect(fixture.nativeElement.querySelectorAll('.heat-cell.level-full').length).toBe(5);
   });
+
+  it('formats multi-habit ratios and completed goal milestones in cell tooltips', async () => {
+    await TestBed.configureTestingModule({
+      imports: [ConsistencyHeatmapComponent],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(ConsistencyHeatmapComponent);
+    fixture.componentRef.setInput('cells', [
+      {
+        date: '2026-12-23',
+        level: 'partial',
+        fullCount: 1,
+        minimumViableCount: 1,
+        plannedSkipCount: 0,
+        slippedCount: 0,
+        missedCount: 1,
+        dueCount: 3,
+        milestonesCompletedCount: 2,
+      },
+    ]);
+    fixture.detectChanges();
+
+    const cell = fixture.nativeElement.querySelector('.heat-cell.level-partial') as HTMLElement;
+    const aria = cell.getAttribute('aria-label') ?? '';
+    expect(aria).toContain('2/3 habits');
+    expect(aria).toContain('2 milestones');
+  });
 });

@@ -103,7 +103,7 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
             )
         );
 
-        // 2. Analytics overview reflects logs, 1-year heatmap, friction tags, time-of-day, and energy correlation
+        // 2. Analytics overview reflects logs, timeframe-synced heatmap, friction tags, time-of-day, and energy correlation
         var overview = await _client.GetFromJsonAsync<HabitAnalyticsOverviewDto>(
             "/api/analytics/overview?days=30"
         );
@@ -111,10 +111,22 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
         Assert.AreEqual(1, overview.ActiveHabitsCount);
         Assert.AreEqual(14, overview.TotalCompletions);
         Assert.AreEqual(1, overview.TotalSlips);
-        Assert.HasCount(365, overview.Heatmap);
+        Assert.HasCount(30, overview.Heatmap);
         Assert.IsNull(overview.HeatmapYear);
         Assert.Contains(today.Year, overview.AvailableHeatmapYears);
         Assert.IsTrue(overview.FrictionTags.Any(f => f.Tag == CoachSlipReasonTags.TooTired));
+
+        var overview90 = await _client.GetFromJsonAsync<HabitAnalyticsOverviewDto>(
+            "/api/analytics/overview?days=90"
+        );
+        Assert.IsNotNull(overview90);
+        Assert.HasCount(90, overview90.Heatmap);
+
+        var overview365 = await _client.GetFromJsonAsync<HabitAnalyticsOverviewDto>(
+            "/api/analytics/overview?days=365"
+        );
+        Assert.IsNotNull(overview365);
+        Assert.HasCount(365, overview365.Heatmap);
 
         // Selecting a previous calendar year returns Jan 1..Dec 31 for that year and includes historical years
         var prevYear = today.Year - 1;
@@ -141,6 +153,71 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
             1,
             prevOverview.Heatmap.Single(c => c.Date == new DateOnly(prevYear, 6, 15)).FullCount
         );
+
+        // Dedicated 1-year heatmap endpoint supports rolling 12 months, calendar year selection, and goal/habit scope filtering
+        var yearlyHeatmap = await _client.GetFromJsonAsync<ConsistencyHeatmapDto>(
+            "/api/analytics/heatmap?days=365"
+        );
+        Assert.IsNotNull(yearlyHeatmap);
+        Assert.HasCount(365, yearlyHeatmap.Cells);
+        Assert.IsNull(yearlyHeatmap.Year);
+        Assert.AreEqual(1, yearlyHeatmap.IncludedHabitsCount);
+        Assert.Contains(prevYear, yearlyHeatmap.AvailableYears);
+
+        var prevYearHeatmap = await _client.GetFromJsonAsync<ConsistencyHeatmapDto>(
+            $"/api/analytics/heatmap?year={prevYear}"
+        );
+        Assert.IsNotNull(prevYearHeatmap);
+        Assert.AreEqual(prevYear, prevYearHeatmap.Year);
+        Assert.IsTrue(prevYearHeatmap.Cells.Count is 365 or 366);
+        Assert.AreEqual(
+            1,
+            prevYearHeatmap.Cells.Single(c => c.Date == new DateOnly(prevYear, 6, 15)).FullCount
+        );
+
+        // Goal-level filtering covers linked habits and completed milestones
+        var goalResp = await _client.PostAsJsonAsync(
+            "/api/goals",
+            new UpsertGoalRequest(Title: "Build Aerobic Base")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, goalResp.StatusCode);
+        var goal = (await goalResp.Content.ReadFromJsonAsync<GoalDto>())!;
+
+        var msResp = await _client.PostAsJsonAsync(
+            $"/api/goals/{goal.Id}/milestones",
+            new UpsertGoalMilestoneRequest(Title: "Base test", DueDate: today, IsCompleted: false)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, msResp.StatusCode);
+        var ms = (await msResp.Content.ReadFromJsonAsync<GoalMilestoneDto>())!;
+        var toggleMsResp = await _client.PostAsJsonAsync(
+            $"/api/goals/milestones/{ms.Id}/toggle?isCompleted=true",
+            new { }
+        );
+        Assert.AreEqual(HttpStatusCode.OK, toggleMsResp.StatusCode);
+
+        var goalHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(Title: "Mobility Warmup", GoalId: goal.Id, StartDate: today)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, goalHabitResp.StatusCode);
+
+        var goalHeatmap = await _client.GetFromJsonAsync<ConsistencyHeatmapDto>(
+            $"/api/analytics/heatmap?goalId={goal.Id}"
+        );
+        Assert.IsNotNull(goalHeatmap);
+        Assert.AreEqual(1, goalHeatmap.IncludedHabitsCount);
+        Assert.AreEqual(1, goalHeatmap.IncludedGoalsCount);
+        var goalTodayCell = goalHeatmap.Cells.Single(c => c.Date == today);
+        Assert.AreEqual(1, goalTodayCell.DueCount);
+        Assert.AreEqual(1, goalTodayCell.MilestonesCompletedCount);
+        Assert.AreEqual("partial", goalTodayCell.Level);
+
+        var goalOverview = await _client.GetFromJsonAsync<HabitAnalyticsOverviewDto>(
+            $"/api/analytics/overview?days=30&goalId={goal.Id}"
+        );
+        Assert.IsNotNull(goalOverview);
+        Assert.AreEqual(1, goalOverview.ActiveHabitsCount);
+        Assert.HasCount(1, goalOverview.GoalTimelines);
 
         // Other user sees zero leakage
         var otherOverview = await _otherUserClient.GetFromJsonAsync<HabitAnalyticsOverviewDto>(

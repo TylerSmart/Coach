@@ -11,7 +11,18 @@ public sealed record HeatmapCellDto(
     int PlannedSkipCount,
     int SlippedCount,
     int MissedCount,
-    int DueCount
+    int DueCount,
+    int MilestonesCompletedCount = 0
+);
+
+public sealed record ConsistencyHeatmapDto(
+    DateOnly StartDate,
+    DateOnly EndDate,
+    int? Year,
+    IReadOnlyList<int> AvailableYears,
+    int IncludedHabitsCount,
+    int IncludedGoalsCount,
+    IReadOnlyList<HeatmapCellDto> Cells
 );
 
 public sealed record StrengthTrendPointDto(
@@ -86,7 +97,17 @@ public interface IAnalyticsService
         Guid userId,
         int days = 90,
         Guid? habitId = null,
+        Guid? goalId = null,
         int? heatmapYear = null,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<ConsistencyHeatmapDto> GetHeatmapAsync(
+        Guid userId,
+        int days = 365,
+        Guid? habitId = null,
+        Guid? goalId = null,
+        int? year = null,
         CancellationToken cancellationToken = default
     );
 

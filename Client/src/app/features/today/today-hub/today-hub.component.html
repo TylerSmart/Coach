@@ -135,6 +135,85 @@
       </section>
     }
 
+    <!-- Yearly Consistency Heatmap -->
+    <mat-card class="today-heatmap-card" data-testid="today-heatmap-card">
+      <div class="heatmap-card-head">
+        <div class="heatmap-head-copy">
+          <div class="ritual-header">
+            <mat-icon aria-hidden="true">calendar_view_month</mat-icon>
+            <h2>Yearly Consistency</h2>
+          </div>
+          @if (todayHeatmap(); as hm) {
+            <span class="heatmap-meta">
+              {{ hm.year ? hm.year + ' calendar year' : 'Last 12 months' }} ({{ hm.startDate }} –
+              {{ hm.endDate }}) · {{ todayHeatmapScopeLabel() }}
+            </span>
+          }
+        </div>
+
+        <div class="heatmap-controls">
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="compact-mat-field heatmap-scope-field"
+          >
+            <mat-label>Habit or goal</mat-label>
+            <mat-select
+              data-testid="today-heatmap-scope-select"
+              [value]="todayHeatmapScope()"
+              (selectionChange)="onTodayHeatmapScopeChange($event.value)"
+            >
+              <mat-option value="all">All Habits &amp; Goals</mat-option>
+              @if (goals().length > 0) {
+                <mat-optgroup label="Goals">
+                  @for (g of goals(); track g.id) {
+                    <mat-option [value]="'goal:' + g.id">{{ g.title }}</mat-option>
+                  }
+                </mat-optgroup>
+              }
+              @if (habitsForHeatmap().length > 0) {
+                <mat-optgroup label="Habits">
+                  @for (h of habitsForHeatmap(); track h.id) {
+                    <mat-option [value]="'habit:' + h.id">{{ h.title }}</mat-option>
+                  }
+                </mat-optgroup>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="compact-mat-field heatmap-year-field"
+          >
+            <mat-label>Year</mat-label>
+            <mat-select
+              data-testid="today-heatmap-year-select"
+              [value]="todayHeatmapYear()"
+              (selectionChange)="onTodayHeatmapYearChange($event.value)"
+            >
+              <mat-option value="rolling">Last 12 months</mat-option>
+              @for (yr of todayHeatmap()?.availableYears ?? []; track yr) {
+                <mat-option [value]="yr">{{ yr }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+      </div>
+
+      @if (isLoadingHeatmap() && !todayHeatmap()) {
+        <div class="heatmap-loading">
+          <mat-spinner diameter="24"></mat-spinner>
+          <span>Loading yearly consistency...</span>
+        </div>
+      } @else if (todayHeatmap(); as hm) {
+        <app-consistency-heatmap
+          [cells]="hm.cells"
+          [scrollToEnd]="todayHeatmapYear() === 'rolling'"
+        />
+      }
+    </mat-card>
+
     <!-- Two-Column Workspace -->
     <div class="today-columns">
       <!-- Left Column: Rituals & Milestones / Timeline Ready -->

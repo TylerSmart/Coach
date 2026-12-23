@@ -24,10 +24,14 @@ public sealed class AnalyticsService(
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
+    private static readonly IReadOnlyDictionary<DateOnly, HabitLogPoint> EmptyLogPoints =
+        new Dictionary<DateOnly, HabitLogPoint>();
+
     public async Task<HabitAnalyticsOverviewDto> GetOverviewAsync(
         Guid userId,
         int days = 90,
         Guid? habitId = null,
+        Guid? goalId = null,
         int? heatmapYear = null,
         CancellationToken cancellationToken = default
     )
@@ -37,34 +41,13 @@ public sealed class AnalyticsService(
         var today = CoachServiceHelpers.ResolveUserLocalDate(prefs.TimeZoneId);
         var startDate = today.AddDays(-(clampedDays - 1));
 
-        DateOnly heatmapStartDate;
-        DateOnly heatmapEndDate;
-        int? effectiveHeatmapYear = null;
-        if (heatmapYear.HasValue)
-        {
-            var resolvedYear = Math.Clamp(heatmapYear.Value, 2000, today.Year);
-            heatmapStartDate = new DateOnly(resolvedYear, 1, 1);
-            heatmapEndDate = new DateOnly(resolvedYear, 12, 31);
-            effectiveHeatmapYear = resolvedYear;
-        }
-        else
-        {
-            heatmapEndDate = today;
-            heatmapStartDate = today.AddDays(-364);
-        }
+        var (heatmapStartDate, heatmapEndDate, effectiveHeatmapYear) = ResolveHeatmapRange(
+            today,
+            clampedDays,
+            heatmapYear
+        );
 
-        var habitsQuery = dbContext
-            .Habits.AsNoTracking()
-            .Include(h => h.Goal)
-            .Include(h => h.LifeArea)
-            .Where(h => h.UserId == userId && !h.IsArchived);
-
-        if (habitId.HasValue)
-        {
-            habitsQuery = habitsQuery.Where(h => h.Id == habitId.Value);
-        }
-
-        var habitEntities = await habitsQuery.OrderBy(h => h.Title).ToListAsync(cancellationToken);
+        var habitEntities = await LoadScopedHabitsAsync(userId, habitId, goalId, cancellationToken);
         var habitIds = habitEntities.Select(h => h.Id).ToList();
 
         var minLogDate =
@@ -76,17 +59,20 @@ public sealed class AnalyticsService(
                     .Select(l => (DateOnly?)l.LocalDate)
                     .MinAsync(cancellationToken);
 
-        var minHabitStartDate =
-            habitEntities.Count == 0 ? (DateOnly?)null : habitEntities.Min(h => h.StartDate);
-        var minDataYear = Math.Min(
-            minLogDate?.Year ?? today.Year,
-            minHabitStartDate?.Year ?? today.Year
+        var milestoneScope = await LoadMilestoneScopeAsync(
+            userId,
+            habitId,
+            goalId,
+            prefs.TimeZoneId,
+            cancellationToken
         );
-        var earliestYear = Math.Max(today.Year - 15, Math.Min(today.Year, minDataYear));
-        var availableHeatmapYears = Enumerable
-            .Range(earliestYear, today.Year - earliestYear + 1)
-            .Reverse()
-            .ToList();
+
+        var availableHeatmapYears = ComputeAvailableHeatmapYears(
+            today,
+            minLogDate?.Year,
+            habitEntities.Count == 0 ? null : habitEntities.Min(h => h.StartDate).Year,
+            milestoneScope.MinCompletedYear
+        );
 
         var lookbackStart = today.AddDays(-180);
         if (startDate.AddDays(-90) < lookbackStart)
@@ -144,19 +130,13 @@ public sealed class AnalyticsService(
                             .ToList()
             );
 
-        var vacationsByHabit = habitEntities.ToDictionary(
-            h => h.Id,
-            h =>
-                (IReadOnlyList<VacationWindow>)
-                    passes
-                        .Where(p => p.AppliesToAllHabits || p.Habits.Any(vh => vh.HabitId == h.Id))
-                        .Select(p => new VacationWindow(p.StartDate, p.EndDate))
-                        .ToList()
-        );
+        var vacationsByHabit = BuildVacationsByHabit(habitEntities, passes);
 
         var logPointsDictByHabit = pointLogsByHabit.ToDictionary(
             kv => kv.Key,
-            kv => kv.Value.ToDictionary(x => x.LocalDate)
+            kv =>
+                (IReadOnlyDictionary<DateOnly, HabitLogPoint>)
+                    kv.Value.ToDictionary(x => x.LocalDate)
         );
 
         // Current snapshot KPIs across selected habits
@@ -283,82 +263,17 @@ public sealed class AnalyticsService(
             }
         }
 
-        // Full 1-year calendar heatmap (rolling 365d or selected calendar year)
-        var heatmapDays = heatmapEndDate.DayNumber - heatmapStartDate.DayNumber + 1;
-        var heatmap = new List<HeatmapCellDto>(heatmapDays);
-        for (var d = heatmapStartDate; d <= heatmapEndDate; d = d.AddDays(1))
-        {
-            if (d > today)
-            {
-                heatmap.Add(new HeatmapCellDto(d, "none", 0, 0, 0, 0, 0, 0));
-                continue;
-            }
-
-            var dayFull = 0;
-            var dayMin = 0;
-            var daySkip = 0;
-            var daySlip = 0;
-            var dayMiss = 0;
-            var dayDue = 0;
-
-            foreach (var h in habitEntities)
-            {
-                var spec = specsByHabit[h.Id];
-                var scheduled = AdherenceCalculator.IsScheduledOnDate(spec, d);
-                var logDict =
-                    logPointsDictByHabit.GetValueOrDefault(h.Id)
-                    ?? new Dictionary<DateOnly, HabitLogPoint>();
-                var eff = AdherenceCalculator.GetEffectiveStatusForDate(
-                    spec,
-                    logDict,
-                    vacationsByHabit[h.Id],
-                    d,
-                    today
-                );
-
-                if (scheduled || eff is not null)
-                {
-                    if (eff == HabitLogStatus.PlannedSkip)
-                    {
-                        daySkip++;
-                        continue;
-                    }
-
-                    var countAsDue = scheduled && !(d == today && eff is null);
-                    if (countAsDue || eff is not null)
-                    {
-                        dayDue++;
-                    }
-
-                    switch (eff)
-                    {
-                        case HabitLogStatus.Full:
-                            dayFull++;
-                            break;
-                        case HabitLogStatus.MinimumViable:
-                            dayMin++;
-                            break;
-                        case HabitLogStatus.Slipped:
-                            daySlip++;
-                            break;
-                        case HabitLogStatus.Missed:
-                            dayMiss++;
-                            break;
-                        case null
-                            when d < today
-                                && scheduled
-                                && h.CadenceType != HabitCadenceType.TimesPerWeek:
-                            dayMiss++;
-                            break;
-                    }
-                }
-            }
-
-            var level = DetermineHeatmapLevel(dayFull, dayMin, daySkip, daySlip, dayMiss, dayDue);
-            heatmap.Add(
-                new HeatmapCellDto(d, level, dayFull, dayMin, daySkip, daySlip, dayMiss, dayDue)
-            );
-        }
+        // Calendar heatmap matching selected timeframe (or selected calendar year)
+        var heatmap = BuildHeatmapCells(
+            heatmapStartDate,
+            heatmapEndDate,
+            today,
+            habitEntities,
+            specsByHabit,
+            logPointsDictByHabit,
+            vacationsByHabit,
+            milestoneScope.CompletionsByDate
+        );
 
         // Trend points sampled across the selected window
         var stepDays = Math.Max(1, clampedDays / 24);
@@ -470,7 +385,10 @@ public sealed class AnalyticsService(
             includeArchived: false,
             cancellationToken: cancellationToken
         );
-        var goalTimelines = goals
+        var scopedGoals = goalId.HasValue
+            ? goals.Where(g => g.Id == goalId.Value).ToList()
+            : goals.ToList();
+        var goalTimelines = scopedGoals
             .Select(g => new GoalTimelineSummaryDto(
                 g.Id,
                 g.Title,
@@ -503,6 +421,117 @@ public sealed class AnalyticsService(
             HeatmapEndDate: heatmapEndDate,
             HeatmapYear: effectiveHeatmapYear,
             AvailableHeatmapYears: availableHeatmapYears
+        );
+    }
+
+    public async Task<ConsistencyHeatmapDto> GetHeatmapAsync(
+        Guid userId,
+        int days = 365,
+        Guid? habitId = null,
+        Guid? goalId = null,
+        int? year = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var clampedDays = Math.Clamp(days, 7, 366);
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var today = CoachServiceHelpers.ResolveUserLocalDate(prefs.TimeZoneId);
+        var (heatmapStartDate, heatmapEndDate, effectiveYear) = ResolveHeatmapRange(
+            today,
+            clampedDays,
+            year
+        );
+
+        var habitEntities = await LoadScopedHabitsAsync(userId, habitId, goalId, cancellationToken);
+        var habitIds = habitEntities.Select(h => h.Id).ToList();
+
+        var minLogDate =
+            habitIds.Count == 0
+                ? null
+                : await dbContext
+                    .HabitLogs.AsNoTracking()
+                    .Where(l => l.UserId == userId && habitIds.Contains(l.HabitId))
+                    .Select(l => (DateOnly?)l.LocalDate)
+                    .MinAsync(cancellationToken);
+
+        var milestoneScope = await LoadMilestoneScopeAsync(
+            userId,
+            habitId,
+            goalId,
+            prefs.TimeZoneId,
+            cancellationToken
+        );
+
+        var availableYears = ComputeAvailableHeatmapYears(
+            today,
+            minLogDate?.Year,
+            habitEntities.Count == 0 ? null : habitEntities.Min(h => h.StartDate).Year,
+            milestoneScope.MinCompletedYear
+        );
+
+        var rangeEnd = heatmapEndDate > today ? today : heatmapEndDate;
+        var allLogs =
+            habitIds.Count == 0 || heatmapStartDate > rangeEnd
+                ? []
+                : await dbContext
+                    .HabitLogs.AsNoTracking()
+                    .Where(l =>
+                        l.UserId == userId
+                        && habitIds.Contains(l.HabitId)
+                        && l.LocalDate >= heatmapStartDate
+                        && l.LocalDate <= rangeEnd
+                    )
+                    .ToListAsync(cancellationToken);
+
+        var passes =
+            heatmapStartDate > rangeEnd
+                ? []
+                : await dbContext
+                    .VacationPasses.AsNoTracking()
+                    .Include(p => p.Habits)
+                    .Where(p =>
+                        p.UserId == userId
+                        && p.EndDate >= heatmapStartDate
+                        && p.StartDate <= rangeEnd
+                    )
+                    .ToListAsync(cancellationToken);
+
+        var specsByHabit = habitEntities.ToDictionary(
+            h => h.Id,
+            CoachServiceHelpers.ToScheduleSpec
+        );
+
+        var logPointsDictByHabit = allLogs
+            .GroupBy(l => l.HabitId)
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                    (IReadOnlyDictionary<DateOnly, HabitLogPoint>)
+                        g.Select(l => new HabitLogPoint(l.LocalDate, l.Status, l.LoggedValue))
+                            .ToDictionary(x => x.LocalDate)
+            );
+
+        var vacationsByHabit = BuildVacationsByHabit(habitEntities, passes);
+
+        var cells = BuildHeatmapCells(
+            heatmapStartDate,
+            heatmapEndDate,
+            today,
+            habitEntities,
+            specsByHabit,
+            logPointsDictByHabit,
+            vacationsByHabit,
+            milestoneScope.CompletionsByDate
+        );
+
+        return new ConsistencyHeatmapDto(
+            StartDate: heatmapStartDate,
+            EndDate: heatmapEndDate,
+            Year: effectiveYear,
+            AvailableYears: availableYears,
+            IncludedHabitsCount: habitEntities.Count,
+            IncludedGoalsCount: milestoneScope.IncludedGoalsCount,
+            Cells: cells
         );
     }
 
@@ -917,6 +946,250 @@ public sealed class AnalyticsService(
         return CsvExportFormatter.SerializeRows(headers, rows);
     }
 
+    private static (DateOnly StartDate, DateOnly EndDate, int? EffectiveYear) ResolveHeatmapRange(
+        DateOnly today,
+        int clampedDays,
+        int? year
+    )
+    {
+        if (year.HasValue)
+        {
+            var resolvedYear = Math.Clamp(year.Value, 2000, today.Year);
+            return (
+                new DateOnly(resolvedYear, 1, 1),
+                new DateOnly(resolvedYear, 12, 31),
+                resolvedYear
+            );
+        }
+
+        return (today.AddDays(-(clampedDays - 1)), today, null);
+    }
+
+    private async Task<List<Habit>> LoadScopedHabitsAsync(
+        Guid userId,
+        Guid? habitId,
+        Guid? goalId,
+        CancellationToken cancellationToken
+    )
+    {
+        var query = dbContext
+            .Habits.AsNoTracking()
+            .Include(h => h.Goal)
+            .Include(h => h.LifeArea)
+            .Where(h => h.UserId == userId && !h.IsArchived);
+
+        if (habitId.HasValue)
+        {
+            query = query.Where(h => h.Id == habitId.Value);
+        }
+        else if (goalId.HasValue)
+        {
+            query = query.Where(h => h.GoalId == goalId.Value);
+        }
+
+        return await query.OrderBy(h => h.Title).ToListAsync(cancellationToken);
+    }
+
+    private async Task<(
+        Dictionary<DateOnly, int> CompletionsByDate,
+        int? MinCompletedYear,
+        int IncludedGoalsCount
+    )> LoadMilestoneScopeAsync(
+        Guid userId,
+        Guid? habitId,
+        Guid? goalId,
+        string timeZoneId,
+        CancellationToken cancellationToken
+    )
+    {
+        if (habitId.HasValue)
+        {
+            return ([], null, 0);
+        }
+
+        var goalsQuery = dbContext
+            .Goals.AsNoTracking()
+            .Where(g =>
+                g.UserId == userId
+                && (goalId.HasValue ? g.Id == goalId.Value : g.Status != GoalStatus.Archived)
+            );
+
+        var includedGoalsCount = await goalsQuery.CountAsync(cancellationToken);
+
+        var milestoneTimestamps = await dbContext
+            .GoalMilestones.AsNoTracking()
+            .Where(m =>
+                m.Goal.UserId == userId
+                && m.IsCompleted
+                && m.CompletedAtUtc != null
+                && (
+                    goalId.HasValue
+                        ? m.GoalId == goalId.Value
+                        : m.Goal.Status != GoalStatus.Archived
+                )
+            )
+            .Select(m => m.CompletedAtUtc!.Value)
+            .ToListAsync(cancellationToken);
+
+        var byDate = new Dictionary<DateOnly, int>();
+        int? minYear = null;
+        foreach (var utc in milestoneTimestamps)
+        {
+            var localDate = CoachServiceHelpers.ResolveUserLocalDate(timeZoneId, utc);
+            byDate[localDate] = byDate.GetValueOrDefault(localDate) + 1;
+            if (!minYear.HasValue || localDate.Year < minYear.Value)
+            {
+                minYear = localDate.Year;
+            }
+        }
+
+        return (byDate, minYear, includedGoalsCount);
+    }
+
+    private static List<int> ComputeAvailableHeatmapYears(
+        DateOnly today,
+        int? minLogYear,
+        int? minHabitStartYear,
+        int? minMilestoneYear
+    )
+    {
+        var minDataYear = today.Year;
+        if (minLogYear.HasValue && minLogYear.Value < minDataYear)
+        {
+            minDataYear = minLogYear.Value;
+        }
+        if (minHabitStartYear.HasValue && minHabitStartYear.Value < minDataYear)
+        {
+            minDataYear = minHabitStartYear.Value;
+        }
+        if (minMilestoneYear.HasValue && minMilestoneYear.Value < minDataYear)
+        {
+            minDataYear = minMilestoneYear.Value;
+        }
+
+        var earliestYear = Math.Max(today.Year - 15, Math.Min(today.Year, minDataYear));
+        return Enumerable.Range(earliestYear, today.Year - earliestYear + 1).Reverse().ToList();
+    }
+
+    private static Dictionary<Guid, IReadOnlyList<VacationWindow>> BuildVacationsByHabit(
+        IReadOnlyList<Habit> habitEntities,
+        IReadOnlyList<VacationPass> passes
+    ) =>
+        habitEntities.ToDictionary(
+            h => h.Id,
+            h =>
+                (IReadOnlyList<VacationWindow>)
+                    passes
+                        .Where(p => p.AppliesToAllHabits || p.Habits.Any(vh => vh.HabitId == h.Id))
+                        .Select(p => new VacationWindow(p.StartDate, p.EndDate))
+                        .ToList()
+        );
+
+    private static List<HeatmapCellDto> BuildHeatmapCells(
+        DateOnly heatmapStartDate,
+        DateOnly heatmapEndDate,
+        DateOnly today,
+        IReadOnlyList<Habit> habitEntities,
+        IReadOnlyDictionary<Guid, HabitScheduleSpec> specsByHabit,
+        IReadOnlyDictionary<Guid, IReadOnlyDictionary<DateOnly, HabitLogPoint>> logPointsByHabit,
+        IReadOnlyDictionary<Guid, IReadOnlyList<VacationWindow>> vacationsByHabit,
+        IReadOnlyDictionary<DateOnly, int> milestonesByDate
+    )
+    {
+        var heatmapDays = heatmapEndDate.DayNumber - heatmapStartDate.DayNumber + 1;
+        var heatmap = new List<HeatmapCellDto>(heatmapDays);
+
+        for (var d = heatmapStartDate; d <= heatmapEndDate; d = d.AddDays(1))
+        {
+            if (d > today)
+            {
+                heatmap.Add(new HeatmapCellDto(d, "none", 0, 0, 0, 0, 0, 0, 0));
+                continue;
+            }
+
+            var dayFull = 0;
+            var dayMin = 0;
+            var daySkip = 0;
+            var daySlip = 0;
+            var dayMiss = 0;
+            var dayDue = 0;
+            var dayMilestones = milestonesByDate.GetValueOrDefault(d, 0);
+
+            foreach (var h in habitEntities)
+            {
+                var spec = specsByHabit[h.Id];
+                var scheduled = AdherenceCalculator.IsScheduledOnDate(spec, d);
+                var logDict = logPointsByHabit.GetValueOrDefault(h.Id, EmptyLogPoints);
+                var eff = AdherenceCalculator.GetEffectiveStatusForDate(
+                    spec,
+                    logDict,
+                    vacationsByHabit[h.Id],
+                    d,
+                    today
+                );
+
+                if (!scheduled && eff is null)
+                {
+                    continue;
+                }
+
+                if (eff == HabitLogStatus.PlannedSkip)
+                {
+                    daySkip++;
+                    continue;
+                }
+
+                dayDue++;
+                switch (eff)
+                {
+                    case HabitLogStatus.Full:
+                        dayFull++;
+                        break;
+                    case HabitLogStatus.MinimumViable:
+                        dayMin++;
+                        break;
+                    case HabitLogStatus.Slipped:
+                        daySlip++;
+                        break;
+                    case HabitLogStatus.Missed:
+                        dayMiss++;
+                        break;
+                    case null
+                        when d < today
+                            && scheduled
+                            && h.CadenceType != HabitCadenceType.TimesPerWeek:
+                        dayMiss++;
+                        break;
+                }
+            }
+
+            var level = DetermineHeatmapLevel(
+                dayFull,
+                dayMin,
+                daySkip,
+                daySlip,
+                dayMiss,
+                dayDue,
+                dayMilestones
+            );
+            heatmap.Add(
+                new HeatmapCellDto(
+                    d,
+                    level,
+                    dayFull,
+                    dayMin,
+                    daySkip,
+                    daySlip,
+                    dayMiss,
+                    dayDue,
+                    dayMilestones
+                )
+            );
+        }
+
+        return heatmap;
+    }
+
     private static string ClassifyTimeWindow(string? preferredWindowStartLocal)
     {
         if (
@@ -954,18 +1227,27 @@ public sealed class AnalyticsService(
         int skipCount,
         int slipCount,
         int missCount,
-        int dueCount
+        int dueCount,
+        int milestonesCompletedCount
     )
     {
-        if (slipCount > 0 && fullCount == 0 && minCount == 0)
+        if (slipCount > 0 && fullCount == 0 && minCount == 0 && milestonesCompletedCount == 0)
         {
             return "slipped";
         }
-        if (fullCount > 0 && minCount == 0 && slipCount == 0 && missCount == 0)
+        if (
+            (
+                dueCount > 0
+                && fullCount >= dueCount
+                && minCount == 0
+                && slipCount == 0
+                && missCount == 0
+            ) || (dueCount == 0 && milestonesCompletedCount > 0 && slipCount == 0 && missCount == 0)
+        )
         {
             return "full";
         }
-        if (fullCount > 0 || minCount > 0)
+        if (fullCount > 0 || minCount > 0 || milestonesCompletedCount > 0)
         {
             return "partial";
         }
@@ -977,6 +1259,6 @@ public sealed class AnalyticsService(
         {
             return "rest";
         }
-        return dueCount > 0 ? "none" : "none";
+        return "none";
     }
 }

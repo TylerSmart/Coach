@@ -19,20 +19,53 @@ public sealed class CoachAnalyticsE2ETests : E2ETestBase
             .First.ClickAsync();
         await Page.WaitForTimeoutAsync(250);
 
-        // 2. Navigate to /analytics and verify KPIs, 1-year Heatmap, Chart.js Trend Canvas, Breakdowns, Ramp-Up & Exports
+        // 2. Navigate to /analytics and verify KPIs, Timeframe-Synced Heatmap, Aligned Filter Row, Chart.js Trend Canvas, Breakdowns, Ramp-Up & Exports
         await Page.Locator("nav.desktop-nav a[routerlink='/analytics']").ClickAsync();
         await Expect(Page.Locator("h1")).ToContainTextAsync("Calm Analytics");
         await Expect(Page.GetByTestId("analytics-kpi-grid")).ToContainTextAsync("1 full");
+        await Expect(Page.GetByTestId("analytics-scope-select")).ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("heatmap-year-select")).ToHaveCountAsync(0);
         await Expect(Page.GetByTestId("consistency-heatmap")).ToBeVisibleAsync();
-        await Expect(Page.GetByTestId("heatmap-year-select")).ToBeVisibleAsync();
         await Expect(Page.GetByTestId("trend-chart-canvas")).ToBeVisibleAsync();
-        var cellCount = await Page.Locator(
-                "[data-testid='consistency-heatmap'] .heat-cell:not(.is-pad)"
-            )
-            .CountAsync();
-        Assert.IsTrue(
-            cellCount >= 365,
-            $"Expected 1-year heatmap (>= 365 cells), got {cellCount}."
+
+        var heatmapCells = Page.Locator(
+            "[data-testid='consistency-heatmap'] .heat-cell:not(.is-pad)"
+        );
+        await Expect(heatmapCells).ToHaveCountAsync(90);
+
+        await Page.Locator("button.range-pill", new() { HasText = "30 Days" }).ClickAsync();
+        await Expect(heatmapCells).ToHaveCountAsync(30);
+
+        await Page.Locator("button.range-pill", new() { HasText = "1 Year" }).ClickAsync();
+        await Expect(heatmapCells).ToHaveCountAsync(365);
+
+        await Page.Locator("button.range-pill", new() { HasText = "90 Days" }).ClickAsync();
+        await Expect(heatmapCells).ToHaveCountAsync(90);
+
+        var scopeWrapperBox = await Page.Locator(".habit-filter-field .mat-mdc-text-field-wrapper")
+            .BoundingBoxAsync();
+        var rangePillsBox = await Page.Locator(".range-pills").BoundingBoxAsync();
+        var rampUpBtnBox = await Page.GetByTestId("check-ramp-up-btn").BoundingBoxAsync();
+        Assert.IsNotNull(scopeWrapperBox);
+        Assert.IsNotNull(rangePillsBox);
+        Assert.IsNotNull(rampUpBtnBox);
+        var scopeCenterY = scopeWrapperBox.Y + (scopeWrapperBox.Height / 2);
+        var pillsCenterY = rangePillsBox.Y + (rangePillsBox.Height / 2);
+        var rampBtnCenterY = rampUpBtnBox.Y + (rampUpBtnBox.Height / 2);
+        Assert.IsLessThanOrEqualTo(
+            3.0f,
+            Math.Abs(scopeCenterY - pillsCenterY),
+            $"Analytics Scope select vertical center ({scopeCenterY:F1}) drifted from range pills ({pillsCenterY:F1})."
+        );
+        Assert.IsLessThanOrEqualTo(
+            3.0f,
+            Math.Abs(scopeCenterY - rampBtnCenterY),
+            $"Analytics Scope select vertical center ({scopeCenterY:F1}) drifted from Ramp-Up button ({rampBtnCenterY:F1})."
+        );
+        Assert.IsLessThanOrEqualTo(
+            4.0f,
+            Math.Abs(scopeWrapperBox.Height - rampUpBtnBox.Height),
+            $"Analytics Scope select height ({scopeWrapperBox.Height:F1}) should match action buttons ({rampUpBtnBox.Height:F1})."
         );
 
         await Page.GetByTestId("check-ramp-up-btn").ClickAsync();

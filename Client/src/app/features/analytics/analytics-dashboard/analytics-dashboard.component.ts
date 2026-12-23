@@ -10,11 +10,16 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { toDateOnly } from '../../../core/api/iso-date';
 import {
   CoachProposalDto,
+  GoalDto,
   HabitAnalyticsOverviewDto,
   HabitDto,
 } from '../../../core/models/coach.models';
-import { AnalyticsService } from '../../../core/services/analytics/analytics.service';
+import {
+  AnalyticsService,
+  parseAnalyticsScope,
+} from '../../../core/services/analytics/analytics.service';
 import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
+import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { ConsistencyHeatmapComponent } from '../consistency-heatmap/consistency-heatmap.component';
 import { TrendChartComponent } from '../trend-chart/trend-chart.component';
@@ -38,14 +43,15 @@ import { TrendChartComponent } from '../trend-chart/trend-chart.component';
 export class AnalyticsDashboardComponent implements OnInit {
   private readonly analyticsService = inject(AnalyticsService);
   private readonly habitsService = inject(HabitsService);
+  private readonly goalsService = inject(GoalsService);
   private readonly coachAiService = inject(CoachAiService);
   private readonly snackBar = inject(MatSnackBar);
 
   protected readonly overview = signal<HabitAnalyticsOverviewDto | null>(null);
   protected readonly habits = signal<HabitDto[]>([]);
-  protected readonly selectedHabitId = signal<string | null>(null);
+  protected readonly goals = signal<GoalDto[]>([]);
+  protected readonly selectedScope = signal<string>('all');
   protected readonly selectedDays = signal<30 | 90 | 365>(90);
-  protected readonly selectedHeatmapYear = signal<number | null>(null);
   protected readonly rampProposals = signal<CoachProposalDto[]>([]);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isWorking = signal<boolean>(false);
@@ -53,6 +59,10 @@ export class AnalyticsDashboardComponent implements OnInit {
   ngOnInit(): void {
     this.habitsService.getHabits().subscribe({
       next: (list) => this.habits.set(list),
+      error: () => undefined,
+    });
+    this.goalsService.getGoals().subscribe({
+      next: (list) => this.goals.set(list),
       error: () => undefined,
     });
     this.loadOverview();
@@ -63,17 +73,16 @@ export class AnalyticsDashboardComponent implements OnInit {
       this.isLoading.set(true);
     }
 
-    this.analyticsService
-      .getOverview(this.selectedDays(), this.selectedHabitId(), this.selectedHeatmapYear())
-      .subscribe({
-        next: (dto) => {
-          this.overview.set(dto);
-          this.isLoading.set(false);
-        },
-        error: () => {
-          this.isLoading.set(false);
-        },
-      });
+    const { habitId, goalId } = parseAnalyticsScope(this.selectedScope());
+    this.analyticsService.getOverview(this.selectedDays(), habitId, goalId, null).subscribe({
+      next: (dto) => {
+        this.overview.set(dto);
+        this.isLoading.set(false);
+      },
+      error: () => {
+        this.isLoading.set(false);
+      },
+    });
   }
 
   protected setDays(days: 30 | 90 | 365): void {
@@ -84,16 +93,11 @@ export class AnalyticsDashboardComponent implements OnInit {
     this.loadOverview();
   }
 
-  protected onHabitChange(habitId: string | null): void {
-    this.selectedHabitId.set(habitId);
-    this.loadOverview();
-  }
-
-  protected onHeatmapYearChange(year: number | null): void {
-    if (this.selectedHeatmapYear() === year) {
+  protected onScopeChange(scope: string): void {
+    if (this.selectedScope() === scope) {
       return;
     }
-    this.selectedHeatmapYear.set(year);
+    this.selectedScope.set(scope || 'all');
     this.loadOverview();
   }
 

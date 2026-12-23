@@ -109,6 +109,45 @@ export class ConsistencyHeatmapComponent {
   }
 
   protected buildTooltip(cell: HeatmapCellDto): string {
-    return `${cell.date}: ${cell.fullCount} full, ${cell.minimumViableCount} min viable, ${cell.plannedSkipCount} rest/skip, ${cell.slippedCount} slip(s)`;
+    const completedHabits = cell.fullCount + cell.minimumViableCount;
+    const milestones = cell.milestonesCompletedCount ?? 0;
+
+    if (
+      cell.dueCount === 0 &&
+      completedHabits === 0 &&
+      cell.plannedSkipCount === 0 &&
+      cell.slippedCount === 0 &&
+      milestones === 0
+    ) {
+      return `${cell.date}: No logged activity`;
+    }
+
+    const parts: string[] = [];
+    if (cell.dueCount > 0) {
+      parts.push(`${completedHabits}/${cell.dueCount} habits`);
+    } else if (completedHabits > 0) {
+      parts.push(`${completedHabits} completed`);
+    }
+
+    if (cell.fullCount > 0) {
+      parts.push(`${cell.fullCount} full`);
+    }
+    if (cell.minimumViableCount > 0) {
+      parts.push(`${cell.minimumViableCount} min viable`);
+    }
+    if (cell.plannedSkipCount > 0) {
+      parts.push(`${cell.plannedSkipCount} rest/skip`);
+    }
+    if (cell.slippedCount > 0) {
+      parts.push(`${cell.slippedCount} slip(s)`);
+    }
+    if (cell.missedCount > 0) {
+      parts.push(`${cell.missedCount} missed`);
+    }
+    if (milestones > 0) {
+      parts.push(`${milestones} milestone${milestones === 1 ? '' : 's'}`);
+    }
+
+    return `${cell.date}: ${parts.join(' · ')}`;
   }
 }

@@ -897,6 +897,17 @@ export interface HeatmapCellDto {
   slippedCount: number;
   missedCount: number;
   dueCount: number;
+  milestonesCompletedCount?: number;
+}
+
+export interface ConsistencyHeatmapDto {
+  startDate: string;
+  endDate: string;
+  year: number | null;
+  availableYears: number[];
+  includedHabitsCount: number;
+  includedGoalsCount: number;
+  cells: HeatmapCellDto[];
 }
 
 export interface StrengthTrendPointDto {

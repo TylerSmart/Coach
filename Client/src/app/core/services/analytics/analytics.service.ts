@@ -2,7 +2,26 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
-import { HabitAnalyticsOverviewDto, RampUpEvaluationResultDto } from '../../models/coach.models';
+import {
+  ConsistencyHeatmapDto,
+  HabitAnalyticsOverviewDto,
+  RampUpEvaluationResultDto,
+} from '../../models/coach.models';
+
+export interface ParsedAnalyticsScope {
+  habitId: string | null;
+  goalId: string | null;
+}
+
+export function parseAnalyticsScope(scope: string): ParsedAnalyticsScope {
+  if (scope.startsWith('habit:')) {
+    return { habitId: scope.slice('habit:'.length), goalId: null };
+  }
+  if (scope.startsWith('goal:')) {
+    return { habitId: null, goalId: scope.slice('goal:'.length) };
+  }
+  return { habitId: null, goalId: null };
+}
 
 @Service()
 export class AnalyticsService {
@@ -11,16 +30,21 @@ export class AnalyticsService {
   getOverview(
     days = 90,
     habitId?: string | null,
+    goalId?: string | null,
     heatmapYear?: number | null,
   ): Observable<HabitAnalyticsOverviewDto> {
-    let params = new HttpParams().set('days', String(days));
-    if (habitId) {
-      params = params.set('habitId', habitId);
-    }
-    if (heatmapYear !== null && heatmapYear !== undefined) {
-      params = params.set('heatmapYear', String(heatmapYear));
-    }
+    const params = this.buildScopeParams(days, habitId, goalId, 'heatmapYear', heatmapYear);
     return this.http.get<HabitAnalyticsOverviewDto>(apiUrl('/analytics/overview'), { params });
+  }
+
+  getHeatmap(
+    days = 365,
+    habitId?: string | null,
+    goalId?: string | null,
+    year?: number | null,
+  ): Observable<ConsistencyHeatmapDto> {
+    const params = this.buildScopeParams(days, habitId, goalId, 'year', year);
+    return this.http.get<ConsistencyHeatmapDto>(apiUrl('/analytics/heatmap'), { params });
   }
 
   evaluateRampUps(): Observable<RampUpEvaluationResultDto> {
@@ -33,5 +57,25 @@ export class AnalyticsService {
 
   exportCsv(): Observable<Blob> {
     return this.http.get(apiUrl('/export/csv'), { responseType: 'blob' });
+  }
+
+  private buildScopeParams(
+    days: number,
+    habitId: string | null | undefined,
+    goalId: string | null | undefined,
+    yearParamName: string,
+    year: number | null | undefined,
+  ): HttpParams {
+    let params = new HttpParams().set('days', String(days));
+    if (habitId) {
+      params = params.set('habitId', habitId);
+    }
+    if (goalId) {
+      params = params.set('goalId', goalId);
+    }
+    if (year !== null && year !== undefined) {
+      params = params.set(yearParamName, String(year));
+    }
+    return params;
   }
 }

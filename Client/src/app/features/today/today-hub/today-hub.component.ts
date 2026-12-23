@@ -10,11 +10,13 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { toDateOnly } from '../../../core/api/iso-date';
 import {
   ConflictResolutionAction,
+  ConsistencyHeatmapDto,
   DayScheduleDto,
   GoalDto,
   HabitDto,
@@ -27,6 +29,10 @@ import {
   TodayRoutineGroupDto,
   UpsertHabitRequest,
 } from '../../../core/models/coach.models';
+import {
+  AnalyticsService,
+  parseAnalyticsScope,
+} from '../../../core/services/analytics/analytics.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
 import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
@@ -36,6 +42,7 @@ import { OfflineCheckInQueueService } from '../../../core/services/offline-queue
 import { RoutinesService } from '../../../core/services/routines/routines.service';
 import { ScheduleService } from '../../../core/services/schedule/schedule.service';
 import { TodayService } from '../../../core/services/today/today.service';
+import { ConsistencyHeatmapComponent } from '../../analytics/consistency-heatmap/consistency-heatmap.component';
 import {
   HabitDialogComponent,
   HabitDialogData,
@@ -62,6 +69,8 @@ import { SosRescueDialogComponent } from '../sos-rescue-dialog/sos-rescue-dialog
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
+    MatSelectModule,
+    ConsistencyHeatmapComponent,
     HabitCheckInCardComponent,
   ],
   templateUrl: './today-hub.component.html',
@@ -69,6 +78,7 @@ import { SosRescueDialogComponent } from '../sos-rescue-dialog/sos-rescue-dialog
 })
 export class TodayHubComponent implements OnInit {
   private readonly todayService = inject(TodayService);
+  private readonly analyticsService = inject(AnalyticsService);
   private readonly habitsService = inject(HabitsService);
   private readonly goalsService = inject(GoalsService);
   private readonly lifeAreasService = inject(LifeAreasService);
@@ -89,6 +99,13 @@ export class TodayHubComponent implements OnInit {
   protected readonly busyHabitIds = signal<Set<string>>(new Set());
   protected readonly showUnscheduled = signal<boolean>(false);
 
+  protected readonly goals = signal<GoalDto[]>([]);
+  protected readonly habitsForHeatmap = signal<HabitDto[]>([]);
+  protected readonly todayHeatmap = signal<ConsistencyHeatmapDto | null>(null);
+  protected readonly isLoadingHeatmap = signal<boolean>(true);
+  protected readonly todayHeatmapScope = signal<string>('all');
+  protected readonly todayHeatmapYear = signal<'rolling' | number>('rolling');
+
   protected morningIntention = '';
   protected morningEnergyPulse = signal<number | null>(null);
   protected morningMoodPulse = signal<number | null>(null);
@@ -99,8 +116,24 @@ export class TodayHubComponent implements OnInit {
   protected readonly isLoadingBriefing = signal<'Morning' | 'Evening' | null>(null);
 
   private lifeAreasCache: LifeAreaDto[] = [];
-  private goalsCache: GoalDto[] = [];
   private routinesCache: RoutineStackDto[] = [];
+
+  protected readonly todayHeatmapScopeLabel = computed<string>(() => {
+    const scope = this.todayHeatmapScope();
+    if (scope.startsWith('goal:')) {
+      const id = scope.slice('goal:'.length);
+      const goal = this.goals().find((g) => g.id === id);
+      return goal ? `Goal: ${goal.title}` : 'Goal focus';
+    }
+    if (scope.startsWith('habit:')) {
+      const id = scope.slice('habit:'.length);
+      const habit =
+        this.habitsForHeatmap().find((h) => h.id === id) ??
+        this.allTodayHabits().find((h) => h.id === id);
+      return habit ? `Habit: ${habit.title}` : 'Habit focus';
+    }
+    return 'All habits & goals';
+  });
 
   protected readonly allTodayHabits = computed<HabitDto[]>(() => {
     const p = this.plan();
@@ -116,27 +149,35 @@ export class TodayHubComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.loadToday();
+    this.loadToday(true, false);
     this.loadPickerCaches();
+    this.loadTodayHeatmap(true);
 
     this.todayService.todayRefresh$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.loadToday(false));
 
-    this.habitsService.habitsChanged$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.loadToday(false));
+    this.habitsService.habitsChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.loadToday(false);
+      this.loadPickerCaches();
+    });
 
-    this.realtimeService.events$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.loadToday(false));
+    this.goalsService.goalsChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.loadToday(false);
+      this.loadPickerCaches();
+    });
+
+    this.realtimeService.events$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.loadToday(false);
+      this.loadPickerCaches();
+    });
 
     this.scheduleService.scheduleChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.loadTodaySchedule(this.plan()?.localDate));
   }
 
-  protected loadToday(showSpinner = true): void {
+  protected loadToday(showSpinner = true, refreshHeatmap = !showSpinner): void {
     if (showSpinner) {
       this.isLoading.set(true);
     }
@@ -153,12 +194,51 @@ export class TodayHubComponent implements OnInit {
         this.eveningMoodPulse.set(dto.checkIn.eveningMoodPulse);
         this.isLoading.set(false);
         this.loadTodaySchedule(dto.localDate);
+        if (refreshHeatmap) {
+          this.loadTodayHeatmap(false);
+        }
       },
       error: (err) => {
         this.isLoading.set(false);
         this.loadError.set(err?.error?.detail || 'Could not load today’s coaching plan.');
       },
     });
+  }
+
+  protected loadTodayHeatmap(showSpinner = false): void {
+    if (showSpinner) {
+      this.isLoadingHeatmap.set(true);
+    }
+    const { habitId, goalId } = parseAnalyticsScope(this.todayHeatmapScope());
+    const yearValue = this.todayHeatmapYear();
+    const year = yearValue === 'rolling' ? null : yearValue;
+
+    this.analyticsService.getHeatmap(365, habitId, goalId, year).subscribe({
+      next: (dto) => {
+        this.todayHeatmap.set(dto);
+        this.isLoadingHeatmap.set(false);
+      },
+      error: () => {
+        this.isLoadingHeatmap.set(false);
+      },
+    });
+  }
+
+  protected onTodayHeatmapScopeChange(scope: string): void {
+    const nextScope = scope || 'all';
+    if (this.todayHeatmapScope() === nextScope) {
+      return;
+    }
+    this.todayHeatmapScope.set(nextScope);
+    this.loadTodayHeatmap(false);
+  }
+
+  protected onTodayHeatmapYearChange(year: 'rolling' | number): void {
+    if (this.todayHeatmapYear() === year) {
+      return;
+    }
+    this.todayHeatmapYear.set(year);
+    this.loadTodayHeatmap(false);
   }
 
   protected shiftDay(deltaDays: number): void {
@@ -410,7 +490,7 @@ export class TodayHubComponent implements OnInit {
         data: {
           habit,
           lifeAreas: this.lifeAreasCache,
-          goals: this.goalsCache,
+          goals: this.goals(),
           routines: this.routinesCache,
           otherHabits: this.allTodayHabits(),
         },
@@ -472,7 +552,28 @@ export class TodayHubComponent implements OnInit {
       error: () => undefined,
     });
     this.goalsService.getGoals().subscribe({
-      next: (list) => (this.goalsCache = list),
+      next: (list) => {
+        this.goals.set(list);
+        const scope = this.todayHeatmapScope();
+        if (scope.startsWith('goal:') && !list.some((g) => g.id === scope.slice('goal:'.length))) {
+          this.todayHeatmapScope.set('all');
+          this.loadTodayHeatmap(false);
+        }
+      },
+      error: () => undefined,
+    });
+    this.habitsService.getHabits().subscribe({
+      next: (list) => {
+        this.habitsForHeatmap.set(list);
+        const scope = this.todayHeatmapScope();
+        if (
+          scope.startsWith('habit:') &&
+          !list.some((h) => h.id === scope.slice('habit:'.length))
+        ) {
+          this.todayHeatmapScope.set('all');
+          this.loadTodayHeatmap(false);
+        }
+      },
       error: () => undefined,
     });
     this.routinesService.getAll().subscribe({

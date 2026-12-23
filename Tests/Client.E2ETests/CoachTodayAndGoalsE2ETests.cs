@@ -190,7 +190,7 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         );
         missedResp.EnsureSuccessStatusCode();
 
-        // 4. Return to Today Hub and verify header cleanup, Never Miss Twice banner, Routine Stack, and Habits
+        // 4. Return to Today Hub and verify header cleanup, Yearly Heatmap, Never Miss Twice banner, Routine Stack, and Habits
         await Page.Locator("nav.desktop-nav a[routerlink='/today']").ClickAsync();
         await Expect(Page.Locator("h1")).ToContainTextAsync("Today");
         await Expect(Page.GetByTestId("new-habit-btn")).ToHaveCountAsync(0);
@@ -201,6 +201,27 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await Expect(Page.Locator("body")).ToContainTextAsync("Hydrate Daily");
         await Expect(Page.Locator("body")).ToContainTextAsync("Limit Caffeine Intake");
         await Expect(Page.Locator("body")).ToContainTextAsync("Schedule Saturday 5K pace test");
+
+        var todayHeatmapCard = Page.GetByTestId("today-heatmap-card");
+        await Expect(todayHeatmapCard).ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("today-heatmap-scope-select")).ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("today-heatmap-year-select")).ToBeVisibleAsync();
+        var todayHeatmapCells = todayHeatmapCard.Locator(".heat-cell:not(.is-pad)");
+        await Expect(todayHeatmapCells).ToHaveCountAsync(365);
+
+        await Page.GetByTestId("today-heatmap-scope-select").ClickAsync();
+        await Expect(
+                Page.Locator("mat-option", new() { HasText = "Run Half Marathon Comfortably" })
+            )
+            .ToBeVisibleAsync();
+        var hydrateOption = Page.Locator("mat-option", new() { HasText = "Hydrate Daily" });
+        await Expect(hydrateOption).ToBeVisibleAsync();
+        await hydrateOption.ClickAsync();
+        await Expect(todayHeatmapCells).ToHaveCountAsync(365);
+
+        await Page.GetByTestId("today-heatmap-scope-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "All Habits & Goals" }).ClickAsync();
+        await Expect(todayHeatmapCells).ToHaveCountAsync(365);
 
         // Capture populated Today Hub before actions (Desktop Light)
         await CaptureVisualQaAsync("01-today-desktop-light");

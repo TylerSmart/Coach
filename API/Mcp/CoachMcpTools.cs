@@ -554,9 +554,8 @@ public sealed class CoachMcpTools(
     public Task<CallToolResult> GetHabitAnalyticsAsync(
         [Description("Window length in days (7-365, default 90)")] int days = 90,
         [Description("Optional habit ID filter")] Guid? habitId = null,
-        [Description(
-            "Optional calendar year for the 1-year heatmap (omit for rolling last 12 months)"
-        )]
+        [Description("Optional goal ID filter")] Guid? goalId = null,
+        [Description("Optional calendar year for the 1-year heatmap (omit for rolling window)")]
             int? heatmapYear = null,
         ClaimsPrincipal? user = null,
         CancellationToken cancellationToken = default
@@ -568,6 +567,7 @@ public sealed class CoachMcpTools(
                     CurrentUserId,
                     days,
                     habitId,
+                    goalId,
                     heatmapYear,
                     cancellationToken
                 )
