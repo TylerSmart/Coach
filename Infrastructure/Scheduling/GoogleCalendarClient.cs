@@ -227,45 +227,41 @@ public sealed class GoogleCalendarClient(
         var results = new List<GoogleExternalEventItem>();
         foreach (var item in payload.Items)
         {
-            if (string.Equals(item.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
+            var mapped = MapGoogleEventItem(item, calendarId);
+            if (mapped is not null)
             {
-                continue;
+                results.Add(mapped);
             }
-
-            if (
-                !TryParseEventBounds(
-                    item.Start,
-                    item.End,
-                    out var startUtc,
-                    out var endUtc,
-                    out var isAllDay
-                )
-            )
-            {
-                continue;
-            }
-
-            var busy =
-                string.Equals(item.Transparency, "transparent", StringComparison.OrdinalIgnoreCase)
-                    ? ExternalEventBusyState.Free
-                : string.Equals(item.Status, "tentative", StringComparison.OrdinalIgnoreCase)
-                    ? ExternalEventBusyState.Tentative
-                : ExternalEventBusyState.Busy;
-
-            results.Add(
-                new GoogleExternalEventItem(
-                    item.Id,
-                    calendarId,
-                    string.IsNullOrWhiteSpace(item.Summary) ? "Busy" : item.Summary.Trim(),
-                    startUtc,
-                    endUtc,
-                    isAllDay,
-                    busy
-                )
-            );
         }
 
         return results;
+    }
+
+    public async Task<GoogleExternalEventItem?> GetCoachEventAsync(
+        string accessToken,
+        string coachCalendarId,
+        string externalEventId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        EnsureDedicatedCoachCalendarId(coachCalendarId);
+
+        var url =
+            $"{CalendarApiBase}/calendars/{Uri.EscapeDataString(coachCalendarId)}/events/{Uri.EscapeDataString(externalEventId)}";
+        using var req = CreateAuthorizedRequest(HttpMethod.Get, url, accessToken);
+        using var resp = await httpClient.SendAsync(req, cancellationToken);
+
+        if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(resp, "get Coach calendar event", cancellationToken);
+        var item = await resp.Content.ReadFromJsonAsync<GoogleEventItem>(
+            JsonOptions,
+            cancellationToken
+        );
+        return item is null ? null : MapGoogleEventItem(item, coachCalendarId);
     }
 
     public async Task<string> UpsertCoachEventAsync(
@@ -533,6 +529,47 @@ public sealed class GoogleCalendarClient(
         }
 
         return false;
+    }
+
+    private static GoogleExternalEventItem? MapGoogleEventItem(
+        GoogleEventItem item,
+        string calendarId
+    )
+    {
+        if (string.Equals(item.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (
+            !TryParseEventBounds(
+                item.Start,
+                item.End,
+                out var startUtc,
+                out var endUtc,
+                out var isAllDay
+            )
+        )
+        {
+            return null;
+        }
+
+        var busy =
+            string.Equals(item.Transparency, "transparent", StringComparison.OrdinalIgnoreCase)
+                ? ExternalEventBusyState.Free
+            : string.Equals(item.Status, "tentative", StringComparison.OrdinalIgnoreCase)
+                ? ExternalEventBusyState.Tentative
+            : ExternalEventBusyState.Busy;
+
+        return new GoogleExternalEventItem(
+            item.Id,
+            calendarId,
+            string.IsNullOrWhiteSpace(item.Summary) ? "Busy" : item.Summary.Trim(),
+            startUtc,
+            endUtc,
+            isAllDay,
+            busy
+        );
     }
 
     private static async Task EnsureSuccessAsync(

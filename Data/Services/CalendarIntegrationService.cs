@@ -528,6 +528,8 @@ public sealed class CalendarIntegrationService(
         var now = DateTimeOffset.UtcNow;
         var syncedGoogleCount = 0;
         var syncedIcsCount = 0;
+        var blocksUpdatedFromGoogle = 0;
+        var blocksRemovedFromGoogle = 0;
         var warnings = new List<string>();
 
         // 1. Sync Google Calendar
@@ -555,12 +557,17 @@ public sealed class CalendarIntegrationService(
                     readIds.Add(conn.CoachCalendarId);
                 }
 
-                var knownBlockEventIds = await dbContext
-                    .ScheduledBlocks.AsNoTracking()
-                    .Where(b => b.UserId == userId && b.ExternalGoogleEventId != null)
-                    .Select(b => b.ExternalGoogleEventId!)
+                var knownBlocks = await dbContext
+                    .ScheduledBlocks.Where(b =>
+                        b.UserId == userId && b.ExternalGoogleEventId != null
+                    )
                     .ToListAsync(cancellationToken);
-                var knownSet = new HashSet<string>(knownBlockEventIds, StringComparer.Ordinal);
+                var knownBlocksByEventId = knownBlocks
+                    .GroupBy(b => b.ExternalGoogleEventId!, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+                var seenCoachEventIds = new HashSet<string>(StringComparer.Ordinal);
+                var coachCalendarListedSuccessfully = false;
+                string? blockSyncWarning = null;
 
                 var oldGoogleEvents = await dbContext
                     .ExternalCalendarEvents.Where(e => e.CalendarConnectionId == conn.Id)
@@ -585,10 +592,81 @@ public sealed class CalendarIntegrationService(
                         conn.CoachCalendarId,
                         StringComparison.Ordinal
                     );
+                    if (isCoachCal)
+                    {
+                        coachCalendarListedSuccessfully = true;
+                    }
 
                     foreach (var item in items)
                     {
-                        var isCoachOwned = isCoachCal && knownSet.Contains(item.ExternalEventId);
+                        ScheduledBlock? knownBlock = null;
+                        var isCoachOwned =
+                            isCoachCal
+                            && knownBlocksByEventId.TryGetValue(
+                                item.ExternalEventId,
+                                out knownBlock
+                            );
+
+                        if (isCoachOwned && knownBlock is not null)
+                        {
+                            seenCoachEventIds.Add(item.ExternalEventId);
+                        }
+
+                        var googleSummary = (item.Summary ?? string.Empty).Trim();
+                        var eventId = item.ExternalEventId;
+                        var eventTitle = string.IsNullOrWhiteSpace(googleSummary)
+                            ? "Busy"
+                            : googleSummary;
+
+                        if (
+                            isCoachOwned
+                            && knownBlock is not null
+                            && knownBlock.Status != ScheduledBlockStatus.Completed
+                            && knownBlock.Status != ScheduledBlockStatus.Skipped
+                        )
+                        {
+                            // Pull moved/resized times BEFORE pushing any stale title back so
+                            // UpsertCoachEventAsync preserves Google's updated StartUtc/EndUtc.
+                            if (ApplyGoogleTimeChangeIfNeeded(knownBlock, item, userTz))
+                            {
+                                blocksUpdatedFromGoogle++;
+                            }
+
+                            if (
+                                !string.IsNullOrWhiteSpace(conn.CoachCalendarId)
+                                && !string.Equals(
+                                    googleSummary,
+                                    knownBlock.Title.Trim(),
+                                    StringComparison.Ordinal
+                                )
+                            )
+                            {
+                                try
+                                {
+                                    eventId = await googleClient.UpsertCoachEventAsync(
+                                        accessToken,
+                                        conn.CoachCalendarId,
+                                        new GoogleCalendarEventInput(
+                                            knownBlock.ExternalGoogleEventId,
+                                            knownBlock.Title,
+                                            knownBlock.Notes ?? "Scheduled by Coach",
+                                            knownBlock.StartUtc,
+                                            knownBlock.EndUtc
+                                        ),
+                                        cancellationToken
+                                    );
+                                    knownBlock.ExternalGoogleEventId = eventId;
+                                    eventTitle = knownBlock.Title.Trim();
+                                }
+                                catch (Exception ex) when (ex is not OperationCanceledException)
+                                {
+                                    blockSyncWarning =
+                                        $"Failed updating renamed Coach block '{knownBlock.Title}' on Google Calendar: {ex.Message}";
+                                    warnings.Add(blockSyncWarning);
+                                }
+                            }
+                        }
+
                         dbContext.ExternalCalendarEvents.Add(
                             new ExternalCalendarEvent
                             {
@@ -598,10 +676,8 @@ public sealed class CalendarIntegrationService(
                                 SourceType = "Google",
                                 SourceLabel = label,
                                 ExternalCalendarId = calId,
-                                ExternalEventId = item.ExternalEventId,
-                                Title = string.IsNullOrWhiteSpace(item.Summary)
-                                    ? "Busy"
-                                    : item.Summary.Trim(),
+                                ExternalEventId = eventId,
+                                Title = eventTitle,
                                 StartUtc = item.StartUtc,
                                 EndUtc = item.EndUtc,
                                 IsAllDay = item.IsAllDay,
@@ -611,6 +687,81 @@ public sealed class CalendarIntegrationService(
                             }
                         );
                         syncedGoogleCount++;
+                    }
+                }
+
+                if (
+                    coachCalendarListedSuccessfully
+                    && !string.IsNullOrWhiteSpace(conn.CoachCalendarId)
+                )
+                {
+                    var missingInWindowBlocks = knownBlocks
+                        .Where(b =>
+                            !string.IsNullOrWhiteSpace(b.ExternalGoogleEventId)
+                            && b.Status != ScheduledBlockStatus.Completed
+                            && b.Status != ScheduledBlockStatus.Skipped
+                            && b.EndUtc > rangeStartUtc
+                            && b.StartUtc < rangeEndUtc
+                            && !seenCoachEventIds.Contains(b.ExternalGoogleEventId!)
+                        )
+                        .ToList();
+
+                    foreach (var missingBlock in missingInWindowBlocks)
+                    {
+                        try
+                        {
+                            var fetched = await googleClient.GetCoachEventAsync(
+                                accessToken,
+                                conn.CoachCalendarId,
+                                missingBlock.ExternalGoogleEventId!,
+                                cancellationToken
+                            );
+
+                            if (fetched is null)
+                            {
+                                missingBlock.ExternalGoogleEventId = null;
+                                missingBlock.Status = ScheduledBlockStatus.Skipped;
+                                missingBlock.HasConflict = false;
+                                missingBlock.ConflictReason = null;
+                                blocksRemovedFromGoogle++;
+                                continue;
+                            }
+
+                            if (ApplyGoogleTimeChangeIfNeeded(missingBlock, fetched, userTz))
+                            {
+                                blocksUpdatedFromGoogle++;
+                            }
+
+                            var fetchedSummary = (fetched.Summary ?? string.Empty).Trim();
+                            if (
+                                !string.Equals(
+                                    fetchedSummary,
+                                    missingBlock.Title.Trim(),
+                                    StringComparison.Ordinal
+                                )
+                            )
+                            {
+                                var updatedEventId = await googleClient.UpsertCoachEventAsync(
+                                    accessToken,
+                                    conn.CoachCalendarId,
+                                    new GoogleCalendarEventInput(
+                                        missingBlock.ExternalGoogleEventId,
+                                        missingBlock.Title,
+                                        missingBlock.Notes ?? "Scheduled by Coach",
+                                        missingBlock.StartUtc,
+                                        missingBlock.EndUtc
+                                    ),
+                                    cancellationToken
+                                );
+                                missingBlock.ExternalGoogleEventId = updatedEventId;
+                            }
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            blockSyncWarning =
+                                $"Failed checking Coach block '{missingBlock.Title}' on Google Calendar: {ex.Message}";
+                            warnings.Add(blockSyncWarning);
+                        }
                     }
                 }
 
@@ -629,7 +780,7 @@ public sealed class CalendarIntegrationService(
                         .ToList()
                 );
                 conn.LastSyncedAtUtc = now;
-                conn.LastError = null;
+                conn.LastError = blockSyncWarning;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -706,7 +857,13 @@ public sealed class CalendarIntegrationService(
         await realtimeNotifier.NotifyUserAsync(
             userId,
             CoachRealtimeEvents.ScheduleUpdated,
-            new { SyncedAtUtc = now, ConflictsDetected = conflicts },
+            new
+            {
+                SyncedAtUtc = now,
+                ConflictsDetected = conflicts,
+                BlocksUpdatedFromGoogle = blocksUpdatedFromGoogle,
+                BlocksRemovedFromGoogle = blocksRemovedFromGoogle,
+            },
             cancellationToken
         );
 
@@ -715,7 +872,9 @@ public sealed class CalendarIntegrationService(
             syncedIcsCount,
             conflicts,
             warnings,
-            now
+            now,
+            blocksUpdatedFromGoogle,
+            blocksRemovedFromGoogle
         );
     }
 
@@ -891,6 +1050,36 @@ public sealed class CalendarIntegrationService(
         {
             return [];
         }
+    }
+
+    private static bool ApplyGoogleTimeChangeIfNeeded(
+        ScheduledBlock block,
+        GoogleExternalEventItem googleItem,
+        TimeZoneInfo userTz
+    )
+    {
+        if (googleItem.IsAllDay || googleItem.EndUtc <= googleItem.StartUtc)
+        {
+            return false;
+        }
+
+        var googleStart = googleItem.StartUtc.ToUniversalTime();
+        var googleEnd = googleItem.EndUtc.ToUniversalTime();
+        if (
+            Math.Abs((googleStart - block.StartUtc).TotalSeconds) < 1
+            && Math.Abs((googleEnd - block.EndUtc).TotalSeconds) < 1
+        )
+        {
+            return false;
+        }
+
+        block.StartUtc = googleStart;
+        block.EndUtc = googleEnd;
+        block.LocalDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(googleStart, userTz).DateTime
+        );
+        block.Status = ScheduledBlockStatus.Synced;
+        return true;
     }
 
     private static List<GoogleCalendarListItemDto> DeserializeCalendars(string json)

@@ -51,6 +51,23 @@ public sealed class ScheduleAutoProposeBackgroundWorker(
 
             try
             {
+                using var scope = scopeFactory.CreateScope();
+                var scheduleService = scope.ServiceProvider.GetRequiredService<IScheduleService>();
+                await scheduleService.RunOverdueBlockReminderPassAsync(
+                    cancellationToken: stoppingToken
+                );
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Overdue block reminder background pass failed.");
+            }
+
+            try
+            {
                 if (!await timer.WaitForNextTickAsync(stoppingToken))
                 {
                     break;

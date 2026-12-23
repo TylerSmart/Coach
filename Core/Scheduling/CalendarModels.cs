@@ -112,7 +112,9 @@ public sealed record CalendarSyncResultDto(
     int SyncedIcsEvents,
     int ConflictsDetected,
     IReadOnlyList<string> Warnings,
-    DateTimeOffset SyncedAtUtc
+    DateTimeOffset SyncedAtUtc,
+    int BlocksUpdatedFromGoogle = 0,
+    int BlocksRemovedFromGoogle = 0
 );
 
 public interface ICalendarSecretProtector
@@ -179,6 +181,17 @@ public interface IGoogleCalendarClient
         string calendarId,
         DateTimeOffset timeMinUtc,
         DateTimeOffset timeMaxUtc,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Fetches a single event strictly inside the dedicated "Coach" secondary calendar.
+    /// Returns null when the event was deleted or cancelled in Google Calendar (HTTP 404/410 or status=cancelled).
+    /// </summary>
+    Task<GoogleExternalEventItem?> GetCoachEventAsync(
+        string accessToken,
+        string coachCalendarId,
+        string externalEventId,
         CancellationToken cancellationToken = default
     );
 

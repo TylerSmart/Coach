@@ -1,5 +1,6 @@
 using App.Core.Coach;
 using App.Core.Exceptions;
+using App.Core.Scheduling;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,7 +9,8 @@ namespace App.Data.Services;
 public sealed class HabitService(
     AppDbContext dbContext,
     ICoachPreferencesService preferencesService,
-    ICoachRealtimeNotifier realtimeNotifier
+    ICoachRealtimeNotifier realtimeNotifier,
+    ICoachCalendarEventSyncer calendarEventSyncer
 ) : IHabitService
 {
     public async Task<IReadOnlyList<HabitDto>> GetHabitsAsync(
@@ -154,8 +156,23 @@ public sealed class HabitService(
             throw new ForbiddenException("You do not have permission to modify this habit.");
         }
 
+        var previousTitle = entity.Title;
+        var previousMinViableTitle = entity.MinimumViableTitle;
+
         await ValidateUpsertAsync(userId, habitId, request, cancellationToken);
         ApplyRequest(entity, request, defaultStartDate: entity.StartDate);
+
+        var renamedBlocks = await PropagateHabitRenameToBlocksAsync(
+            userId,
+            entity,
+            previousTitle,
+            previousMinViableTitle,
+            cancellationToken
+        );
+        if (renamedBlocks.Count > 0)
+        {
+            await calendarEventSyncer.SyncBlocksAsync(userId, renamedBlocks, cancellationToken);
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -166,7 +183,76 @@ public sealed class HabitService(
             cancellationToken
         );
 
+        if (renamedBlocks.Count > 0)
+        {
+            await realtimeNotifier.NotifyUserAsync(
+                userId,
+                CoachRealtimeEvents.ScheduleUpdated,
+                new { Reason = "HabitRenamed", HabitId = entity.Id },
+                cancellationToken
+            );
+        }
+
         return await GetHabitByIdAsync(userId, entity.Id, null, cancellationToken);
+    }
+
+    private async Task<List<ScheduledBlock>> PropagateHabitRenameToBlocksAsync(
+        Guid userId,
+        Habit entity,
+        string previousTitle,
+        string? previousMinViableTitle,
+        CancellationToken cancellationToken
+    )
+    {
+        var titleChanged = !string.Equals(previousTitle, entity.Title, StringComparison.Ordinal);
+        var minViableChanged = !string.Equals(
+            previousMinViableTitle,
+            entity.MinimumViableTitle,
+            StringComparison.Ordinal
+        );
+        if (!titleChanged && !minViableChanged)
+        {
+            return [];
+        }
+
+        var activeBlocks = await dbContext
+            .ScheduledBlocks.Where(b =>
+                b.UserId == userId
+                && b.HabitId == entity.Id
+                && b.Status != ScheduledBlockStatus.Completed
+                && b.Status != ScheduledBlockStatus.Skipped
+            )
+            .ToListAsync(cancellationToken);
+
+        var expectedOldMinTitle = !string.IsNullOrWhiteSpace(previousMinViableTitle)
+            ? previousMinViableTitle
+            : $"{previousTitle} (Min Viable)";
+        var newMinTitle = !string.IsNullOrWhiteSpace(entity.MinimumViableTitle)
+            ? entity.MinimumViableTitle
+            : $"{entity.Title} (Min Viable)";
+
+        List<ScheduledBlock> renamed = [];
+        foreach (var block in activeBlocks)
+        {
+            if (!block.IsMinimumViable)
+            {
+                if (
+                    titleChanged
+                    && string.Equals(block.Title, previousTitle, StringComparison.Ordinal)
+                )
+                {
+                    block.Title = entity.Title;
+                    renamed.Add(block);
+                }
+            }
+            else if (string.Equals(block.Title, expectedOldMinTitle, StringComparison.Ordinal))
+            {
+                block.Title = newMinTitle;
+                renamed.Add(block);
+            }
+        }
+
+        return renamed;
     }
 
     public async Task<bool> DeleteHabitAsync(
@@ -325,6 +411,14 @@ public sealed class HabitService(
             dbContext.HabitLogs.Add(log);
         }
 
+        var updatedScheduleBlocks = await SyncHabitLogToScheduledBlocksAsync(
+            userId,
+            habit,
+            localDate,
+            nextStatus,
+            cancellationToken
+        );
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var dto = CoachServiceHelpers.MapLogDto(log);
@@ -340,7 +434,126 @@ public sealed class HabitService(
             cancellationToken
         );
 
+        if (updatedScheduleBlocks)
+        {
+            await realtimeNotifier.NotifyUserAsync(
+                userId,
+                CoachRealtimeEvents.ScheduleUpdated,
+                new
+                {
+                    Reason = "HabitLogged",
+                    HabitId = habitId,
+                    LocalDate = localDate,
+                },
+                cancellationToken
+            );
+        }
+
         return dto;
+    }
+
+    private async Task<bool> SyncHabitLogToScheduledBlocksAsync(
+        Guid userId,
+        Habit habit,
+        DateOnly localDate,
+        HabitLogStatus status,
+        CancellationToken cancellationToken
+    )
+    {
+        if (
+            status
+            is not (
+                HabitLogStatus.Full
+                or HabitLogStatus.MinimumViable
+                or HabitLogStatus.PlannedSkip
+            )
+        )
+        {
+            return false;
+        }
+
+        var targetBlockStatus =
+            status == HabitLogStatus.PlannedSkip
+                ? ScheduledBlockStatus.Skipped
+                : ScheduledBlockStatus.Completed;
+
+        var activeHabitBlocks = await dbContext
+            .ScheduledBlocks.Where(b =>
+                b.UserId == userId
+                && b.HabitId == habit.Id
+                && b.LocalDate == localDate
+                && b.Status != ScheduledBlockStatus.Completed
+                && b.Status != ScheduledBlockStatus.Skipped
+            )
+            .ToListAsync(cancellationToken);
+
+        var changed = false;
+        foreach (var block in activeHabitBlocks)
+        {
+            block.Status = targetBlockStatus;
+            block.HasConflict = false;
+            block.ConflictReason = null;
+            changed = true;
+        }
+
+        if (
+            status is HabitLogStatus.Full or HabitLogStatus.MinimumViable
+            && habit.RoutineStackId.HasValue
+        )
+        {
+            var stackMemberIds = await dbContext
+                .Habits.AsNoTracking()
+                .Where(h =>
+                    h.UserId == userId
+                    && h.RoutineStackId == habit.RoutineStackId.Value
+                    && !h.IsArchived
+                )
+                .Select(h => h.Id)
+                .ToListAsync(cancellationToken);
+
+            if (stackMemberIds.Count > 0)
+            {
+                var completedMemberIds = await dbContext
+                    .HabitLogs.AsNoTracking()
+                    .Where(l =>
+                        l.UserId == userId
+                        && l.LocalDate == localDate
+                        && stackMemberIds.Contains(l.HabitId)
+                        && (
+                            l.Status == HabitLogStatus.Full
+                            || l.Status == HabitLogStatus.MinimumViable
+                        )
+                    )
+                    .Select(l => l.HabitId)
+                    .ToListAsync(cancellationToken);
+
+                var completedSet = completedMemberIds.ToHashSet();
+                completedSet.Add(habit.Id);
+
+                if (stackMemberIds.All(completedSet.Contains))
+                {
+                    var activeRoutineBlocks = await dbContext
+                        .ScheduledBlocks.Where(b =>
+                            b.UserId == userId
+                            && b.RoutineStackId == habit.RoutineStackId.Value
+                            && b.LocalDate == localDate
+                            && b.Status != ScheduledBlockStatus.Completed
+                            && b.Status != ScheduledBlockStatus.Skipped
+                        )
+                        .ToListAsync(cancellationToken);
+
+                    foreach (var routineBlock in activeRoutineBlocks)
+                    {
+                        routineBlock.Status = ScheduledBlockStatus.Completed;
+                        routineBlock.HasConflict = false;
+                        routineBlock.ConflictReason = null;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        return changed;
     }
 
     public async Task<bool> DeleteLogAsync(

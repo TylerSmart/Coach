@@ -1010,6 +1010,1022 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         }
     }
 
+    [TestMethod]
+    public async Task RenamingGoalMilestoneHabitOrRoutine_UpdatesScheduledBlocksAndSyncsTitlesToGoogleCalendar()
+    {
+        var auth = await RegisterAndAuthorizeAsync(_client, "rename@example.com", "renameuser");
+
+        var startResp = await _client.PostAsJsonAsync("/api/calendar/google/start", new { });
+        Assert.AreEqual(HttpStatusCode.OK, startResp.StatusCode);
+        var startDto = await startResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>();
+        var state = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(startDto!.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var cbResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=rename-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, cbResp.StatusCode);
+
+        var goalResp = await _client.PostAsJsonAsync(
+            "/api/goals",
+            new UpsertGoalRequest(Title: "Summit Peak")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, goalResp.StatusCode);
+        var goal = (await goalResp.Content.ReadFromJsonAsync<GoalDto>())!;
+
+        var msResp = await _client.PostAsJsonAsync(
+            $"/api/goals/{goal.Id}/milestones",
+            new UpsertGoalMilestoneRequest(Title: "Buy Harness", EstimatedMinutes: 30)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, msResp.StatusCode);
+        var milestone = (await msResp.Content.ReadFromJsonAsync<GoalMilestoneDto>())!;
+
+        var habitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Morning Stretch",
+                MinimumViableTitle: "2m Stretch",
+                EstimatedMinutes: 25
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, habitResp.StatusCode);
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var routineResp = await _client.PostAsJsonAsync(
+            "/api/routines",
+            new UpsertRoutineStackRequest(Name: "Evening Wind Down")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, routineResp.StatusCode);
+        var routine = (await routineResp.Content.ReadFromJsonAsync<RoutineStackDto>())!;
+
+        var today = await GetUserTodayAsync(_client);
+        var dayStart = new DateTimeOffset(
+            today.Year,
+            today.Month,
+            today.Day,
+            9,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+
+        var msBlockResp = await _client.PostAsJsonAsync(
+            "/api/schedule/blocks",
+            new CreateOrUpdateBlockRequest(
+                "Summit Peak: Buy Harness",
+                dayStart,
+                dayStart.AddMinutes(30),
+                GoalMilestoneId: milestone.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, msBlockResp.StatusCode);
+        var msBlock = (await msBlockResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+
+        var habitBlock = await CreateBlockAsync(
+            _client,
+            "Morning Stretch",
+            dayStart.AddHours(1),
+            dayStart.AddHours(1).AddMinutes(25),
+            habit.Id
+        );
+
+        var minViableResp = await _client.PostAsJsonAsync(
+            "/api/schedule/blocks",
+            new CreateOrUpdateBlockRequest(
+                "2m Stretch",
+                dayStart.AddHours(2),
+                dayStart.AddHours(2).AddMinutes(10),
+                HabitId: habit.Id,
+                IsMinimumViable: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, minViableResp.StatusCode);
+        var minViableBlock = (await minViableResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+
+        var customTitleBlock = await CreateBlockAsync(
+            _client,
+            "Custom Rehab Note",
+            dayStart.AddHours(3),
+            dayStart.AddHours(3).AddMinutes(20),
+            habit.Id
+        );
+
+        var completedBlock = await CreateBlockAsync(
+            _client,
+            "Morning Stretch",
+            dayStart.AddHours(4),
+            dayStart.AddHours(4).AddMinutes(25),
+            habit.Id
+        );
+
+        var routineBlockResp = await _client.PostAsJsonAsync(
+            "/api/schedule/blocks",
+            new CreateOrUpdateBlockRequest(
+                "Evening Wind Down",
+                dayStart.AddHours(5),
+                dayStart.AddHours(5).AddMinutes(20),
+                RoutineStackId: routine.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, routineBlockResp.StatusCode);
+        var routineBlock = (await routineBlockResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+
+        var confirmResp = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest(
+                BlockIds:
+                [
+                    msBlock.Id,
+                    habitBlock.Id,
+                    minViableBlock.Id,
+                    customTitleBlock.Id,
+                    completedBlock.Id,
+                    routineBlock.Id,
+                ],
+                SyncToGoogleCalendar: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, confirmResp.StatusCode);
+        var confirmedSchedule = (await confirmResp.Content.ReadFromJsonAsync<DayScheduleDto>())!;
+        Assert.IsTrue(
+            confirmedSchedule.Blocks.All(b => !string.IsNullOrWhiteSpace(b.ExternalGoogleEventId))
+        );
+
+        var syncedCompletedBlock = confirmedSchedule.Blocks.First(b => b.Id == completedBlock.Id);
+        var syncedMsBlock = confirmedSchedule.Blocks.First(b => b.Id == msBlock.Id);
+
+        using (var completeScope = _factory.Services.CreateScope())
+        {
+            var db = completeScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.ScheduledBlocks.FirstAsync(b =>
+                b.UserId == auth.Id && b.Id == completedBlock.Id
+            );
+            entity.Status = ScheduledBlockStatus.Completed;
+            await db.SaveChangesAsync();
+        }
+
+        _factory.FakeGoogleClient.UpsertedEvents.Clear();
+
+        // 1. Rename Goal -> milestone block renames and syncs to Google Calendar
+        var renameGoalResp = await _client.PutAsJsonAsync(
+            $"/api/goals/{goal.Id}",
+            new UpsertGoalRequest(Title: "Outdoor Climbing")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, renameGoalResp.StatusCode);
+
+        // 2. Rename Milestone -> milestone block renames again and syncs
+        var renameMsResp = await _client.PutAsJsonAsync(
+            $"/api/goals/{goal.Id}/milestones/{milestone.Id}",
+            new UpsertGoalMilestoneRequest(Title: "Order Quickdraws", EstimatedMinutes: 30)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, renameMsResp.StatusCode);
+
+        // 3. Rename Habit + MinimumViableTitle -> standard + min-viable active blocks rename; custom & completed untouched
+        var renameHabitResp = await _client.PutAsJsonAsync(
+            $"/api/habits/{habit.Id}",
+            new UpsertHabitRequest(
+                Title: "Mobility Flow",
+                MinimumViableTitle: "3m Mobility",
+                EstimatedMinutes: 25
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, renameHabitResp.StatusCode);
+
+        // 4. Rename Routine -> routine block renames and syncs
+        var renameRoutineResp = await _client.PutAsJsonAsync(
+            $"/api/routines/{routine.Id}",
+            new UpsertRoutineStackRequest(Name: "Shutdown Ritual")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, renameRoutineResp.StatusCode);
+
+        var afterRenames = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.AreEqual(
+            "Outdoor Climbing: Order Quickdraws",
+            afterRenames.Blocks.First(b => b.Id == msBlock.Id).Title
+        );
+        Assert.AreEqual(
+            "Mobility Flow",
+            afterRenames.Blocks.First(b => b.Id == habitBlock.Id).Title
+        );
+        Assert.AreEqual(
+            "3m Mobility",
+            afterRenames.Blocks.First(b => b.Id == minViableBlock.Id).Title
+        );
+        Assert.AreEqual(
+            "Custom Rehab Note",
+            afterRenames.Blocks.First(b => b.Id == customTitleBlock.Id).Title
+        );
+        Assert.AreEqual(
+            "Morning Stretch",
+            afterRenames.Blocks.First(b => b.Id == completedBlock.Id).Title
+        );
+        Assert.AreEqual(
+            "Shutdown Ritual",
+            afterRenames.Blocks.First(b => b.Id == routineBlock.Id).Title
+        );
+
+        var upsertedSummaries = _factory
+            .FakeGoogleClient.UpsertedEvents.Select(u => u.Input.Summary)
+            .ToList();
+        CollectionAssert.Contains(upsertedSummaries, "Outdoor Climbing: Buy Harness");
+        CollectionAssert.Contains(upsertedSummaries, "Outdoor Climbing: Order Quickdraws");
+        CollectionAssert.Contains(upsertedSummaries, "Mobility Flow");
+        CollectionAssert.Contains(upsertedSummaries, "3m Mobility");
+        CollectionAssert.Contains(upsertedSummaries, "Shutdown Ritual");
+        Assert.DoesNotContain("Custom Rehab Note", upsertedSummaries);
+        Assert.IsFalse(
+            _factory.FakeGoogleClient.UpsertedEvents.Any(u =>
+                u.Input.ExistingEventId == syncedCompletedBlock.ExternalGoogleEventId
+            )
+        );
+
+        // 5. Simulate stale event titles left in Google Calendar -> /api/calendar/sync repairs active block titles only
+        _factory.FakeGoogleClient.EventsByCalendarId["coach-sub-cal-123"] =
+        [
+            new GoogleExternalEventItem(
+                syncedMsBlock.ExternalGoogleEventId!,
+                "coach-sub-cal-123",
+                "Summit Peak: Buy Harness",
+                dayStart,
+                dayStart.AddMinutes(30),
+                false,
+                ExternalEventBusyState.Busy
+            ),
+            new GoogleExternalEventItem(
+                syncedCompletedBlock.ExternalGoogleEventId!,
+                "coach-sub-cal-123",
+                "Morning Stretch",
+                dayStart.AddHours(4),
+                dayStart.AddHours(4).AddMinutes(25),
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+        _factory.FakeGoogleClient.UpsertedEvents.Clear();
+
+        var repairSyncResp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, repairSyncResp.StatusCode);
+
+        Assert.HasCount(1, _factory.FakeGoogleClient.UpsertedEvents);
+        Assert.AreEqual(
+            syncedMsBlock.ExternalGoogleEventId,
+            _factory.FakeGoogleClient.UpsertedEvents[0].Input.ExistingEventId
+        );
+        Assert.AreEqual(
+            "Outdoor Climbing: Order Quickdraws",
+            _factory.FakeGoogleClient.UpsertedEvents[0].Input.Summary
+        );
+
+        var postSyncSchedule = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        var syncedMsExternal = postSyncSchedule.ExternalEvents.FirstOrDefault(e =>
+            e.IsCoachOwned && e.Title == "Outdoor Climbing: Order Quickdraws"
+        );
+        Assert.IsNotNull(syncedMsExternal);
+    }
+
+    [TestMethod]
+    public async Task OverdueBlockReminders_CompleteAndSmartReschedule_WorkForDailyAndWeeklyItems()
+    {
+        var auth = await RegisterAndAuthorizeAsync(_client, "overdue@example.com", "overdueuser");
+
+        // Connect Google OAuth so reschedule updates Google Calendar event
+        var startResp = await _client.PostAsJsonAsync("/api/calendar/google/start", new { });
+        Assert.AreEqual(HttpStatusCode.OK, startResp.StatusCode);
+        var startDto = await startResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>();
+        var state = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(startDto!.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var cbResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=overdue-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, cbResp.StatusCode);
+
+        var prefsResp = await _client.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(
+                TimeZoneId: "UTC",
+                ActiveDayStartLocal: "07:00",
+                ActiveDayEndLocal: "22:00",
+                QuietHoursStartLocal: "23:00",
+                QuietHoursEndLocal: "06:00",
+                EnableOverdueBlockReminders: true,
+                OverdueBlockGraceMinutes: 30
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefsResp.StatusCode);
+        var prefs = (await prefsResp.Content.ReadFromJsonAsync<UserCoachPreferencesDto>())!;
+        Assert.IsTrue(prefs.EnableOverdueBlockReminders);
+        Assert.AreEqual(30, prefs.OverdueBlockGraceMinutes);
+
+        // Create habits & goal milestone
+        var dailyHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Evening Reading",
+                CadenceType: HabitCadenceType.Daily,
+                EstimatedMinutes: 30,
+                PreferredWindowStartLocal: "19:00",
+                PreferredWindowEndLocal: "21:00"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, dailyHabitResp.StatusCode);
+        var dailyHabit = (await dailyHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var weeklyHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Strength Training",
+                CadenceType: HabitCadenceType.TimesPerWeek,
+                TimesPerWeekTarget: 2,
+                EstimatedMinutes: 45,
+                PreferredWindowStartLocal: "18:00",
+                PreferredWindowEndLocal: "20:00"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, weeklyHabitResp.StatusCode);
+        var weeklyHabit = (await weeklyHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var mutedHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Muted Stretch",
+                CadenceType: HabitCadenceType.Daily,
+                EstimatedMinutes: 15,
+                IsMutedForPush: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, mutedHabitResp.StatusCode);
+        var mutedHabit = (await mutedHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var reconciledHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Pre-logged Breathwork",
+                CadenceType: HabitCadenceType.Daily,
+                EstimatedMinutes: 15
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, reconciledHabitResp.StatusCode);
+        var reconciledHabit = (await reconciledHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var graceHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Grace Check",
+                CadenceType: HabitCadenceType.Daily,
+                EstimatedMinutes: 15
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, graceHabitResp.StatusCode);
+        var graceHabit = (await graceHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var goalResp = await _client.PostAsJsonAsync(
+            "/api/goals",
+            new UpsertGoalRequest(Title: "Read Philosophy")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, goalResp.StatusCode);
+        var goal = (await goalResp.Content.ReadFromJsonAsync<GoalDto>())!;
+
+        var msResp = await _client.PostAsJsonAsync(
+            $"/api/goals/{goal.Id}/milestones",
+            new UpsertGoalMilestoneRequest(Title: "Finish Chapter 1", EstimatedMinutes: 30)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, msResp.StatusCode);
+        var milestone = (await msResp.Content.ReadFromJsonAsync<GoalMilestoneDto>())!;
+
+        var today = await GetUserTodayAsync(_client);
+        var nowUtc = new DateTimeOffset(
+            today.Year,
+            today.Month,
+            today.Day,
+            12,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+
+        // Overdue confirmed blocks (60m and 45m overdue > 30m grace)
+        var dailyBlock = await CreateBlockAsync(
+            _client,
+            "Evening Reading",
+            nowUtc.AddMinutes(-90),
+            nowUtc.AddMinutes(-60),
+            dailyHabit.Id
+        );
+        var weeklyBlock = await CreateBlockAsync(
+            _client,
+            "Strength Training",
+            nowUtc.AddMinutes(-90),
+            nowUtc.AddMinutes(-45),
+            weeklyHabit.Id
+        );
+        var graceBlock = await CreateBlockAsync(
+            _client,
+            "Grace Check",
+            nowUtc.AddMinutes(-30),
+            nowUtc.AddMinutes(-15),
+            graceHabit.Id
+        );
+        var tooOldBlock = await CreateBlockAsync(
+            _client,
+            "Yesterday Forgotten",
+            nowUtc.AddHours(-14),
+            nowUtc.AddHours(-13),
+            dailyHabit.Id
+        );
+        var mutedBlock = await CreateBlockAsync(
+            _client,
+            "Muted Stretch",
+            nowUtc.AddMinutes(-75),
+            nowUtc.AddMinutes(-60),
+            mutedHabit.Id
+        );
+        var proposedBlock = await CreateBlockAsync(
+            _client,
+            "Unconfirmed Draft",
+            nowUtc.AddMinutes(-90),
+            nowUtc.AddMinutes(-60),
+            dailyHabit.Id
+        );
+        var preLoggedBlock = await CreateBlockAsync(
+            _client,
+            "Pre-logged Breathwork",
+            nowUtc.AddMinutes(-75),
+            nowUtc.AddMinutes(-60),
+            reconciledHabit.Id
+        );
+
+        var habitLoggedViaTodayBlock = await CreateBlockAsync(
+            _client,
+            "Evening Reading Direct Log",
+            nowUtc.AddMinutes(-50),
+            nowUtc.AddMinutes(-35),
+            dailyHabit.Id
+        );
+
+        var msBlockResp = await _client.PostAsJsonAsync(
+            "/api/schedule/blocks",
+            new CreateOrUpdateBlockRequest(
+                "Read Philosophy: Finish Chapter 1",
+                nowUtc.AddHours(2),
+                nowUtc.AddHours(2).AddMinutes(30),
+                GoalMilestoneId: milestone.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, msBlockResp.StatusCode);
+        var msBlock = (await msBlockResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+
+        var confirmResp = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest(
+                BlockIds:
+                [
+                    dailyBlock.Id,
+                    weeklyBlock.Id,
+                    graceBlock.Id,
+                    tooOldBlock.Id,
+                    mutedBlock.Id,
+                    preLoggedBlock.Id,
+                    habitLoggedViaTodayBlock.Id,
+                    msBlock.Id,
+                ],
+                SyncToGoogleCalendar: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, confirmResp.StatusCode);
+        var confirmedSchedule = (await confirmResp.Content.ReadFromJsonAsync<DayScheduleDto>())!;
+        var syncedWeeklyBlock = confirmedSchedule.Blocks.First(b => b.Id == weeklyBlock.Id);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(syncedWeeklyBlock.ExternalGoogleEventId));
+
+        // 1. Toggling milestone complete immediately marks its scheduled block Completed
+        var toggleMsResp = await _client.PostAsJsonAsync(
+            $"/api/goals/milestones/{milestone.Id}/toggle",
+            new { }
+        );
+        Assert.AreEqual(HttpStatusCode.OK, toggleMsResp.StatusCode);
+        var afterMsSched = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.AreEqual(
+            ScheduledBlockStatus.Completed,
+            afterMsSched.Blocks.First(b => b.Id == msBlock.Id).Status
+        );
+
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var proposedEntity = await db.ScheduledBlocks.FirstAsync(b =>
+                b.UserId == auth.Id && b.Id == proposedBlock.Id
+            );
+            proposedEntity.Status = ScheduledBlockStatus.Proposed;
+
+            db.HabitLogs.Add(
+                new App.Data.Entities.HabitLog
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = auth.Id,
+                    HabitId = reconciledHabit.Id,
+                    LocalDate = today,
+                    Status = HabitLogStatus.Full,
+                    CompletedAtUtc = nowUtc.AddMinutes(-50),
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        // Keep proposedBlock strictly Proposed
+        var beforePassSched = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.AreEqual(
+            ScheduledBlockStatus.Proposed,
+            beforePassSched.Blocks.First(b => b.Id == proposedBlock.Id).Status
+        );
+
+        var delExtraResp = await _client.DeleteAsync(
+            $"/api/schedule/blocks/{habitLoggedViaTodayBlock.Id}"
+        );
+        Assert.AreEqual(HttpStatusCode.NoContent, delExtraResp.StatusCode);
+
+        // 3. First reminder pass -> sends reminders ONLY for dailyBlock and weeklyBlock; auto-reconciles preLoggedBlock
+        using (var scope1 = _factory.Services.CreateScope())
+        {
+            var sched = scope1.ServiceProvider.GetRequiredService<IScheduleService>();
+            var pass1 = await sched.RunOverdueBlockReminderPassAsync(nowUtc);
+            Assert.IsGreaterThanOrEqualTo(1, pass1.UsersEvaluated);
+            Assert.AreEqual(1, pass1.BlocksAutoReconciled);
+            Assert.AreEqual(3, pass1.OverdueBlocksFound); // daily, weekly, muted (muted doesn't send push)
+            Assert.AreEqual(2, pass1.RemindersSent);
+
+            // Second pass 5 minutes later deduplicates identically
+            var pass2 = await sched.RunOverdueBlockReminderPassAsync(nowUtc.AddMinutes(5));
+            Assert.AreEqual(0, pass2.RemindersSent);
+        }
+
+        var feed = (await _client.GetFromJsonAsync<NotificationFeedDto>("/api/notifications"))!;
+        var dailyNotif = feed.Items.FirstOrDefault(n =>
+            n.ActionUrl == $"/schedule?date={today:yyyy-MM-dd}&block={dailyBlock.Id}"
+        );
+        var weeklyNotif = feed.Items.FirstOrDefault(n =>
+            n.ActionUrl == $"/schedule?date={today:yyyy-MM-dd}&block={weeklyBlock.Id}"
+        );
+        Assert.IsNotNull(dailyNotif);
+        Assert.IsNotNull(weeklyNotif);
+        StringAssert.Contains(dailyNotif.Body, "later today");
+        StringAssert.Contains(weeklyNotif.Body, "later this week");
+        Assert.IsNull(
+            feed.Items.FirstOrDefault(n =>
+                n.Title.Contains("Muted Stretch", StringComparison.Ordinal)
+            )
+        );
+
+        // Verify auto-reconciled block is now Completed
+        var postPassSched = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.AreEqual(
+            ScheduledBlockStatus.Completed,
+            postPassSched.Blocks.First(b => b.Id == preLoggedBlock.Id).Status
+        );
+
+        // 4. Smart reschedule weeklyBlock for LaterThisWeek -> lands on future day in preferred window & updates Google Calendar
+        _factory.FakeGoogleClient.UpsertedEvents.Clear();
+        var rescheduleResp = await _client.PostAsJsonAsync(
+            $"/api/schedule/blocks/{weeklyBlock.Id}/reschedule",
+            new RescheduleBlockRequest(Scope: RescheduleBlockScope.LaterThisWeek)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, rescheduleResp.StatusCode);
+        var rescheduledWeekly = (
+            await rescheduleResp.Content.ReadFromJsonAsync<ScheduledBlockDto>()
+        )!;
+        Assert.AreEqual(today.AddDays(1), rescheduledWeekly.LocalDate);
+        Assert.AreEqual(18, rescheduledWeekly.StartUtc.Hour);
+        Assert.AreEqual(ScheduledBlockStatus.Synced, rescheduledWeekly.Status);
+        Assert.AreEqual(HabitCadenceType.TimesPerWeek, rescheduledWeekly.HabitCadenceType);
+        Assert.IsTrue(
+            _factory.FakeGoogleClient.UpsertedEvents.Any(u =>
+                u.Input.ExistingEventId == syncedWeeklyBlock.ExternalGoogleEventId
+                && u.Input.StartUtc == rescheduledWeekly.StartUtc
+            )
+        );
+
+        // Missing the NEWLY rescheduled EndUtc generates a fresh reminder
+        using (var scope2 = _factory.Services.CreateScope())
+        {
+            var sched = scope2.ServiceProvider.GetRequiredService<IScheduleService>();
+            var pass3 = await sched.RunOverdueBlockReminderPassAsync(
+                rescheduledWeekly.EndUtc.AddMinutes(35)
+            );
+            Assert.IsGreaterThanOrEqualTo(1, pass3.RemindersSent);
+        }
+
+        // 5. Complete dailyBlock via schedule complete endpoint -> marks block Completed and logs HabitLog Full
+        var completeResp = await _client.PostAsJsonAsync(
+            $"/api/schedule/blocks/{dailyBlock.Id}/complete",
+            new CompleteScheduledBlockRequest(AsMinimumViable: false)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, completeResp.StatusCode);
+        var completedDaily = (await completeResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+        Assert.AreEqual(ScheduledBlockStatus.Completed, completedDaily.Status);
+
+        var updatedDailyHabit = (
+            await _client.GetFromJsonAsync<HabitDto>($"/api/habits/{dailyHabit.Id}")
+        )!;
+        Assert.AreEqual(HabitLogStatus.Full, updatedDailyHabit.Adherence.TodayLog?.Status);
+
+        // 6. Logging a habit directly on Today immediately marks any remaining active block for that habit+date Completed
+        var activeCheckBlock = await CreateBlockAsync(
+            _client,
+            "Evening Reading Check",
+            nowUtc.AddHours(6),
+            nowUtc.AddHours(6).AddMinutes(30),
+            graceHabit.Id
+        );
+        var graceLogResp = await _client.PostAsJsonAsync(
+            $"/api/habits/{graceHabit.Id}/logs",
+            new RecordHabitLogRequest(LocalDate: today, Status: HabitLogStatus.Full)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, graceLogResp.StatusCode);
+
+        var afterGraceLogSched = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.AreEqual(
+            ScheduledBlockStatus.Completed,
+            afterGraceLogSched.Blocks.First(b => b.Id == activeCheckBlock.Id).Status
+        );
+    }
+
+    [TestMethod]
+    public async Task TwoWayGoogleSync_PullsMovedAndResizedBlocks_HandlesOutOfWindowMoves_AndSkipsDeletedEvents()
+    {
+        var auth = await RegisterAndAuthorizeAsync(_client, "twoway@example.com", "twowayuser");
+
+        var startResp = await _client.PostAsJsonAsync("/api/calendar/google/start", new { });
+        Assert.AreEqual(HttpStatusCode.OK, startResp.StatusCode);
+        var startDto = await startResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>();
+        var state = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(startDto!.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var cbResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=twoway-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, cbResp.StatusCode);
+
+        var prefsResp = await _client.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(
+                TimeZoneId: "America/Denver",
+                ActiveDayStartLocal: "07:00",
+                ActiveDayEndLocal: "22:00"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefsResp.StatusCode);
+
+        var habitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(Title: "Climb Session", EstimatedMinutes: 60)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, habitResp.StatusCode);
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var today = await GetUserTodayAsync(_client);
+        var day1 = today.AddDays(1);
+        var baseStart = new DateTimeOffset(
+            day1.Year,
+            day1.Month,
+            day1.Day,
+            16,
+            0,
+            0,
+            TimeSpan.Zero
+        ); // 9:00 AM Denver
+
+        // Create 5 blocks:
+        // 1) movedToConflictBlock: moved + resized onto a primary calendar meeting -> triggers conflict, then moved to free slot -> clears conflict
+        // 2) movedAndStaleTitleBlock: moved in Google AND still has stale title in Google -> keeps new time AND pushes Coach title with new time
+        // 3) movedOutOfWindowBlock: dragged to +21 days out (omitted from 15-day ListEventsAsync, returned by GetCoachEventAsync)
+        // 4) deletedInGoogleBlock: deleted in Google (missing from list + GetCoachEventAsync returns null -> Skipped & unlinked)
+        // 5) completedBlock: already Completed -> untouched even if moved/deleted in Google
+        var movedToConflictBlock = await CreateBlockAsync(
+            _client,
+            "Climb Session",
+            baseStart,
+            baseStart.AddHours(1),
+            habit.Id
+        );
+        var movedAndStaleTitleBlock = await CreateBlockAsync(
+            _client,
+            "Old Block Name",
+            baseStart.AddHours(2),
+            baseStart.AddHours(3),
+            habit.Id
+        );
+        var movedOutOfWindowBlock = await CreateBlockAsync(
+            _client,
+            "Future Climb",
+            baseStart.AddHours(4),
+            baseStart.AddHours(5),
+            habit.Id
+        );
+        var deletedInGoogleBlock = await CreateBlockAsync(
+            _client,
+            "Cancelled Climb",
+            baseStart.AddHours(6),
+            baseStart.AddHours(7),
+            habit.Id
+        );
+        var completedBlock = await CreateBlockAsync(
+            _client,
+            "Done Earlier",
+            baseStart.AddHours(8),
+            baseStart.AddHours(9),
+            habit.Id
+        );
+
+        var confirmResp = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest(
+                BlockIds:
+                [
+                    movedToConflictBlock.Id,
+                    movedAndStaleTitleBlock.Id,
+                    movedOutOfWindowBlock.Id,
+                    deletedInGoogleBlock.Id,
+                    completedBlock.Id,
+                ],
+                SyncToGoogleCalendar: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, confirmResp.StatusCode);
+
+        var confirmedSched = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={day1:yyyy-MM-dd}&days=1"
+            )
+        )!;
+
+        var ev1Id = confirmedSched
+            .Blocks.First(b => b.Id == movedToConflictBlock.Id)
+            .ExternalGoogleEventId!;
+        var ev2Id = confirmedSched
+            .Blocks.First(b => b.Id == movedAndStaleTitleBlock.Id)
+            .ExternalGoogleEventId!;
+        var ev3Id = confirmedSched
+            .Blocks.First(b => b.Id == movedOutOfWindowBlock.Id)
+            .ExternalGoogleEventId!;
+        var ev4Id = confirmedSched
+            .Blocks.First(b => b.Id == deletedInGoogleBlock.Id)
+            .ExternalGoogleEventId!;
+        var ev5Id = confirmedSched
+            .Blocks.First(b => b.Id == completedBlock.Id)
+            .ExternalGoogleEventId!;
+
+        // Rename block 2 directly in DB without pushing to Google so Google still holds stale summary
+        // and mark block 5 Completed in DB
+        using (var dbScope = _factory.Services.CreateScope())
+        {
+            var db = dbScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var b2 = await db.ScheduledBlocks.FirstAsync(b =>
+                b.UserId == auth.Id && b.Id == movedAndStaleTitleBlock.Id
+            );
+            b2.Title = "Renamed In Coach";
+
+            var b5 = await db.ScheduledBlocks.FirstAsync(b =>
+                b.UserId == auth.Id && b.Id == completedBlock.Id
+            );
+            b5.Status = ScheduledBlockStatus.Completed;
+            await db.SaveChangesAsync();
+        }
+
+        // Primary calendar has meeting at day2 17:00-18:00Z
+        var day2 = day1.AddDays(1);
+        var primaryBusyStart = new DateTimeOffset(
+            day2.Year,
+            day2.Month,
+            day2.Day,
+            17,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+        var primaryBusyEnd = primaryBusyStart.AddHours(1);
+        _factory.FakeGoogleClient.EventsByCalendarId["primary"] =
+        [
+            new GoogleExternalEventItem(
+                "primary-busy-1",
+                "primary",
+                "Client Meeting",
+                primaryBusyStart,
+                primaryBusyEnd,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+
+        // 1) Simulate moves/resizes + out-of-window move + deletion in Google Calendar
+        var moved1Start = primaryBusyStart.AddMinutes(15); // overlaps Client Meeting!
+        var moved1End = moved1Start.AddMinutes(90); // resized from 60m -> 90m
+        var moved2Start = baseStart.AddDays(2).AddHours(1);
+        var moved2End = moved2Start.AddMinutes(45);
+        var outOfWindowStart = new DateTimeOffset(
+            today.AddDays(21).Year,
+            today.AddDays(21).Month,
+            today.AddDays(21).Day,
+            19,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+        var outOfWindowEnd = outOfWindowStart.AddMinutes(75);
+        var movedCompletedStart = baseStart.AddDays(3);
+        var movedCompletedEnd = movedCompletedStart.AddHours(1);
+
+        _factory.FakeGoogleClient.EventsByCalendarId["coach-sub-cal-123"] =
+        [
+            new GoogleExternalEventItem(
+                ev1Id,
+                "coach-sub-cal-123",
+                "Climb Session",
+                moved1Start,
+                moved1End,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+            new GoogleExternalEventItem(
+                ev2Id,
+                "coach-sub-cal-123",
+                "Old Block Name",
+                moved2Start,
+                moved2End,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+            new GoogleExternalEventItem(
+                ev5Id,
+                "coach-sub-cal-123",
+                "Done Earlier",
+                movedCompletedStart,
+                movedCompletedEnd,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+
+        // Ev3 is outside 15-day list window -> omitted from ListEventsAsync, returned by GetCoachEventAsync
+        _factory.FakeGoogleClient.CoachEventsById[ev3Id] = new GoogleExternalEventItem(
+            ev3Id,
+            "coach-sub-cal-123",
+            "Future Climb",
+            outOfWindowStart,
+            outOfWindowEnd,
+            false,
+            ExternalEventBusyState.Busy
+        );
+        // Ev4 deleted in Google -> omitted from ListEventsAsync and GetCoachEventAsync returns null
+        _factory.FakeGoogleClient.DeletedCoachEventIds.Add(ev4Id);
+
+        _factory.FakeGoogleClient.UpsertedEvents.Clear();
+
+        var sync1Resp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, sync1Resp.StatusCode);
+        var sync1 = (await sync1Resp.Content.ReadFromJsonAsync<CalendarSyncResultDto>())!;
+
+        Assert.AreEqual(3, sync1.BlocksUpdatedFromGoogle);
+        Assert.AreEqual(1, sync1.BlocksRemovedFromGoogle);
+        Assert.IsGreaterThanOrEqualTo(1, sync1.ConflictsDetected);
+
+        // Verify block states in DB directly for full date range (including +21d)
+        using (var verifyScope = _factory.Services.CreateScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var blocks = await db
+                .ScheduledBlocks.AsNoTracking()
+                .Where(b => b.UserId == auth.Id)
+                .ToListAsync();
+
+            var updated1 = blocks.First(b => b.Id == movedToConflictBlock.Id);
+            Assert.AreEqual(moved1Start, updated1.StartUtc);
+            Assert.AreEqual(moved1End, updated1.EndUtc);
+            Assert.AreEqual(day2, updated1.LocalDate);
+            Assert.IsTrue(updated1.HasConflict);
+            Assert.AreEqual(ScheduledBlockStatus.ConflictDetected, updated1.Status);
+
+            var updated2 = blocks.First(b => b.Id == movedAndStaleTitleBlock.Id);
+            Assert.AreEqual("Renamed In Coach", updated2.Title);
+            Assert.AreEqual(moved2Start, updated2.StartUtc);
+            Assert.AreEqual(moved2End, updated2.EndUtc);
+
+            // Title push for block 2 must preserve moved2Start/moved2End!
+            Assert.IsTrue(
+                _factory.FakeGoogleClient.UpsertedEvents.Any(u =>
+                    u.Input.ExistingEventId == ev2Id
+                    && u.Input.Summary == "Renamed In Coach"
+                    && u.Input.StartUtc == moved2Start
+                    && u.Input.EndUtc == moved2End
+                )
+            );
+
+            var updated3 = blocks.First(b => b.Id == movedOutOfWindowBlock.Id);
+            Assert.AreEqual(today.AddDays(21), updated3.LocalDate);
+            Assert.AreEqual(outOfWindowStart, updated3.StartUtc);
+            Assert.AreEqual(outOfWindowEnd, updated3.EndUtc);
+            Assert.AreEqual(ev3Id, updated3.ExternalGoogleEventId);
+            Assert.AreEqual(ScheduledBlockStatus.Synced, updated3.Status);
+
+            var removed4 = blocks.First(b => b.Id == deletedInGoogleBlock.Id);
+            Assert.IsNull(removed4.ExternalGoogleEventId);
+            Assert.AreEqual(ScheduledBlockStatus.Skipped, removed4.Status);
+            Assert.IsFalse(removed4.HasConflict);
+
+            // Ev4 must NOT have been recreated when deleted in Google
+            Assert.IsFalse(
+                _factory.FakeGoogleClient.UpsertedEvents.Any(u =>
+                    u.Input.Summary == "Cancelled Climb"
+                )
+            );
+
+            var untouched5 = blocks.First(b => b.Id == completedBlock.Id);
+            Assert.AreEqual(ScheduledBlockStatus.Completed, untouched5.Status);
+            Assert.AreEqual(baseStart.AddHours(8), untouched5.StartUtc);
+        }
+
+        // 2) Now drag block 1 off the conflict to a free slot in Google -> conflict clears cleanly
+        var freeStart = primaryBusyEnd.AddHours(1);
+        var freeEnd = freeStart.AddMinutes(90);
+        _factory.FakeGoogleClient.EventsByCalendarId["coach-sub-cal-123"] =
+        [
+            new GoogleExternalEventItem(
+                ev1Id,
+                "coach-sub-cal-123",
+                "Climb Session",
+                freeStart,
+                freeEnd,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+            new GoogleExternalEventItem(
+                ev2Id,
+                "coach-sub-cal-123",
+                "Renamed In Coach",
+                moved2Start,
+                moved2End,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+            new GoogleExternalEventItem(
+                ev5Id,
+                "coach-sub-cal-123",
+                "Done Earlier",
+                movedCompletedStart,
+                movedCompletedEnd,
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+
+        var sync2Resp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, sync2Resp.StatusCode);
+        var sync2 = (await sync2Resp.Content.ReadFromJsonAsync<CalendarSyncResultDto>())!;
+
+        Assert.AreEqual(1, sync2.BlocksUpdatedFromGoogle);
+        Assert.AreEqual(0, sync2.BlocksRemovedFromGoogle);
+        Assert.AreEqual(0, sync2.ConflictsDetected);
+
+        var schedDay2 = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={day2:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        var clearedBlock1 = schedDay2.Blocks.First(b => b.Id == movedToConflictBlock.Id);
+        Assert.AreEqual(freeStart, clearedBlock1.StartUtc);
+        Assert.AreEqual(freeEnd, clearedBlock1.EndUtc);
+        Assert.IsFalse(clearedBlock1.HasConflict);
+        Assert.AreEqual(ScheduledBlockStatus.Synced, clearedBlock1.Status);
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,
@@ -1091,6 +2107,8 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
     private sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
     {
         public List<string> UpsertCalendarIds { get; } = [];
+        public List<(string CalendarId, GoogleCalendarEventInput Input)> UpsertedEvents { get; } =
+        [];
 
         public IReadOnlyList<GoogleCalendarListItemDto> Calendars { get; set; } =
         [
@@ -1102,6 +2120,10 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
             string,
             IReadOnlyList<GoogleExternalEventItem>
         > EventsByCalendarId { get; } = [];
+
+        public Dictionary<string, GoogleExternalEventItem> CoachEventsById { get; } = [];
+
+        public HashSet<string> DeletedCoachEventIds { get; } = new(StringComparer.Ordinal);
 
         public string BuildAuthorizationUrl(string redirectUri, string stateToken) =>
             $"https://accounts.google.com/o/oauth2/v2/auth?client_id=test&redirect_uri={Uri.EscapeDataString(redirectUri)}&state={Uri.EscapeDataString(stateToken)}";
@@ -1166,6 +2188,23 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
                 EventsByCalendarId.TryGetValue(calendarId, out var events) ? events : []
             );
 
+        public Task<GoogleExternalEventItem?> GetCoachEventAsync(
+            string accessToken,
+            string coachCalendarId,
+            string externalEventId,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (DeletedCoachEventIds.Contains(externalEventId))
+            {
+                return Task.FromResult<GoogleExternalEventItem?>(null);
+            }
+
+            return Task.FromResult(
+                CoachEventsById.TryGetValue(externalEventId, out var ev) ? ev : null
+            );
+        }
+
         public Task<string> UpsertCoachEventAsync(
             string accessToken,
             string coachCalendarId,
@@ -1174,7 +2213,19 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         )
         {
             UpsertCalendarIds.Add(coachCalendarId);
-            return Task.FromResult(input.ExistingEventId ?? $"gevt_{Guid.NewGuid():N}");
+            UpsertedEvents.Add((coachCalendarId, input));
+            var id = input.ExistingEventId ?? $"gevt_{Guid.NewGuid():N}";
+            DeletedCoachEventIds.Remove(id);
+            CoachEventsById[id] = new GoogleExternalEventItem(
+                id,
+                coachCalendarId,
+                input.Summary,
+                input.StartUtc,
+                input.EndUtc,
+                false,
+                ExternalEventBusyState.Busy
+            );
+            return Task.FromResult(id);
         }
 
         public Task DeleteCoachEventAsync(
@@ -1182,7 +2233,12 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
             string coachCalendarId,
             string externalEventId,
             CancellationToken cancellationToken = default
-        ) => Task.CompletedTask;
+        )
+        {
+            CoachEventsById.Remove(externalEventId);
+            DeletedCoachEventIds.Add(externalEventId);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeIcsFeedClient : IIcsFeedClient

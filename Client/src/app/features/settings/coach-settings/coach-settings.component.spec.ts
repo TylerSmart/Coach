@@ -41,6 +41,8 @@ describe('CoachSettingsComponent', () => {
     enableAutoProposePush: true,
     lastAutoProposedLocalDate: '2026-12-23',
     lastAutoProposedAtUtc: '2026-12-23T14:05:00Z',
+    enableOverdueBlockReminders: true,
+    overdueBlockGraceMinutes: 45,
   };
 
   beforeEach(async () => {
@@ -136,6 +138,32 @@ describe('CoachSettingsComponent', () => {
         autoProposeScheduleEnabled: true,
         autoProposeHorizonDays: 5,
         enableAutoProposePush: false,
+        enableOverdueBlockReminders: true,
+        overdueBlockGraceMinutes: 45,
+      }),
+    );
+  });
+
+  it('toggles overdue block reminder delay selector and saves updated overdue reminder settings', () => {
+    const graceSelect = fixture.nativeElement.querySelector(
+      '[data-testid="overdue-grace-minutes-select"]',
+    );
+    expect(graceSelect).toBeTruthy();
+
+    component['form'].controls.enableOverdueBlockReminders.setValue(false);
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="overdue-grace-minutes-select"]'),
+    ).toBeNull();
+
+    component['form'].controls.enableOverdueBlockReminders.setValue(true);
+    component['form'].controls.overdueBlockGraceMinutes.setValue(60);
+    component['save']();
+
+    expect(mockPrefsService.updatePreferences).toHaveBeenCalledWith(
+      expect.objectContaining({
+        enableOverdueBlockReminders: true,
+        overdueBlockGraceMinutes: 60,
       }),
     );
   });

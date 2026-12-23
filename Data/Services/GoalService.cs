@@ -10,7 +10,8 @@ namespace App.Data.Services;
 public sealed class GoalService(
     AppDbContext dbContext,
     ICoachPreferencesService preferencesService,
-    ICoachRealtimeNotifier realtimeNotifier
+    ICoachRealtimeNotifier realtimeNotifier,
+    ICoachCalendarEventSyncer calendarEventSyncer
 ) : IGoalService
 {
     public async Task<IReadOnlyList<GoalDto>> GetGoalsAsync(
@@ -157,6 +158,8 @@ public sealed class GoalService(
 
         await ValidateLifeAreaOwnershipAsync(userId, request.LifeAreaId, cancellationToken);
 
+        var previousTitle = entity.Title;
+
         entity.LifeAreaId = request.LifeAreaId;
         entity.Title = title;
         entity.Description = TrimOrNull(request.Description);
@@ -173,6 +176,18 @@ public sealed class GoalService(
             request.ConflictCalendarIds
         );
 
+        var renamedBlocks = await PropagateGoalRenameToBlocksAsync(
+            userId,
+            entity.Id,
+            previousTitle,
+            title,
+            cancellationToken
+        );
+        if (renamedBlocks.Count > 0)
+        {
+            await calendarEventSyncer.SyncBlocksAsync(userId, renamedBlocks, cancellationToken);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await realtimeNotifier.NotifyUserAsync(
@@ -181,6 +196,16 @@ public sealed class GoalService(
             new { entity.Id },
             cancellationToken
         );
+
+        if (renamedBlocks.Count > 0)
+        {
+            await realtimeNotifier.NotifyUserAsync(
+                userId,
+                CoachRealtimeEvents.ScheduleUpdated,
+                new { Reason = "GoalRenamed", GoalId = entity.Id },
+                cancellationToken
+            );
+        }
 
         return await GetGoalByIdAsync(userId, entity.Id, cancellationToken);
     }
@@ -331,16 +356,36 @@ public sealed class GoalService(
             );
         }
 
+        var previousTitle = milestone.Title;
+
         milestone.Title = title;
         milestone.Notes = TrimOrNull(request.Notes);
         milestone.DueDate = request.DueDate;
         milestone.EstimatedMinutes = request.EstimatedMinutes;
         milestone.SortOrder = request.SortOrder;
 
+        var wasCompleted = milestone.IsCompleted;
         if (milestone.IsCompleted != request.IsCompleted)
         {
             milestone.IsCompleted = request.IsCompleted;
             milestone.CompletedAtUtc = request.IsCompleted ? DateTimeOffset.UtcNow : null;
+        }
+
+        var completedBlocksUpdated =
+            !wasCompleted
+            && milestone.IsCompleted
+            && await MarkMilestoneBlocksCompletedAsync(userId, milestone.Id, cancellationToken);
+
+        var renamedBlocks = await PropagateMilestoneRenameToBlocksAsync(
+            userId,
+            milestone,
+            previousTitle,
+            title,
+            cancellationToken
+        );
+        if (renamedBlocks.Count > 0)
+        {
+            await calendarEventSyncer.SyncBlocksAsync(userId, renamedBlocks, cancellationToken);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -352,7 +397,105 @@ public sealed class GoalService(
             cancellationToken
         );
 
+        if (renamedBlocks.Count > 0 || completedBlocksUpdated)
+        {
+            await realtimeNotifier.NotifyUserAsync(
+                userId,
+                CoachRealtimeEvents.ScheduleUpdated,
+                new
+                {
+                    Reason = renamedBlocks.Count > 0 ? "MilestoneRenamed" : "MilestoneCompleted",
+                    GoalId = goalId,
+                    MilestoneId = milestoneId,
+                },
+                cancellationToken
+            );
+        }
+
         return MapMilestoneDto(milestone);
+    }
+
+    private async Task<List<ScheduledBlock>> PropagateGoalRenameToBlocksAsync(
+        Guid userId,
+        Guid goalId,
+        string previousTitle,
+        string newTitle,
+        CancellationToken cancellationToken
+    )
+    {
+        if (string.Equals(previousTitle, newTitle, StringComparison.Ordinal))
+        {
+            return [];
+        }
+
+        var activeMilestoneBlocks = await dbContext
+            .ScheduledBlocks.Include(b => b.GoalMilestone)
+            .Where(b =>
+                b.UserId == userId
+                && b.GoalMilestoneId != null
+                && b.GoalMilestone!.GoalId == goalId
+                && b.Status != ScheduledBlockStatus.Completed
+                && b.Status != ScheduledBlockStatus.Skipped
+            )
+            .ToListAsync(cancellationToken);
+
+        List<ScheduledBlock> renamed = [];
+        foreach (var block in activeMilestoneBlocks)
+        {
+            var msTitle = block.GoalMilestone!.Title;
+            var expectedOldTitle = $"{previousTitle}: {msTitle}";
+            if (string.Equals(block.Title, expectedOldTitle, StringComparison.Ordinal))
+            {
+                block.Title = $"{newTitle}: {msTitle}";
+                renamed.Add(block);
+            }
+        }
+
+        return renamed;
+    }
+
+    private async Task<List<ScheduledBlock>> PropagateMilestoneRenameToBlocksAsync(
+        Guid userId,
+        GoalMilestone milestone,
+        string previousTitle,
+        string newTitle,
+        CancellationToken cancellationToken
+    )
+    {
+        if (string.Equals(previousTitle, newTitle, StringComparison.Ordinal))
+        {
+            return [];
+        }
+
+        var activeBlocks = await dbContext
+            .ScheduledBlocks.Where(b =>
+                b.UserId == userId
+                && b.GoalMilestoneId == milestone.Id
+                && b.Status != ScheduledBlockStatus.Completed
+                && b.Status != ScheduledBlockStatus.Skipped
+            )
+            .ToListAsync(cancellationToken);
+
+        var goalTitle = milestone.Goal.Title;
+        var expectedOldFormatted = $"{goalTitle}: {previousTitle}";
+        var newFormatted = $"{goalTitle}: {newTitle}";
+
+        List<ScheduledBlock> renamed = [];
+        foreach (var block in activeBlocks)
+        {
+            if (string.Equals(block.Title, expectedOldFormatted, StringComparison.Ordinal))
+            {
+                block.Title = newFormatted;
+                renamed.Add(block);
+            }
+            else if (string.Equals(block.Title, previousTitle, StringComparison.Ordinal))
+            {
+                block.Title = newTitle;
+                renamed.Add(block);
+            }
+        }
+
+        return renamed;
     }
 
     public async Task<GoalMilestoneDto?> ToggleMilestoneAsync(
@@ -376,9 +519,15 @@ public sealed class GoalService(
             throw new ForbiddenException("You do not have permission to update this milestone.");
         }
 
+        var wasCompleted = milestone.IsCompleted;
         var next = isCompleted ?? !milestone.IsCompleted;
         milestone.IsCompleted = next;
         milestone.CompletedAtUtc = next ? DateTimeOffset.UtcNow : null;
+
+        var completedBlocksUpdated =
+            !wasCompleted
+            && next
+            && await MarkMilestoneBlocksCompletedAsync(userId, milestone.Id, cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -389,7 +538,52 @@ public sealed class GoalService(
             cancellationToken
         );
 
+        if (completedBlocksUpdated)
+        {
+            await realtimeNotifier.NotifyUserAsync(
+                userId,
+                CoachRealtimeEvents.ScheduleUpdated,
+                new
+                {
+                    Reason = "MilestoneCompleted",
+                    GoalId = milestone.GoalId,
+                    MilestoneId = milestone.Id,
+                },
+                cancellationToken
+            );
+        }
+
         return MapMilestoneDto(milestone);
+    }
+
+    private async Task<bool> MarkMilestoneBlocksCompletedAsync(
+        Guid userId,
+        Guid milestoneId,
+        CancellationToken cancellationToken
+    )
+    {
+        var activeBlocks = await dbContext
+            .ScheduledBlocks.Where(b =>
+                b.UserId == userId
+                && b.GoalMilestoneId == milestoneId
+                && b.Status != ScheduledBlockStatus.Completed
+                && b.Status != ScheduledBlockStatus.Skipped
+            )
+            .ToListAsync(cancellationToken);
+
+        if (activeBlocks.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var block in activeBlocks)
+        {
+            block.Status = ScheduledBlockStatus.Completed;
+            block.HasConflict = false;
+            block.ConflictReason = null;
+        }
+
+        return true;
     }
 
     public async Task<bool> DeleteMilestoneAsync(

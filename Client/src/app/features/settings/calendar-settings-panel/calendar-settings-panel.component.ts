@@ -174,11 +174,14 @@ export class CalendarSettingsPanelComponent implements OnInit {
       next: (res) => {
         this.isSyncing.set(false);
         this.loadData(false);
-        this.snackBar.open(
-          `Synced ${res.syncedGoogleEvents + res.syncedIcsEvents} event(s).`,
-          'Close',
-          { duration: 3000 },
-        );
+        const parts = [`Synced ${res.syncedGoogleEvents + res.syncedIcsEvents} event(s).`];
+        if (res.blocksUpdatedFromGoogle) {
+          parts.push(`${res.blocksUpdatedFromGoogle} block(s) updated from Google.`);
+        }
+        if (res.blocksRemovedFromGoogle) {
+          parts.push(`${res.blocksRemovedFromGoogle} deleted in Google marked skipped.`);
+        }
+        this.snackBar.open(parts.join(' '), 'Close', { duration: 3500 });
       },
       error: (err) => {
         this.isSyncing.set(false);

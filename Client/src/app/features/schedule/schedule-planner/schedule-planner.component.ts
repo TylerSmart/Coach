@@ -1,4 +1,14 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -15,6 +25,7 @@ import {
   DayScheduleDto,
   ExternalCalendarEventDto,
   HabitDto,
+  RescheduleBlockScope,
   RoutineStackDto,
   ScheduleAdviceResponseDto,
   ScheduledBlockDto,
@@ -62,12 +73,19 @@ export class SchedulePlannerComponent implements OnInit {
   private readonly realtimeService = inject(CoachRealtimeService);
   private readonly dialog = inject(MatDialog);
   private readonly route = inject(ActivatedRoute);
+  private readonly hostElement = inject(ElementRef<HTMLElement>);
+
+  private readonly daysBoardRef = viewChild<ElementRef<HTMLDivElement>>('daysBoard');
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly schedule = signal<DayScheduleDto | null>(null);
   protected readonly startDate = signal<string>(toDateOnly(new Date()));
   protected readonly viewDays = signal<1 | 7>(1);
+  protected readonly highlightedBlockId = signal<string | null>(null);
+  protected readonly boardCanScroll = signal<boolean>(false);
+  protected readonly boardCanScrollLeft = signal<boolean>(false);
+  protected readonly boardCanScrollRight = signal<boolean>(false);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isWorking = signal<boolean>(false);
   protected readonly loadError = signal<string | null>(null);
@@ -181,6 +199,76 @@ export class SchedulePlannerComponent implements OnInit {
       };
     });
   });
+
+  constructor() {
+    effect((onCleanup) => {
+      const ref = this.daysBoardRef();
+      const days = this.viewDays();
+      this.groupedDays();
+
+      if (days !== 7 || !ref) {
+        this.boardCanScroll.set(false);
+        this.boardCanScrollLeft.set(false);
+        this.boardCanScrollRight.set(false);
+        return;
+      }
+
+      const el = ref.nativeElement;
+      const measure = () => this.updateBoardScrollState(el);
+      measure();
+
+      let rafId: number | null = null;
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          measure();
+        });
+      }
+
+      el.addEventListener('scroll', measure, { passive: true });
+      if (typeof window !== 'undefined') {
+        window.addEventListener('resize', measure, { passive: true });
+      }
+
+      const observer =
+        typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure()) : null;
+      observer?.observe(el);
+
+      onCleanup(() => {
+        if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafId);
+        }
+        el.removeEventListener('scroll', measure);
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('resize', measure);
+        }
+        observer?.disconnect();
+      });
+    });
+
+    effect((onCleanup) => {
+      const targetId = this.highlightedBlockId();
+      this.groupedDays();
+      if (!targetId || typeof requestAnimationFrame !== 'function') {
+        return;
+      }
+
+      const rafId = requestAnimationFrame(() => {
+        const targetEl = this.hostElement.nativeElement.querySelector(
+          `[data-testid="schedule-block-${targetId}"]`,
+        ) as HTMLElement | null;
+        if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+
+      onCleanup(() => {
+        if (typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafId);
+        }
+      });
+    });
+  }
 
   ngOnInit(): void {
     this.applyQueryParams(this.route.snapshot.queryParamMap);
@@ -311,11 +399,17 @@ export class SchedulePlannerComponent implements OnInit {
         this.isWorking.set(false);
         this.loadSchedule(false);
         const total = res.syncedGoogleEvents + res.syncedIcsEvents;
-        this.snackBar.open(
-          `Synced ${total} event(s). ${res.conflictsDetected} conflict(s) detected.`,
-          'Close',
-          { duration: 3500 },
-        );
+        const parts = [
+          `Synced ${total} event(s).`,
+          `${res.conflictsDetected} conflict(s) detected.`,
+        ];
+        if (res.blocksUpdatedFromGoogle) {
+          parts.push(`${res.blocksUpdatedFromGoogle} block(s) updated from Google.`);
+        }
+        if (res.blocksRemovedFromGoogle) {
+          parts.push(`${res.blocksRemovedFromGoogle} deleted in Google marked skipped.`);
+        }
+        this.snackBar.open(parts.join(' '), 'Close', { duration: 4000 });
       },
       error: (err) => {
         this.isWorking.set(false);
@@ -447,6 +541,79 @@ export class SchedulePlannerComponent implements OnInit {
       error: (err) => {
         this.isWorking.set(false);
         this.snackBar.open(err?.error?.detail || 'Could not resolve conflict.', 'Close', {
+          duration: 3500,
+        });
+      },
+    });
+  }
+
+  protected isBlockOverdue(block: ScheduledBlockDto): boolean {
+    if (
+      block.status !== 'Confirmed' &&
+      block.status !== 'Synced' &&
+      block.status !== 'ConflictDetected'
+    ) {
+      return false;
+    }
+    const endMs = new Date(block.endUtc).getTime();
+    return Number.isFinite(endMs) && endMs <= Date.now();
+  }
+
+  protected canRescheduleLaterThisWeek(block: ScheduledBlockDto): boolean {
+    return block.habitCadenceType !== 'Daily';
+  }
+
+  protected completeBlock(block: ScheduledBlockDto, asMinimumViable = false): void {
+    this.isWorking.set(true);
+    this.scheduleService.completeBlock(block.id, { asMinimumViable }).subscribe({
+      next: (updated) => {
+        this.isWorking.set(false);
+        if (this.highlightedBlockId() === block.id) {
+          this.highlightedBlockId.set(null);
+        }
+        this.loadSchedule(false);
+        this.scheduleService.notifyScheduleChanged();
+        this.snackBar.open(`Completed "${updated.title}".`, 'Close', { duration: 3000 });
+      },
+      error: (err) => {
+        this.isWorking.set(false);
+        this.snackBar.open(err?.error?.detail || 'Could not complete block.', 'Close', {
+          duration: 3500,
+        });
+      },
+    });
+  }
+
+  protected rescheduleBlock(
+    block: ScheduledBlockDto,
+    scope: RescheduleBlockScope,
+    shrinkToMinimumViable = false,
+  ): void {
+    this.isWorking.set(true);
+    this.scheduleService.rescheduleBlock(block.id, { scope, shrinkToMinimumViable }).subscribe({
+      next: (updated) => {
+        this.isWorking.set(false);
+        if (this.highlightedBlockId() === block.id) {
+          this.highlightedBlockId.set(null);
+        }
+        const currentEnd = this.schedule()?.endDate;
+        if (
+          updated.localDate < this.startDate() ||
+          (currentEnd && updated.localDate > currentEnd)
+        ) {
+          this.startDate.set(updated.localDate);
+        }
+        this.loadSchedule(false);
+        this.scheduleService.notifyScheduleChanged();
+        this.snackBar.open(
+          `Rescheduled "${updated.title}" to ${updated.localDate} (${this.formatTimeRange(updated.startUtc, updated.endUtc)}).`,
+          'Close',
+          { duration: 3500 },
+        );
+      },
+      error: (err) => {
+        this.isWorking.set(false);
+        this.snackBar.open(err?.error?.detail || 'Could not reschedule block.', 'Close', {
           duration: 3500,
         });
       },
@@ -619,6 +786,27 @@ export class SchedulePlannerComponent implements OnInit {
     });
   }
 
+  protected scrollBoard(direction: -1 | 1): void {
+    const el = this.daysBoardRef()?.nativeElement;
+    if (!el) {
+      return;
+    }
+    const step = Math.max(280, Math.round(el.clientWidth * 0.72));
+    if (typeof el.scrollBy === 'function') {
+      el.scrollBy({ left: direction * step, behavior: 'smooth' });
+    } else {
+      el.scrollLeft += direction * step;
+      this.updateBoardScrollState(el);
+    }
+  }
+
+  private updateBoardScrollState(el: HTMLDivElement): void {
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    this.boardCanScroll.set(maxScroll > 2);
+    this.boardCanScrollLeft.set(el.scrollLeft > 2);
+    this.boardCanScrollRight.set(el.scrollLeft < maxScroll - 2);
+  }
+
   protected formatHm(hm: string): string {
     const match = /^(\d{2}):(\d{2})$/.exec(hm.trim());
     if (!match) {
@@ -645,6 +833,11 @@ export class SchedulePlannerComponent implements OnInit {
     if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && this.startDate() !== dateParam) {
       this.startDate.set(dateParam);
       changed = true;
+    }
+
+    const blockParam = params.get('block')?.trim() || null;
+    if (this.highlightedBlockId() !== blockParam) {
+      this.highlightedBlockId.set(blockParam);
     }
 
     return changed;

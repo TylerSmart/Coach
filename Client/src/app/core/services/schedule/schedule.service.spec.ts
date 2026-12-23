@@ -46,5 +46,22 @@ describe('ScheduleService', () => {
     expect(rescueReq.request.method).toBe('POST');
     rescueReq.flush({ id: 'b-1', status: 'Confirmed', hasConflict: false });
     await expect(rescuePromise).resolves.toMatchObject({ hasConflict: false });
+
+    const completePromise = firstValueFrom(
+      service.completeBlock('b-1', { asMinimumViable: false }),
+    );
+    const completeReq = httpMock.expectOne('/api/schedule/blocks/b-1/complete');
+    expect(completeReq.request.method).toBe('POST');
+    completeReq.flush({ id: 'b-1', status: 'Completed' });
+    await expect(completePromise).resolves.toMatchObject({ status: 'Completed' });
+
+    const reschedulePromise = firstValueFrom(
+      service.rescheduleBlock('b-1', { scope: 'LaterThisWeek' }),
+    );
+    const rescheduleReq = httpMock.expectOne('/api/schedule/blocks/b-1/reschedule');
+    expect(rescheduleReq.request.method).toBe('POST');
+    expect(rescheduleReq.request.body).toEqual({ scope: 'LaterThisWeek' });
+    rescheduleReq.flush({ id: 'b-1', status: 'Synced' });
+    await expect(reschedulePromise).resolves.toMatchObject({ status: 'Synced' });
   });
 });

@@ -60,6 +60,7 @@ export const routes: Routes = [
       },
       {
         path: 'schedule',
+        data: { fullWidth: true },
         loadComponent: () =>
           import('./features/schedule/schedule-planner/schedule-planner.component').then(
             (m) => m.SchedulePlannerComponent,

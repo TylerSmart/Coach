@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using App.Core.Coach;
 
 namespace App.Core.Scheduling;
 
@@ -22,7 +23,8 @@ public sealed record ScheduledBlockDto(
     string? ConflictReason,
     string? ExternalGoogleEventId,
     bool IsMinimumViable,
-    string? AiRationale
+    string? AiRationale,
+    HabitCadenceType? HabitCadenceType = null
 );
 
 public sealed record UnplacedScheduleItemDto(
@@ -79,6 +81,25 @@ public sealed record AutoProposePassResultDto(
     int UsersProposed,
     int BlocksProposed,
     int NotificationsSent
+);
+
+public sealed record CompleteScheduledBlockRequest(
+    bool AsMinimumViable = false,
+    [MaxLength(1000)] string? Note = null
+);
+
+public sealed record RescheduleBlockRequest(
+    RescheduleBlockScope Scope = RescheduleBlockScope.Auto,
+    DateTimeOffset? CustomStartUtc = null,
+    DateTimeOffset? CustomEndUtc = null,
+    bool ShrinkToMinimumViable = false
+);
+
+public sealed record OverdueBlockReminderPassResultDto(
+    int UsersEvaluated,
+    int OverdueBlocksFound,
+    int BlocksAutoReconciled,
+    int RemindersSent
 );
 
 public interface IScheduleService
@@ -141,6 +162,25 @@ public interface IScheduleService
     Task<int> RecalculateConflictsAsync(
         Guid userId,
         bool notifyUser = true,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<ScheduledBlockDto?> CompleteBlockAsync(
+        Guid userId,
+        Guid blockId,
+        CompleteScheduledBlockRequest? request = null,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<ScheduledBlockDto?> RescheduleBlockAsync(
+        Guid userId,
+        Guid blockId,
+        RescheduleBlockRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<OverdueBlockReminderPassResultDto> RunOverdueBlockReminderPassAsync(
+        DateTimeOffset? utcNow = null,
         CancellationToken cancellationToken = default
     );
 }

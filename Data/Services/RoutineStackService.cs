@@ -1,5 +1,6 @@
 using App.Core.Coach;
 using App.Core.Exceptions;
+using App.Core.Scheduling;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,7 +8,8 @@ namespace App.Data.Services;
 
 public sealed class RoutineStackService(
     AppDbContext dbContext,
-    ICoachRealtimeNotifier realtimeNotifier
+    ICoachRealtimeNotifier realtimeNotifier,
+    ICoachCalendarEventSyncer calendarEventSyncer
 ) : IRoutineStackService
 {
     public async Task<IReadOnlyList<RoutineStackDto>> GetAllAsync(
@@ -145,6 +147,8 @@ public sealed class RoutineStackService(
             );
         }
 
+        var previousName = entity.Name;
+
         entity.Name = name;
         entity.Description = string.IsNullOrWhiteSpace(request.Description)
             ? null
@@ -166,6 +170,33 @@ public sealed class RoutineStackService(
             await AssignHabitsAsync(userId, entity.Id, request.OrderedHabitIds, cancellationToken);
         }
 
+        List<ScheduledBlock> renamedBlocks = [];
+        if (!string.Equals(previousName, name, StringComparison.Ordinal))
+        {
+            var activeBlocks = await dbContext
+                .ScheduledBlocks.Where(b =>
+                    b.UserId == userId
+                    && b.RoutineStackId == entity.Id
+                    && b.Status != ScheduledBlockStatus.Completed
+                    && b.Status != ScheduledBlockStatus.Skipped
+                )
+                .ToListAsync(cancellationToken);
+
+            foreach (var block in activeBlocks)
+            {
+                if (string.Equals(block.Title, previousName, StringComparison.Ordinal))
+                {
+                    block.Title = name;
+                    renamedBlocks.Add(block);
+                }
+            }
+
+            if (renamedBlocks.Count > 0)
+            {
+                await calendarEventSyncer.SyncBlocksAsync(userId, renamedBlocks, cancellationToken);
+            }
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await realtimeNotifier.NotifyUserAsync(
@@ -174,6 +205,16 @@ public sealed class RoutineStackService(
             new { entity.Id },
             cancellationToken
         );
+
+        if (renamedBlocks.Count > 0)
+        {
+            await realtimeNotifier.NotifyUserAsync(
+                userId,
+                CoachRealtimeEvents.ScheduleUpdated,
+                new { Reason = "RoutineRenamed", RoutineStackId = entity.Id },
+                cancellationToken
+            );
+        }
 
         return await GetByIdAsync(userId, entity.Id, cancellationToken);
     }

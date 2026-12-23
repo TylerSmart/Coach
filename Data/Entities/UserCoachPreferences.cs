@@ -54,6 +54,10 @@ public sealed class UserCoachPreferences : IAuditable
 
     public DateTimeOffset? LastAutoProposedAtUtc { get; set; }
 
+    public bool EnableOverdueBlockReminders { get; set; } = true;
+
+    public int OverdueBlockGraceMinutes { get; set; } = 30;
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";

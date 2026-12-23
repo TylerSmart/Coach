@@ -209,14 +209,28 @@ public static class DeterministicScheduler
         int durationMinutes,
         int bufferMinutes,
         DateTimeOffset minimumStartUtc,
-        Func<DateOnly, IReadOnlyList<ScheduleBusyInterval>> getBusyForDate
+        Func<DateOnly, IReadOnlyList<ScheduleBusyInterval>> getBusyForDate,
+        IReadOnlyList<ScheduleTimeWindow>? preferredWindows = null,
+        Func<DateOnly, bool>? isDateAllowed = null
     )
     {
         var duration = Math.Clamp(durationMinutes, 5, 480);
+        var dayEntries =
+            new List<(
+                DateOnly Date,
+                DateTimeOffset DayStartUtc,
+                DateTimeOffset DayEndUtc,
+                List<(DateTimeOffset Start, DateTimeOffset End)> Busy
+            )>();
 
         for (var d = 0; d < Math.Max(1, searchDays); d++)
         {
             var date = startDate.AddDays(d);
+            if (isDateAllowed is not null && !isDateAllowed(date))
+            {
+                continue;
+            }
+
             var windowStart = LocalToUtc(date, activeDayStart, timeZone);
             if (windowStart < minimumStartUtc)
             {
@@ -239,10 +253,75 @@ public static class DeterministicScheduler
                 .OrderBy(b => b.Start)
                 .ToList();
 
-            var found = FindFirstFreeSlot(windowStart, windowEnd, duration, bufferMinutes, busy);
+            dayEntries.Add((date, windowStart, windowEnd, busy));
+        }
+
+        if (preferredWindows is { Count: > 0 })
+        {
+            foreach (var entry in dayEntries)
+            {
+                foreach (var window in preferredWindows)
+                {
+                    var prefStartTime =
+                        window.StartLocal < activeDayStart ? activeDayStart : window.StartLocal;
+                    var prefEndTime = window.EndLocal ?? activeDayEnd;
+                    if (prefEndTime > activeDayEnd)
+                    {
+                        prefEndTime = activeDayEnd;
+                    }
+                    if (prefEndTime <= prefStartTime)
+                    {
+                        continue;
+                    }
+
+                    var prefStartUtc = LocalToUtc(entry.Date, prefStartTime, timeZone);
+                    if (prefStartUtc < entry.DayStartUtc)
+                    {
+                        prefStartUtc = entry.DayStartUtc;
+                    }
+
+                    var prefEndUtc = LocalToUtc(entry.Date, prefEndTime, timeZone);
+                    if (prefEndUtc > entry.DayEndUtc)
+                    {
+                        prefEndUtc = entry.DayEndUtc;
+                    }
+
+                    if (prefEndUtc <= prefStartUtc)
+                    {
+                        continue;
+                    }
+
+                    var foundPreferred = FindFirstFreeSlot(
+                        prefStartUtc,
+                        prefEndUtc,
+                        duration,
+                        bufferMinutes,
+                        entry.Busy
+                    );
+                    if (foundPreferred.HasValue)
+                    {
+                        return (
+                            entry.Date,
+                            foundPreferred.Value,
+                            foundPreferred.Value.AddMinutes(duration)
+                        );
+                    }
+                }
+            }
+        }
+
+        foreach (var entry in dayEntries)
+        {
+            var found = FindFirstFreeSlot(
+                entry.DayStartUtc,
+                entry.DayEndUtc,
+                duration,
+                bufferMinutes,
+                entry.Busy
+            );
             if (found.HasValue)
             {
-                return (date, found.Value, found.Value.AddMinutes(duration));
+                return (entry.Date, found.Value, found.Value.AddMinutes(duration));
             }
         }
 

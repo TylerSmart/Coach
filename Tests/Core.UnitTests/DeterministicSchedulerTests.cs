@@ -278,4 +278,58 @@ public sealed class DeterministicSchedulerTests
         Assert.HasCount(0, climbingResult.Placements);
         Assert.HasCount(1, climbingResult.Unplaced);
     }
+
+    [TestMethod]
+    public void FindNextOpenSlotAcrossDays_PrefersPreferredWindowOnLaterDayAndHonorsAllowedDateFilter()
+    {
+        var day1 = new DateOnly(2026, 12, 22);
+        var day1EveningBusy = new ScheduleBusyInterval(
+            StartUtc: new DateTimeOffset(2026, 12, 22, 18, 0, 0, TimeSpan.Zero),
+            EndUtc: new DateTimeOffset(2026, 12, 22, 21, 0, 0, TimeSpan.Zero),
+            SourceTitle: "Evening Event"
+        );
+
+        // Day 1 is free all morning/afternoon, but preferred evening window 18:00-20:00 is free on Day 2
+        var preferredSlot = DeterministicScheduler.FindNextOpenSlotAcrossDays(
+            startDate: day1,
+            searchDays: 4,
+            timeZone: TimeZoneInfo.Utc,
+            activeDayStart: new TimeOnly(8, 0),
+            activeDayEnd: new TimeOnly(22, 0),
+            durationMinutes: 45,
+            bufferMinutes: 0,
+            minimumStartUtc: new DateTimeOffset(2026, 12, 22, 8, 0, 0, TimeSpan.Zero),
+            getBusyForDate: date => date == day1 ? [day1EveningBusy] : [],
+            preferredWindows: [new ScheduleTimeWindow(new TimeOnly(18, 0), new TimeOnly(20, 0))]
+        );
+
+        Assert.IsTrue(preferredSlot.HasValue);
+        Assert.AreEqual(day1.AddDays(1), preferredSlot.Value.LocalDate);
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 23, 18, 0, 0, TimeSpan.Zero),
+            preferredSlot.Value.StartUtc
+        );
+
+        // Skip Day 2 explicitly via isDateAllowed -> should land on Day 3 18:00
+        var allowedSlot = DeterministicScheduler.FindNextOpenSlotAcrossDays(
+            startDate: day1,
+            searchDays: 4,
+            timeZone: TimeZoneInfo.Utc,
+            activeDayStart: new TimeOnly(8, 0),
+            activeDayEnd: new TimeOnly(22, 0),
+            durationMinutes: 45,
+            bufferMinutes: 0,
+            minimumStartUtc: new DateTimeOffset(2026, 12, 22, 8, 0, 0, TimeSpan.Zero),
+            getBusyForDate: date => date == day1 ? [day1EveningBusy] : [],
+            preferredWindows: [new ScheduleTimeWindow(new TimeOnly(18, 0), new TimeOnly(20, 0))],
+            isDateAllowed: d => d != day1.AddDays(1)
+        );
+
+        Assert.IsTrue(allowedSlot.HasValue);
+        Assert.AreEqual(day1.AddDays(2), allowedSlot.Value.LocalDate);
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 24, 18, 0, 0, TimeSpan.Zero),
+            allowedSlot.Value.StartUtc
+        );
+    }
 }

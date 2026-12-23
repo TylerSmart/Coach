@@ -70,6 +70,7 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IRoutineStackService, RoutineStackService>();
         services.AddScoped<IHabitService, HabitService>();
         services.AddScoped<ITodayService, TodayService>();
+        services.AddScoped<ICoachCalendarEventSyncer, CoachCalendarEventSyncer>();
         services.AddScoped<ICalendarIntegrationService, CalendarIntegrationService>();
         services.AddScoped<IScheduleService, ScheduleService>();
         services.AddScoped<ILlmSettingsService, LlmSettingsService>();

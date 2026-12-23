@@ -42,3 +42,11 @@ public enum GoalCalendarScopeMode
     DefaultPlusAdditional = 1,
     CustomOnly = 2,
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum RescheduleBlockScope
+{
+    Auto = 0,
+    LaterToday = 1,
+    LaterThisWeek = 2,
+}

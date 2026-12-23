@@ -23,6 +23,8 @@ describe('SchedulePlannerComponent', () => {
     proposeSchedule: ReturnType<typeof vi.fn>;
     confirmBlocks: ReturnType<typeof vi.fn>;
     resolveConflict: ReturnType<typeof vi.fn>;
+    completeBlock: ReturnType<typeof vi.fn>;
+    rescheduleBlock: ReturnType<typeof vi.fn>;
     notifyScheduleChanged: ReturnType<typeof vi.fn>;
   };
 
@@ -73,6 +75,18 @@ describe('SchedulePlannerComponent', () => {
         }),
       ),
       resolveConflict: vi.fn(),
+      completeBlock: vi.fn().mockReturnValue(
+        of({
+          ...sampleSchedule.blocks[0],
+          status: 'Completed',
+        }),
+      ),
+      rescheduleBlock: vi.fn().mockReturnValue(
+        of({
+          ...sampleSchedule.blocks[0],
+          status: 'Synced',
+        }),
+      ),
       notifyScheduleChanged: vi.fn(),
     };
 
@@ -231,12 +245,16 @@ describe('SchedulePlannerComponent', () => {
     );
   });
 
-  it('displays auto-propose status pill and activates 7-day board on days=7 query param', async () => {
+  it('displays auto-propose status pill and activates wide 7-day board with overflow-aware scroll controls', async () => {
     const pill = fixture.nativeElement.querySelector(
       '[data-testid="auto-propose-status-pill"]',
     ) as HTMLAnchorElement | null;
     expect(pill).toBeTruthy();
     expect(pill?.textContent).toContain('Auto-propose: 7d');
+
+    const pageEl = fixture.nativeElement.querySelector('.schedule-page') as HTMLElement | null;
+    expect(pageEl?.classList.contains('is-week-view')).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="board-scroll-controls"]')).toBeNull();
 
     const router = TestBed.inject(Router);
     await router.navigate([], { queryParams: { days: '7' } });
@@ -244,5 +262,141 @@ describe('SchedulePlannerComponent', () => {
 
     expect(component['viewDays']()).toBe(7);
     expect(mockScheduleService.getSchedule).toHaveBeenLastCalledWith(component['startDate'](), 7);
+    expect(pageEl?.classList.contains('is-week-view')).toBe(true);
+
+    const boardEl = fixture.nativeElement.querySelector(
+      '[data-testid="schedule-days-container"]',
+    ) as HTMLDivElement | null;
+    expect(boardEl?.classList.contains('days-board')).toBe(true);
+
+    // Wide desktop where all 7 columns fit: scroll controls stay hidden
+    expect(fixture.nativeElement.querySelector('[data-testid="board-scroll-controls"]')).toBeNull();
+
+    // Narrower desktop where columns overflow: scroll controls appear with edge states
+    Object.defineProperty(boardEl!, 'clientWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(boardEl!, 'scrollWidth', { configurable: true, value: 1600 });
+    boardEl!.scrollLeft = 0;
+    window.dispatchEvent(new Event('resize'));
+    fixture.detectChanges();
+
+    const scrollControls = fixture.nativeElement.querySelector(
+      '[data-testid="board-scroll-controls"]',
+    ) as HTMLElement | null;
+    expect(scrollControls).toBeTruthy();
+
+    const leftBtn = fixture.nativeElement.querySelector(
+      '[data-testid="board-scroll-left"]',
+    ) as HTMLButtonElement | null;
+    const rightBtn = fixture.nativeElement.querySelector(
+      '[data-testid="board-scroll-right"]',
+    ) as HTMLButtonElement | null;
+    expect(leftBtn?.disabled).toBe(true);
+    expect(rightBtn?.disabled).toBe(false);
+
+    const scrollSpy = vi.fn();
+    boardEl!.scrollBy = scrollSpy;
+    rightBtn!.click();
+
+    expect(scrollSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ left: expect.any(Number), behavior: 'smooth' }),
+    );
+    expect((scrollSpy.mock.calls[0][0] as ScrollToOptions).left).toBeGreaterThan(0);
+
+    boardEl!.scrollLeft = 300;
+    boardEl!.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+
+    expect(leftBtn?.disabled).toBe(false);
+    leftBtn!.click();
+    expect((scrollSpy.mock.calls[1][0] as ScrollToOptions).left).toBeLessThan(0);
+  });
+
+  it('shows overdue action buttons for Daily vs Weekly blocks and handles ?block highlight', async () => {
+    const pastStart = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    const pastEnd = new Date(Date.now() - 3_600_000).toISOString();
+    const startParts = component['startDate']().split('-').map(Number);
+    const targetDt = new Date(startParts[0], startParts[1] - 1, startParts[2] - 1);
+    const targetDate = `${targetDt.getFullYear()}-${String(targetDt.getMonth() + 1).padStart(2, '0')}-${String(targetDt.getDate()).padStart(2, '0')}`;
+
+    const dailyOverdueBlock = {
+      ...sampleSchedule.blocks[0],
+      id: 'b-daily',
+      title: 'Evening Journal',
+      localDate: targetDate,
+      startUtc: pastStart,
+      endUtc: pastEnd,
+      status: 'Synced' as const,
+      habitCadenceType: 'Daily' as const,
+    };
+    const weeklyOverdueBlock = {
+      ...sampleSchedule.blocks[0],
+      id: 'b-weekly',
+      habitId: 'h-2',
+      habitTitle: 'Strength Gym',
+      title: 'Strength Gym',
+      localDate: targetDate,
+      startUtc: pastStart,
+      endUtc: pastEnd,
+      status: 'Confirmed' as const,
+      habitCadenceType: 'TimesPerWeek' as const,
+    };
+
+    mockScheduleService.getSchedule.mockReturnValue(
+      of({
+        ...sampleSchedule,
+        startDate: targetDate,
+        endDate: targetDate,
+        proposedCount: 0,
+        blocks: [dailyOverdueBlock, weeklyOverdueBlock],
+      }),
+    );
+
+    const router = TestBed.inject(Router);
+    await router.navigate([], { queryParams: { date: targetDate, block: 'b-weekly' } });
+    fixture.detectChanges();
+
+    const dailyEl = fixture.nativeElement.querySelector(
+      '[data-testid="schedule-block-b-daily"]',
+    ) as HTMLElement | null;
+    const weeklyEl = fixture.nativeElement.querySelector(
+      '[data-testid="schedule-block-b-weekly"]',
+    ) as HTMLElement | null;
+
+    expect(dailyEl?.classList.contains('is-overdue')).toBe(true);
+    expect(weeklyEl?.classList.contains('is-overdue')).toBe(true);
+    expect(weeklyEl?.classList.contains('is-highlighted')).toBe(true);
+
+    // Daily block shows Complete, Later Today, Min Viable, Skip (and NOT Later This Week)
+    expect(dailyEl?.querySelector('[data-testid="overdue-later-week-btn"]')).toBeNull();
+    expect(dailyEl?.querySelector('[data-testid="overdue-min-viable-btn"]')).toBeTruthy();
+
+    // Weekly block shows Later This Week
+    const laterWeekBtn = weeklyEl?.querySelector(
+      '[data-testid="overdue-later-week-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(laterWeekBtn).toBeTruthy();
+
+    const laterTodayBtn = dailyEl?.querySelector(
+      '[data-testid="overdue-later-today-btn"]',
+    ) as HTMLButtonElement | null;
+    laterTodayBtn!.click();
+    expect(mockScheduleService.rescheduleBlock).toHaveBeenCalledWith('b-daily', {
+      scope: 'LaterToday',
+      shrinkToMinimumViable: false,
+    });
+
+    laterWeekBtn!.click();
+    expect(mockScheduleService.rescheduleBlock).toHaveBeenCalledWith('b-weekly', {
+      scope: 'LaterThisWeek',
+      shrinkToMinimumViable: false,
+    });
+
+    const completeBtn = dailyEl?.querySelector(
+      '[data-testid="overdue-complete-btn"]',
+    ) as HTMLButtonElement | null;
+    completeBtn!.click();
+    expect(mockScheduleService.completeBlock).toHaveBeenCalledWith('b-daily', {
+      asMinimumViable: false,
+    });
   });
 });

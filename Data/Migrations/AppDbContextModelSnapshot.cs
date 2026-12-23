@@ -1931,6 +1931,11 @@ namespace App.Data.Migrations
                     b.Property<bool>("EnableMorningPush")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("EnableOverdueBlockReminders")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("EnableWeeklyBriefPush")
                         .HasColumnType("bit");
 
@@ -1960,6 +1965,11 @@ namespace App.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(5)
                         .HasColumnType("nvarchar(5)");
+
+                    b.Property<int>("OverdueBlockGraceMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(30);
 
                     b.Property<int>("PersonaPreset")
                         .HasColumnType("int");

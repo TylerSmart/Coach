@@ -58,6 +58,8 @@ export interface UserCoachPreferencesDto {
   enableAutoProposePush: boolean;
   lastAutoProposedLocalDate: string | null;
   lastAutoProposedAtUtc: string | null;
+  enableOverdueBlockReminders?: boolean;
+  overdueBlockGraceMinutes?: number;
 }
 
 export interface UpdateCoachPreferencesRequest {
@@ -82,6 +84,8 @@ export interface UpdateCoachPreferencesRequest {
   autoProposeHorizonDays: number;
   autoProposeTimeLocal: string;
   enableAutoProposePush: boolean;
+  enableOverdueBlockReminders?: boolean;
+  overdueBlockGraceMinutes?: number;
 }
 
 export interface LifeAreaDto {
@@ -493,6 +497,8 @@ export type ScheduledBlockStatus =
 export type ConflictResolutionAction =
   'MoveToNextOpenSlot' | 'SwitchToMinimumViable' | 'MarkPlannedSkip';
 
+export type RescheduleBlockScope = 'Auto' | 'LaterToday' | 'LaterThisWeek';
+
 export interface GoogleCalendarListItemDto {
   id: string;
   summary: string;
@@ -586,6 +592,8 @@ export interface CalendarSyncResultDto {
   conflictsDetected: number;
   warnings: string[];
   syncedAtUtc: string;
+  blocksUpdatedFromGoogle?: number;
+  blocksRemovedFromGoogle?: number;
 }
 
 export interface ScheduledBlockDto {
@@ -609,6 +617,7 @@ export interface ScheduledBlockDto {
   externalGoogleEventId: string | null;
   isMinimumViable: boolean;
   aiRationale: string | null;
+  habitCadenceType?: HabitCadenceType | null;
 }
 
 export interface UnplacedScheduleItemDto {
@@ -658,6 +667,18 @@ export interface ResolveConflictRequest {
   action: ConflictResolutionAction;
   customStartUtc?: string | null;
   customEndUtc?: string | null;
+}
+
+export interface CompleteScheduledBlockRequest {
+  asMinimumViable?: boolean;
+  note?: string | null;
+}
+
+export interface RescheduleBlockRequest {
+  scope?: RescheduleBlockScope;
+  customStartUtc?: string | null;
+  customEndUtc?: string | null;
+  shrinkToMinimumViable?: boolean;
 }
 
 export type LlmProvider = 'Ollama' | 'OpenAiCompatible';

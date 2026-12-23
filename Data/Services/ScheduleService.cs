@@ -844,6 +844,631 @@ public sealed class ScheduleService(
         return true;
     }
 
+    public async Task<ScheduledBlockDto?> CompleteBlockAsync(
+        Guid userId,
+        Guid blockId,
+        CompleteScheduledBlockRequest? request = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var entity = await dbContext
+            .ScheduledBlocks.Include(b => b.Habit)
+            .Include(b => b.RoutineStack)
+            .Include(b => b.GoalMilestone)
+            .FirstOrDefaultAsync(b => b.Id == blockId, cancellationToken);
+        if (entity is null)
+        {
+            return null;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to complete this block.");
+        }
+
+        entity.Status = ScheduledBlockStatus.Completed;
+        entity.HasConflict = false;
+        entity.ConflictReason = null;
+        if (request?.AsMinimumViable == true)
+        {
+            entity.IsMinimumViable = true;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var durationSeconds = Math.Max(
+            60,
+            (int)Math.Round((entity.EndUtc - entity.StartUtc).TotalSeconds)
+        );
+        var logStatus = entity.IsMinimumViable ? HabitLogStatus.MinimumViable : HabitLogStatus.Full;
+
+        if (entity.HabitId.HasValue)
+        {
+            var alreadyCompleted = await dbContext
+                .HabitLogs.AsNoTracking()
+                .AnyAsync(
+                    l =>
+                        l.UserId == userId
+                        && l.HabitId == entity.HabitId.Value
+                        && l.LocalDate == entity.LocalDate
+                        && (
+                            l.Status == HabitLogStatus.Full
+                            || l.Status == HabitLogStatus.MinimumViable
+                        ),
+                    cancellationToken
+                );
+
+            if (!alreadyCompleted)
+            {
+                decimal? loggedValue = null;
+                if (entity.Habit?.Kind == HabitKind.Quantitative)
+                {
+                    loggedValue = entity.IsMinimumViable
+                        ? entity.Habit.MinimumViableTarget
+                        : entity.Habit.TargetValue;
+                }
+
+                await habitService.RecordLogAsync(
+                    userId,
+                    entity.HabitId.Value,
+                    new RecordHabitLogRequest(
+                        LocalDate: entity.LocalDate,
+                        Status: logStatus,
+                        LoggedValue: loggedValue,
+                        DurationSeconds: durationSeconds,
+                        Note: request?.Note
+                    ),
+                    cancellationToken
+                );
+            }
+        }
+
+        if (
+            entity.GoalMilestoneId.HasValue
+            && entity.GoalMilestone is not null
+            && !entity.GoalMilestone.IsCompleted
+        )
+        {
+            entity.GoalMilestone.IsCompleted = true;
+            entity.GoalMilestone.CompletedAtUtc = DateTimeOffset.UtcNow;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await realtimeNotifier.NotifyUserAsync(
+                userId,
+                CoachRealtimeEvents.GoalChanged,
+                new { Id = entity.GoalMilestone.GoalId },
+                cancellationToken
+            );
+        }
+
+        if (entity.RoutineStackId.HasValue)
+        {
+            var memberHabits = await dbContext
+                .Habits.AsNoTracking()
+                .Where(h =>
+                    h.UserId == userId
+                    && h.RoutineStackId == entity.RoutineStackId.Value
+                    && !h.IsArchived
+                )
+                .ToListAsync(cancellationToken);
+
+            if (memberHabits.Count > 0)
+            {
+                var memberIds = memberHabits.Select(h => h.Id).ToList();
+                var completedMemberIds = await dbContext
+                    .HabitLogs.AsNoTracking()
+                    .Where(l =>
+                        l.UserId == userId
+                        && l.LocalDate == entity.LocalDate
+                        && memberIds.Contains(l.HabitId)
+                        && (
+                            l.Status == HabitLogStatus.Full
+                            || l.Status == HabitLogStatus.MinimumViable
+                        )
+                    )
+                    .Select(l => l.HabitId)
+                    .ToListAsync(cancellationToken);
+
+                var completedSet = completedMemberIds.ToHashSet();
+                foreach (var member in memberHabits)
+                {
+                    if (completedSet.Contains(member.Id))
+                    {
+                        continue;
+                    }
+
+                    decimal? memberValue = null;
+                    if (member.Kind == HabitKind.Quantitative)
+                    {
+                        memberValue = entity.IsMinimumViable
+                            ? member.MinimumViableTarget
+                            : member.TargetValue;
+                    }
+
+                    await habitService.RecordLogAsync(
+                        userId,
+                        member.Id,
+                        new RecordHabitLogRequest(
+                            LocalDate: entity.LocalDate,
+                            Status: logStatus,
+                            LoggedValue: memberValue,
+                            DurationSeconds: durationSeconds,
+                            Note: request?.Note
+                        ),
+                        cancellationToken
+                    );
+                }
+            }
+        }
+
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { entity.Id, Action = "Complete" },
+            cancellationToken
+        );
+
+        return await GetBlockDtoAsync(entity.Id, cancellationToken);
+    }
+
+    public async Task<ScheduledBlockDto?> RescheduleBlockAsync(
+        Guid userId,
+        Guid blockId,
+        RescheduleBlockRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var entity = await dbContext
+            .ScheduledBlocks.Include(b => b.Habit)
+                .ThenInclude(h => h!.Goal)
+            .Include(b => b.RoutineStack)
+            .Include(b => b.GoalMilestone)
+                .ThenInclude(m => m!.Goal)
+            .FirstOrDefaultAsync(b => b.Id == blockId, cancellationToken);
+        if (entity is null)
+        {
+            return null;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to reschedule this block.");
+        }
+
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var userTz = CoachServiceHelpers.ResolveTimeZone(prefs.TimeZoneId);
+        var activeStart = CoachServiceHelpers.ParseRequiredTime(
+            prefs.ActiveDayStartLocal,
+            nameof(prefs.ActiveDayStartLocal)
+        );
+        var activeEnd = CoachServiceHelpers.ParseRequiredTime(
+            prefs.ActiveDayEndLocal,
+            nameof(prefs.ActiveDayEndLocal)
+        );
+
+        var currentMinutes = Math.Max(
+            5,
+            (int)Math.Round((entity.EndUtc - entity.StartUtc).TotalMinutes)
+        );
+        var durationMins = currentMinutes;
+
+        if (request.ShrinkToMinimumViable)
+        {
+            durationMins = Math.Clamp(Math.Min(15, currentMinutes / 2), 5, 30);
+            if (!string.IsNullOrWhiteSpace(entity.Habit?.MinimumViableTitle))
+            {
+                entity.Title = entity.Habit.MinimumViableTitle;
+            }
+            else if (!entity.IsMinimumViable)
+            {
+                entity.Title = $"{entity.Title} (Min Viable)";
+            }
+
+            entity.IsMinimumViable = true;
+        }
+
+        if (request.CustomStartUtc.HasValue && request.CustomEndUtc.HasValue)
+        {
+            if (request.CustomEndUtc.Value <= request.CustomStartUtc.Value)
+            {
+                throw new DomainValidationException(
+                    "End time must be after start time.",
+                    "Invalid custom time"
+                );
+            }
+
+            entity.StartUtc = request.CustomStartUtc.Value.ToUniversalTime();
+            entity.EndUtc = request.CustomEndUtc.Value.ToUniversalTime();
+            entity.LocalDate = DateOnly.FromDateTime(
+                TimeZoneInfo.ConvertTime(entity.StartUtc, userTz).DateTime
+            );
+        }
+        else
+        {
+            Dictionary<Guid, List<Habit>> routineHabitsById = entity.RoutineStackId.HasValue
+                ? await LoadRoutineHabitsMapAsync(
+                    userId,
+                    [entity.RoutineStackId.Value],
+                    cancellationToken
+                )
+                : [];
+
+            var isDaily = IsDailyBlock(entity, routineHabitsById);
+            var effectiveScope =
+                request.Scope == RescheduleBlockScope.Auto
+                    ? (
+                        isDaily
+                            ? RescheduleBlockScope.LaterToday
+                            : RescheduleBlockScope.LaterThisWeek
+                    )
+                    : request.Scope;
+
+            var preferredWindows = BuildPreferredWindowsForBlock(entity);
+            var nowUtc = DateTimeOffset.UtcNow;
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(nowUtc, userTz).DateTime);
+            var anchorDate = entity.LocalDate > today ? entity.LocalDate : today;
+
+            DateOnly searchStartDate;
+            int searchDays;
+            DateTimeOffset minimumStartUtc;
+            Func<DateOnly, bool>? isDateAllowed = null;
+
+            if (effectiveScope == RescheduleBlockScope.LaterToday)
+            {
+                searchStartDate = anchorDate;
+                searchDays = 1;
+                minimumStartUtc =
+                    nowUtc > entity.StartUtc ? nowUtc : entity.StartUtc.AddMinutes(15);
+            }
+            else
+            {
+                if (request.Scope == RescheduleBlockScope.LaterThisWeek)
+                {
+                    searchStartDate = anchorDate.AddDays(1);
+                    searchDays = 6;
+                    minimumStartUtc = DeterministicScheduler.LocalToUtc(
+                        searchStartDate,
+                        activeStart,
+                        userTz
+                    );
+                }
+                else
+                {
+                    searchStartDate = anchorDate;
+                    searchDays = 7;
+                    minimumStartUtc =
+                        nowUtc > entity.StartUtc ? nowUtc : entity.StartUtc.AddMinutes(15);
+                }
+
+                if (entity.HabitId.HasValue)
+                {
+                    var searchEndDate = searchStartDate.AddDays(searchDays - 1);
+                    var occupiedDates = await dbContext
+                        .ScheduledBlocks.AsNoTracking()
+                        .Where(b =>
+                            b.UserId == userId
+                            && b.Id != entity.Id
+                            && b.HabitId == entity.HabitId.Value
+                            && b.LocalDate >= searchStartDate
+                            && b.LocalDate <= searchEndDate
+                            && b.Status != ScheduledBlockStatus.Completed
+                            && b.Status != ScheduledBlockStatus.Skipped
+                        )
+                        .Select(b => b.LocalDate)
+                        .ToListAsync(cancellationToken);
+
+                    if (occupiedDates.Count > 0)
+                    {
+                        var occupiedSet = occupiedDates.ToHashSet();
+                        isDateAllowed = d => !occupiedSet.Contains(d);
+                    }
+                }
+            }
+
+            var nextSlot = await FindNextSlotForBlockAsync(
+                userId,
+                entity,
+                searchStartDate,
+                searchDays,
+                durationMins,
+                userTz,
+                activeStart,
+                activeEnd,
+                minimumStartUtc,
+                preferredWindows,
+                isDateAllowed,
+                cancellationToken
+            );
+
+            if (!nextSlot.HasValue)
+            {
+                if (effectiveScope == RescheduleBlockScope.LaterToday)
+                {
+                    throw new DomainValidationException(
+                        "No open calendar slot remains today within your active hours. Try shrinking to Minimum Viable, picking a custom time, or planning a skip.",
+                        "No open slot today"
+                    );
+                }
+
+                throw new DomainValidationException(
+                    "No open calendar slot was found across the next week.",
+                    "No open slot found"
+                );
+            }
+
+            entity.LocalDate = nextSlot.Value.LocalDate;
+            entity.StartUtc = nextSlot.Value.StartUtc;
+            entity.EndUtc = nextSlot.Value.EndUtc;
+        }
+
+        entity.HasConflict = false;
+        entity.ConflictReason = null;
+        entity.Status = string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId)
+            ? ScheduledBlockStatus.Confirmed
+            : ScheduledBlockStatus.Synced;
+
+        if (!string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId))
+        {
+            await TrySyncUpdatedBlockToGoogleAsync(userId, entity, cancellationToken);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await RecalculateConflictsAsync(userId, notifyUser: false, cancellationToken);
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { entity.Id, Action = "Reschedule" },
+            cancellationToken
+        );
+
+        return await GetBlockDtoAsync(entity.Id, cancellationToken);
+    }
+
+    public async Task<OverdueBlockReminderPassResultDto> RunOverdueBlockReminderPassAsync(
+        DateTimeOffset? utcNow = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var nowUtc = utcNow ?? DateTimeOffset.UtcNow;
+
+        var prefsByUser = await dbContext
+            .UserCoachPreferences.AsNoTracking()
+            .Where(p => p.EnableOverdueBlockReminders)
+            .Select(p => new
+            {
+                p.UserId,
+                p.TimeZoneId,
+                p.OverdueBlockGraceMinutes,
+                p.QuietHoursStartLocal,
+                p.QuietHoursEndLocal,
+            })
+            .ToDictionaryAsync(p => p.UserId, cancellationToken);
+
+        if (prefsByUser.Count == 0)
+        {
+            return new OverdueBlockReminderPassResultDto(0, 0, 0, 0);
+        }
+
+        var enabledUserIds = prefsByUser.Keys.ToList();
+        var earliestEndUtc = nowUtc.AddHours(-12);
+        var latestEndUtc = nowUtc.AddMinutes(-5);
+
+        var candidateBlocks = await dbContext
+            .ScheduledBlocks.Include(b => b.Habit)
+            .Include(b => b.RoutineStack)
+            .Include(b => b.GoalMilestone)
+            .Where(b =>
+                enabledUserIds.Contains(b.UserId)
+                && (
+                    b.Status == ScheduledBlockStatus.Confirmed
+                    || b.Status == ScheduledBlockStatus.Synced
+                    || b.Status == ScheduledBlockStatus.ConflictDetected
+                )
+                && b.EndUtc >= earliestEndUtc
+                && b.EndUtc <= latestEndUtc
+            )
+            .OrderBy(b => b.EndUtc)
+            .ToListAsync(cancellationToken);
+
+        var usersEvaluated = prefsByUser.Count;
+        var overdueBlocksFound = 0;
+        var blocksAutoReconciled = 0;
+        var remindersSent = 0;
+
+        foreach (var group in candidateBlocks.GroupBy(b => b.UserId))
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            var userId = group.Key;
+            var pref = prefsByUser[userId];
+            var graceMinutes = Math.Clamp(pref.OverdueBlockGraceMinutes, 5, 240);
+            var graceCutoffUtc = nowUtc.AddMinutes(-graceMinutes);
+
+            var userBlocks = group.Where(b => b.EndUtc <= graceCutoffUtc).ToList();
+            if (userBlocks.Count == 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                var localDates = userBlocks.Select(b => b.LocalDate).Distinct().ToList();
+                var userLogs = await dbContext
+                    .HabitLogs.AsNoTracking()
+                    .Where(l =>
+                        l.UserId == userId
+                        && localDates.Contains(l.LocalDate)
+                        && (
+                            l.Status == HabitLogStatus.Full
+                            || l.Status == HabitLogStatus.MinimumViable
+                            || l.Status == HabitLogStatus.PlannedSkip
+                        )
+                    )
+                    .Select(l => new
+                    {
+                        l.HabitId,
+                        l.LocalDate,
+                        l.Status,
+                    })
+                    .ToListAsync(cancellationToken);
+
+                var logByHabitDate = userLogs
+                    .GroupBy(l => (l.HabitId, l.LocalDate))
+                    .ToDictionary(g => g.Key, g => g.First().Status);
+
+                var routineHabitsById = await LoadRoutineHabitsMapAsync(
+                    userId,
+                    userBlocks
+                        .Where(b => b.RoutineStackId.HasValue)
+                        .Select(b => b.RoutineStackId!.Value),
+                    cancellationToken
+                );
+
+                var reconciledForUser = 0;
+                var userTz = CoachServiceHelpers.ResolveTimeZone(pref.TimeZoneId);
+                var localTime = TimeOnly.FromDateTime(
+                    TimeZoneInfo.ConvertTime(nowUtc, userTz).DateTime
+                );
+                var inQuietHours = CoachNudgeEvaluator.IsWithinQuietHours(
+                    localTime,
+                    pref.QuietHoursStartLocal,
+                    pref.QuietHoursEndLocal
+                );
+
+                var pendingReminderBlocks = new List<ScheduledBlock>();
+                foreach (var block in userBlocks)
+                {
+                    if (
+                        block.HabitId.HasValue
+                        && logByHabitDate.TryGetValue(
+                            (block.HabitId.Value, block.LocalDate),
+                            out var logStatus
+                        )
+                    )
+                    {
+                        block.Status =
+                            logStatus == HabitLogStatus.PlannedSkip
+                                ? ScheduledBlockStatus.Skipped
+                                : ScheduledBlockStatus.Completed;
+                        block.HasConflict = false;
+                        block.ConflictReason = null;
+                        reconciledForUser++;
+                        blocksAutoReconciled++;
+                        continue;
+                    }
+
+                    if (block.GoalMilestoneId.HasValue && block.GoalMilestone?.IsCompleted == true)
+                    {
+                        block.Status = ScheduledBlockStatus.Completed;
+                        block.HasConflict = false;
+                        block.ConflictReason = null;
+                        reconciledForUser++;
+                        blocksAutoReconciled++;
+                        continue;
+                    }
+
+                    if (
+                        block.RoutineStackId.HasValue
+                        && routineHabitsById.TryGetValue(
+                            block.RoutineStackId.Value,
+                            out var stackHabits
+                        )
+                        && stackHabits.Count > 0
+                        && stackHabits.All(h =>
+                            logByHabitDate.TryGetValue(
+                                (h.Id, block.LocalDate),
+                                out var memberStatus
+                            )
+                            && (
+                                memberStatus == HabitLogStatus.Full
+                                || memberStatus == HabitLogStatus.MinimumViable
+                            )
+                        )
+                    )
+                    {
+                        block.Status = ScheduledBlockStatus.Completed;
+                        block.HasConflict = false;
+                        block.ConflictReason = null;
+                        reconciledForUser++;
+                        blocksAutoReconciled++;
+                        continue;
+                    }
+
+                    pendingReminderBlocks.Add(block);
+                }
+
+                if (reconciledForUser > 0)
+                {
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                    await realtimeNotifier.NotifyUserAsync(
+                        userId,
+                        CoachRealtimeEvents.ScheduleUpdated,
+                        new { Reason = "AutoReconciledOverdueBlocks" },
+                        cancellationToken
+                    );
+                }
+
+                foreach (var block in pendingReminderBlocks)
+                {
+                    overdueBlocksFound++;
+
+                    if (block.Habit?.IsMutedForPush == true)
+                    {
+                        continue;
+                    }
+
+                    var isDaily = IsDailyBlock(block, routineHabitsById);
+                    var localEndText = TimeZoneInfo
+                        .ConvertTime(block.EndUtc, userTz)
+                        .ToString("h:mm tt", CultureInfo.InvariantCulture);
+                    var title = $"Did you finish \"{block.Title}\"?";
+                    var body = isDaily
+                        ? $"Ended at {localEndText}. Mark it complete or reschedule it for later today."
+                        : $"Ended at {localEndText}. Mark it complete or reschedule it for later today or later this week.";
+                    var actionUrl = $"/schedule?date={block.LocalDate:yyyy-MM-dd}&block={block.Id}";
+                    var dedupKey =
+                        $"coach-overdue-block-{block.Id:N}-{block.EndUtc.ToUnixTimeSeconds()}";
+
+                    var created = await notificationService.NotifyAsync(
+                        new CreateNotificationInput(
+                            UserId: userId,
+                            Type: NotificationType.TaskActivity,
+                            Title: title,
+                            Body: body,
+                            ActionUrl: actionUrl,
+                            DeduplicationKey: dedupKey,
+                            BridgeToWebPush: !inQuietHours
+                        ),
+                        cancellationToken
+                    );
+                    if (created)
+                    {
+                        remindersSent++;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Overdue block reminder pass failed for user {UserId}.",
+                    userId
+                );
+            }
+        }
+
+        return new OverdueBlockReminderPassResultDto(
+            usersEvaluated,
+            overdueBlocksFound,
+            blocksAutoReconciled,
+            remindersSent
+        );
+    }
+
     public async Task<IReadOnlyList<ScheduledBlockDto>> ListConflictsAsync(
         Guid userId,
         CancellationToken cancellationToken = default
@@ -1336,7 +1961,7 @@ public sealed class ScheduleService(
         );
     }
 
-    private async Task<(
+    private Task<(
         DateOnly LocalDate,
         DateTimeOffset StartUtc,
         DateTimeOffset EndUtc
@@ -1350,9 +1975,49 @@ public sealed class ScheduleService(
         CancellationToken cancellationToken
     )
     {
-        var searchStartDate = block.LocalDate;
+        var minimumStart =
+            block.StartUtc > DateTimeOffset.UtcNow
+                ? block.StartUtc.AddMinutes(15)
+                : DateTimeOffset.UtcNow;
+
+        return FindNextSlotForBlockAsync(
+            userId,
+            block,
+            block.LocalDate,
+            7,
+            durationMins,
+            userTz,
+            activeStart,
+            activeEnd,
+            minimumStart,
+            preferredWindows: null,
+            isDateAllowed: null,
+            cancellationToken
+        );
+    }
+
+    private async Task<(
+        DateOnly LocalDate,
+        DateTimeOffset StartUtc,
+        DateTimeOffset EndUtc
+    )?> FindNextSlotForBlockAsync(
+        Guid userId,
+        ScheduledBlock block,
+        DateOnly searchStartDate,
+        int searchDays,
+        int durationMins,
+        TimeZoneInfo userTz,
+        TimeOnly activeStart,
+        TimeOnly activeEnd,
+        DateTimeOffset minimumStartUtc,
+        IReadOnlyList<ScheduleTimeWindow>? preferredWindows,
+        Func<DateOnly, bool>? isDateAllowed,
+        CancellationToken cancellationToken
+    )
+    {
+        var clampedDays = Math.Max(1, searchDays);
         var windowEnd = DeterministicScheduler.LocalToUtc(
-            searchStartDate.AddDays(8),
+            searchStartDate.AddDays(clampedDays + 1),
             TimeOnly.MinValue,
             userTz
         );
@@ -1378,20 +2043,15 @@ public sealed class ScheduleService(
             cancellationToken
         );
 
-        var minimumStart =
-            block.StartUtc > DateTimeOffset.UtcNow
-                ? block.StartUtc.AddMinutes(15)
-                : DateTimeOffset.UtcNow;
-
         return DeterministicScheduler.FindNextOpenSlotAcrossDays(
             searchStartDate,
-            7,
+            clampedDays,
             userTz,
             activeStart,
             activeEnd,
             durationMins,
             block.BufferMinutes,
-            minimumStart,
+            minimumStartUtc,
             date =>
             {
                 var ds = DeterministicScheduler.LocalToUtc(date, TimeOnly.MinValue, userTz);
@@ -1401,8 +2061,69 @@ public sealed class ScheduleService(
                     userTz
                 );
                 return allBusy.Where(b => b.StartUtc < de && b.EndUtc > ds).ToList();
-            }
+            },
+            preferredWindows,
+            isDateAllowed
         );
+    }
+
+    private static List<ScheduleTimeWindow>? BuildPreferredWindowsForBlock(ScheduledBlock block)
+    {
+        if (block.Habit is not null)
+        {
+            var list = CoachServiceHelpers
+                .ResolvePreferredWindows(block.Habit)
+                .Select(w =>
+                {
+                    var start = ParseTimeOrNull(w.StartLocal);
+                    return start.HasValue
+                        ? new ScheduleTimeWindow(start.Value, ParseTimeOrNull(w.EndLocal))
+                        : null;
+                })
+                .Where(w => w is not null)
+                .Select(w => w!)
+                .ToList();
+            return list.Count > 0 ? list : null;
+        }
+
+        if (block.RoutineStack is not null)
+        {
+            var start = ParseTimeOrNull(block.RoutineStack.PreferredWindowStartLocal);
+            if (start.HasValue)
+            {
+                return
+                [
+                    new ScheduleTimeWindow(
+                        start.Value,
+                        ParseTimeOrNull(block.RoutineStack.PreferredWindowEndLocal)
+                    ),
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsDailyBlock(
+        ScheduledBlock block,
+        Dictionary<Guid, List<Habit>> routineHabitsById
+    )
+    {
+        if (block.Habit is not null)
+        {
+            return block.Habit.CadenceType == HabitCadenceType.Daily;
+        }
+
+        if (
+            block.RoutineStackId.HasValue
+            && routineHabitsById.TryGetValue(block.RoutineStackId.Value, out var stackHabits)
+            && stackHabits.Count > 0
+        )
+        {
+            return stackHabits.All(h => h.CadenceType == HabitCadenceType.Daily);
+        }
+
+        return false;
     }
 
     private async Task<List<ScheduleBusyInterval>> GetBusyForRangeAsync(
@@ -2148,6 +2869,7 @@ public sealed class ScheduleService(
             b.ConflictReason,
             b.ExternalGoogleEventId,
             b.IsMinimumViable,
-            b.AiRationale
+            b.AiRationale,
+            b.Habit?.CadenceType
         );
 }

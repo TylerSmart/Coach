@@ -135,4 +135,48 @@ public sealed class ScheduleController(IScheduleService scheduleService) : Coach
             );
             return updated is null ? NotFound() : Ok(updated);
         });
+
+    [HttpPost("blocks/{blockId:guid}/complete")]
+    [ProducesResponseType(typeof(ScheduledBlockDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public Task<IActionResult> CompleteBlock(
+        Guid blockId,
+        [FromBody(
+            EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow
+        )]
+            CompleteScheduledBlockRequest? request = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        ExecuteDomainAsync(async () =>
+        {
+            var updated = await scheduleService.CompleteBlockAsync(
+                CurrentUserId,
+                blockId,
+                request,
+                cancellationToken
+            );
+            return updated is null ? NotFound() : Ok(updated);
+        });
+
+    [HttpPost("blocks/{blockId:guid}/reschedule")]
+    [ProducesResponseType(typeof(ScheduledBlockDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public Task<IActionResult> RescheduleBlock(
+        Guid blockId,
+        [FromBody] RescheduleBlockRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteDomainAsync(async () =>
+        {
+            var updated = await scheduleService.RescheduleBlockAsync(
+                CurrentUserId,
+                blockId,
+                request,
+                cancellationToken
+            );
+            return updated is null ? NotFound() : Ok(updated);
+        });
 }

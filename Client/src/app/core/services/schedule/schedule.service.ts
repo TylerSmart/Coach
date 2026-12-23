@@ -3,10 +3,12 @@ import { Service, inject } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
 import {
+  CompleteScheduledBlockRequest,
   ConfirmScheduleBlocksRequest,
   CreateOrUpdateBlockRequest,
   DayScheduleDto,
   ProposeScheduleRequest,
+  RescheduleBlockRequest,
   ResolveConflictRequest,
   ScheduledBlockDto,
 } from '../../models/coach.models';
@@ -56,6 +58,23 @@ export class ScheduleService {
   resolveConflict(blockId: string, request: ResolveConflictRequest): Observable<ScheduledBlockDto> {
     return this.http.post<ScheduledBlockDto>(
       apiUrl(`/schedule/conflicts/${blockId}/resolve`),
+      request,
+    );
+  }
+
+  completeBlock(
+    blockId: string,
+    request: CompleteScheduledBlockRequest = {},
+  ): Observable<ScheduledBlockDto> {
+    return this.http.post<ScheduledBlockDto>(
+      apiUrl(`/schedule/blocks/${blockId}/complete`),
+      request,
+    );
+  }
+
+  rescheduleBlock(blockId: string, request: RescheduleBlockRequest): Observable<ScheduledBlockDto> {
+    return this.http.post<ScheduledBlockDto>(
+      apiUrl(`/schedule/blocks/${blockId}/reschedule`),
       request,
     );
   }

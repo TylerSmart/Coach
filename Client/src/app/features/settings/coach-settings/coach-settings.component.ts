@@ -116,6 +116,8 @@ export class CoachSettingsComponent implements OnInit {
     autoProposeHorizonDays: [7, [Validators.required, Validators.min(1), Validators.max(7)]],
     autoProposeTimeLocal: [fromLocalTime('07:00') as Date | null, [Validators.required]],
     enableAutoProposePush: [true],
+    enableOverdueBlockReminders: [true],
+    overdueBlockGraceMinutes: [30, [Validators.required, Validators.min(5), Validators.max(240)]],
   });
 
   ngOnInit(): void {
@@ -150,6 +152,8 @@ export class CoachSettingsComponent implements OnInit {
           autoProposeHorizonDays: prefs.autoProposeHorizonDays,
           autoProposeTimeLocal: fromLocalTime(prefs.autoProposeTimeLocal),
           enableAutoProposePush: prefs.enableAutoProposePush,
+          enableOverdueBlockReminders: prefs.enableOverdueBlockReminders ?? true,
+          overdueBlockGraceMinutes: prefs.overdueBlockGraceMinutes ?? 30,
         });
         this.lastAutoProposedLocalDate.set(prefs.lastAutoProposedLocalDate);
         this.lastAutoProposedAtUtc.set(prefs.lastAutoProposedAtUtc);
@@ -220,6 +224,8 @@ export class CoachSettingsComponent implements OnInit {
       autoProposeHorizonDays: Number(v.autoProposeHorizonDays),
       autoProposeTimeLocal: toLocalTime(v.autoProposeTimeLocal) ?? '07:00',
       enableAutoProposePush: v.enableAutoProposePush,
+      enableOverdueBlockReminders: v.enableOverdueBlockReminders,
+      overdueBlockGraceMinutes: Number(v.overdueBlockGraceMinutes),
     };
 
     this.preferencesService.updatePreferences(req).subscribe({

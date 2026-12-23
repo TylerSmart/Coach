@@ -107,6 +107,8 @@ public sealed class CoachPreferencesService(
             CultureInfo.InvariantCulture
         );
         prefs.EnableAutoProposePush = request.EnableAutoProposePush;
+        prefs.EnableOverdueBlockReminders = request.EnableOverdueBlockReminders;
+        prefs.OverdueBlockGraceMinutes = Math.Clamp(request.OverdueBlockGraceMinutes, 5, 240);
 
         if (
             (!wasAutoProposeEnabled && prefs.AutoProposeScheduleEnabled)
@@ -259,6 +261,8 @@ public sealed class CoachPreferencesService(
             p.AutoProposeTimeLocal,
             p.EnableAutoProposePush,
             p.LastAutoProposedLocalDate,
-            p.LastAutoProposedAtUtc
+            p.LastAutoProposedAtUtc,
+            p.EnableOverdueBlockReminders,
+            p.OverdueBlockGraceMinutes
         );
 }

@@ -67,4 +67,88 @@ public sealed class GoogleCalendarClientTests
         Assert.IsTrue(calendars[1].IsPrimary);
         Assert.AreEqual("blank-cal@group.calendar.google.com", calendars[2].Summary);
     }
+
+    private sealed class SequenceHttpHandler(
+        Func<HttpRequestMessage, HttpResponseMessage> responder
+    ) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        ) => Task.FromResult(responder(request));
+    }
+
+    [TestMethod]
+    public async Task GetCoachEventAsync_ReturnsEventForActive_AndNullForCancelled404Or410()
+    {
+        var callCount = 0;
+        using var handler = new SequenceHttpHandler(_ =>
+        {
+            callCount++;
+            return callCount switch
+            {
+                1 => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """
+                        {
+                          "id": "evt-active",
+                          "summary": "Moved Walk",
+                          "status": "confirmed",
+                          "start": { "dateTime": "2026-12-23T18:00:00Z" },
+                          "end": { "dateTime": "2026-12-23T18:30:00Z" }
+                        }
+                        """,
+                        Encoding.UTF8,
+                        "application/json"
+                    ),
+                },
+                2 => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """
+                        {
+                          "id": "evt-cancelled",
+                          "summary": "Cancelled Walk",
+                          "status": "cancelled",
+                          "start": { "dateTime": "2026-12-23T18:00:00Z" },
+                          "end": { "dateTime": "2026-12-23T18:30:00Z" }
+                        }
+                        """,
+                        Encoding.UTF8,
+                        "application/json"
+                    ),
+                },
+                3 => new HttpResponseMessage(HttpStatusCode.NotFound),
+                _ => new HttpResponseMessage(HttpStatusCode.Gone),
+            };
+        });
+
+        using var http = new HttpClient(handler);
+        var client = new GoogleCalendarClient(http, Options.Create(new GoogleCalendarOptions()));
+
+        var active = await client.GetCoachEventAsync("access-token", "coach-cal-1", "evt-active");
+        Assert.IsNotNull(active);
+        Assert.AreEqual("evt-active", active.ExternalEventId);
+        Assert.AreEqual("Moved Walk", active.Summary);
+        Assert.AreEqual(new DateTimeOffset(2026, 12, 23, 18, 0, 0, TimeSpan.Zero), active.StartUtc);
+        Assert.AreEqual(new DateTimeOffset(2026, 12, 23, 18, 30, 0, TimeSpan.Zero), active.EndUtc);
+
+        var cancelled = await client.GetCoachEventAsync(
+            "access-token",
+            "coach-cal-1",
+            "evt-cancelled"
+        );
+        Assert.IsNull(cancelled);
+
+        var notFound = await client.GetCoachEventAsync(
+            "access-token",
+            "coach-cal-1",
+            "evt-missing"
+        );
+        Assert.IsNull(notFound);
+
+        var gone = await client.GetCoachEventAsync("access-token", "coach-cal-1", "evt-gone");
+        Assert.IsNull(gone);
+    }
 }

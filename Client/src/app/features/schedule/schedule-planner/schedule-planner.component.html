@@ -1,4 +1,4 @@
-<section class="schedule-page">
+<section class="schedule-page" [class.is-week-view]="viewDays() === 7">
   <div class="page-header">
     <div class="header-titles">
       <div class="title-row">
@@ -222,7 +222,38 @@
       </div>
     }
 
+    @if (viewDays() === 7 && boardCanScroll()) {
+      <div class="board-scroll-bar" data-testid="board-scroll-controls">
+        <span class="board-scroll-hint">7-day board — scroll sideways or use the arrows</span>
+        <div class="board-scroll-buttons">
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="!boardCanScrollLeft()"
+            (click)="scrollBoard(-1)"
+            aria-label="Scroll schedule left"
+            data-testid="board-scroll-left"
+          >
+            <mat-icon>chevron_left</mat-icon>
+            <span>Earlier</span>
+          </button>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="!boardCanScrollRight()"
+            (click)="scrollBoard(1)"
+            aria-label="Scroll schedule right"
+            data-testid="board-scroll-right"
+          >
+            <span>Later</span>
+            <mat-icon iconPositionEnd>chevron_right</mat-icon>
+          </button>
+        </div>
+      </div>
+    }
+
     <div
+      #daysBoard
       class="days-stack"
       [class.days-board]="viewDays() === 7"
       data-testid="schedule-days-container"
@@ -281,8 +312,11 @@
                     class="timeline-item is-coach-block"
                     [class.is-proposed]="block.status === 'Proposed'"
                     [class.is-synced]="block.status === 'Synced'"
+                    [class.is-completed]="block.status === 'Completed'"
                     [class.is-skipped]="block.status === 'Skipped'"
                     [class.is-conflict]="block.hasConflict"
+                    [class.is-overdue]="isBlockOverdue(block)"
+                    [class.is-highlighted]="highlightedBlockId() === block.id"
                     [attr.data-testid]="'schedule-block-' + block.id"
                   >
                     <div class="time-col">
@@ -301,10 +335,16 @@
                           class="status-chip"
                           [class.chip-proposed]="block.status === 'Proposed'"
                           [class.chip-synced]="block.status === 'Synced'"
+                          [class.chip-completed]="block.status === 'Completed'"
                           [class.chip-conflict]="block.hasConflict"
                         >
                           {{ block.status }}
                         </span>
+                        @if (isBlockOverdue(block)) {
+                          <span class="overdue-chip" data-testid="overdue-block-chip">
+                            Needs check-in
+                          </span>
+                        }
                         @if (block.isMinimumViable) {
                           <span class="min-chip">Min Viable</span>
                         }
@@ -347,9 +387,80 @@
                           </button>
                         </div>
                       }
+
+                      @if (isBlockOverdue(block) && !block.hasConflict) {
+                        <div class="overdue-actions" data-testid="overdue-block-actions">
+                          <button
+                            matButton="tonal"
+                            type="button"
+                            [disabled]="isWorking()"
+                            (click)="completeBlock(block)"
+                            data-testid="overdue-complete-btn"
+                          >
+                            <mat-icon>task_alt</mat-icon>
+                            <span>Complete</span>
+                          </button>
+                          <button
+                            mat-stroked-button
+                            type="button"
+                            [disabled]="isWorking()"
+                            (click)="rescheduleBlock(block, 'LaterToday')"
+                            data-testid="overdue-later-today-btn"
+                          >
+                            <mat-icon>schedule</mat-icon>
+                            <span>Later Today</span>
+                          </button>
+                          @if (canRescheduleLaterThisWeek(block)) {
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              [disabled]="isWorking()"
+                              (click)="rescheduleBlock(block, 'LaterThisWeek')"
+                              data-testid="overdue-later-week-btn"
+                            >
+                              <mat-icon>date_range</mat-icon>
+                              <span>Later This Week</span>
+                            </button>
+                          }
+                          @if (!canRescheduleLaterThisWeek(block) && !block.isMinimumViable) {
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              [disabled]="isWorking()"
+                              (click)="rescheduleBlock(block, 'LaterToday', true)"
+                              data-testid="overdue-min-viable-btn"
+                            >
+                              <mat-icon>compress</mat-icon>
+                              <span>Min Viable</span>
+                            </button>
+                          }
+                          <button
+                            mat-stroked-button
+                            type="button"
+                            [disabled]="isWorking()"
+                            (click)="resolveConflict(block, 'MarkPlannedSkip')"
+                            data-testid="overdue-skip-btn"
+                          >
+                            <mat-icon>pause_circle</mat-icon>
+                            <span>Skip</span>
+                          </button>
+                        </div>
+                      }
                     </div>
 
                     <div class="block-controls">
+                      @if (block.status !== 'Completed' && block.status !== 'Skipped') {
+                        <button
+                          mat-icon-button
+                          type="button"
+                          [disabled]="isWorking()"
+                          aria-label="Mark block completed"
+                          data-testid="complete-block-btn"
+                          (click)="completeBlock(block)"
+                        >
+                          <mat-icon>task_alt</mat-icon>
+                        </button>
+                      }
                       <button
                         mat-icon-button
                         type="button"
