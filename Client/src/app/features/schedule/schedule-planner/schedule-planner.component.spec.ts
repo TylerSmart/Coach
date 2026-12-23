@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { DayScheduleDto } from '../../../core/models/coach.models';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
@@ -95,6 +95,12 @@ describe('SchedulePlannerComponent', () => {
       enableWeeklyBriefPush: true,
       defaultBufferMinutes: 5,
       modifiedAt: '2026-12-01T00:00:00Z',
+      autoProposeScheduleEnabled: true,
+      autoProposeHorizonDays: 7,
+      autoProposeTimeLocal: '07:00',
+      enableAutoProposePush: true,
+      lastAutoProposedLocalDate: null,
+      lastAutoProposedAtUtc: null,
     };
 
     await TestBed.configureTestingModule({
@@ -223,5 +229,20 @@ describe('SchedulePlannerComponent', () => {
     expect(prefsSvc.updatePreferences).toHaveBeenCalledWith(
       expect.objectContaining({ timeZoneId: 'America/Denver' }),
     );
+  });
+
+  it('displays auto-propose status pill and activates 7-day board on days=7 query param', async () => {
+    const pill = fixture.nativeElement.querySelector(
+      '[data-testid="auto-propose-status-pill"]',
+    ) as HTMLAnchorElement | null;
+    expect(pill).toBeTruthy();
+    expect(pill?.textContent).toContain('Auto-propose: 7d');
+
+    const router = TestBed.inject(Router);
+    await router.navigate([], { queryParams: { days: '7' } });
+    fixture.detectChanges();
+
+    expect(component['viewDays']()).toBe(7);
+    expect(mockScheduleService.getSchedule).toHaveBeenLastCalledWith(component['startDate'](), 7);
   });
 });

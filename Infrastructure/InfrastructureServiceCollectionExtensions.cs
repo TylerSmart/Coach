@@ -50,6 +50,7 @@ public static class InfrastructureServiceCollectionExtensions
                 new HttpClientHandler { AllowAutoRedirect = false }
             );
         services.AddHostedService<CalendarSyncBackgroundWorker>();
+        services.AddHostedService<ScheduleAutoProposeBackgroundWorker>();
 
         services.AddSingleton<ICoachLlmRequestGate, CoachLlmRequestGate>();
         services.AddHttpClient<ICoachLlmClient, CoachLlmClient>(client =>

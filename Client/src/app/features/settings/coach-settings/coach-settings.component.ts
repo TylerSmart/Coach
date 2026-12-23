@@ -59,6 +59,8 @@ export class CoachSettingsComponent implements OnInit {
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isSaving = signal<boolean>(false);
   protected readonly browserTimeZone = this.resolveBrowserTimeZone();
+  protected readonly lastAutoProposedLocalDate = signal<string | null>(null);
+  protected readonly lastAutoProposedAtUtc = signal<string | null>(null);
 
   protected readonly personas: readonly {
     value: CoachPersonaPreset;
@@ -110,6 +112,10 @@ export class CoachSettingsComponent implements OnInit {
     enableCalendarConflictPush: [true],
     enableWeeklyBriefPush: [true],
     defaultBufferMinutes: [5],
+    autoProposeScheduleEnabled: [true],
+    autoProposeHorizonDays: [7, [Validators.required, Validators.min(1), Validators.max(7)]],
+    autoProposeTimeLocal: [fromLocalTime('07:00') as Date | null, [Validators.required]],
+    enableAutoProposePush: [true],
   });
 
   ngOnInit(): void {
@@ -140,7 +146,13 @@ export class CoachSettingsComponent implements OnInit {
           enableCalendarConflictPush: prefs.enableCalendarConflictPush,
           enableWeeklyBriefPush: prefs.enableWeeklyBriefPush,
           defaultBufferMinutes: prefs.defaultBufferMinutes,
+          autoProposeScheduleEnabled: prefs.autoProposeScheduleEnabled,
+          autoProposeHorizonDays: prefs.autoProposeHorizonDays,
+          autoProposeTimeLocal: fromLocalTime(prefs.autoProposeTimeLocal),
+          enableAutoProposePush: prefs.enableAutoProposePush,
         });
+        this.lastAutoProposedLocalDate.set(prefs.lastAutoProposedLocalDate);
+        this.lastAutoProposedAtUtc.set(prefs.lastAutoProposedAtUtc);
         this.isLoading.set(false);
       },
       error: () => this.isLoading.set(false),
@@ -163,6 +175,11 @@ export class CoachSettingsComponent implements OnInit {
       browser !== 'Etc/UTC' &&
       (current === 'UTC' || current === 'Etc/UTC')
     );
+  }
+
+  protected formatDateTime(iso: string): string {
+    const dt = new Date(iso);
+    return Number.isNaN(dt.getTime()) ? iso : dt.toLocaleString();
   }
 
   private resolveBrowserTimeZone(): string | null {
@@ -199,11 +216,17 @@ export class CoachSettingsComponent implements OnInit {
       enableCalendarConflictPush: v.enableCalendarConflictPush,
       enableWeeklyBriefPush: v.enableWeeklyBriefPush,
       defaultBufferMinutes: v.defaultBufferMinutes,
+      autoProposeScheduleEnabled: v.autoProposeScheduleEnabled,
+      autoProposeHorizonDays: Number(v.autoProposeHorizonDays),
+      autoProposeTimeLocal: toLocalTime(v.autoProposeTimeLocal) ?? '07:00',
+      enableAutoProposePush: v.enableAutoProposePush,
     };
 
     this.preferencesService.updatePreferences(req).subscribe({
-      next: () => {
+      next: (saved) => {
         this.isSaving.set(false);
+        this.lastAutoProposedLocalDate.set(saved.lastAutoProposedLocalDate);
+        this.lastAutoProposedAtUtc.set(saved.lastAutoProposedAtUtc);
         this.snackBar.open('Coach preferences saved.', 'Close', { duration: 2500 });
       },
       error: (err) => {

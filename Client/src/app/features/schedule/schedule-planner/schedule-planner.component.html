@@ -6,6 +6,20 @@
         @if (schedule(); as s) {
           <span class="count-pill">{{ s.timeZoneId }}</span>
         }
+        @if (autoProposeSummary(); as ap) {
+          <a
+            class="count-pill auto-propose-pill"
+            [class.is-off]="!ap.enabled"
+            routerLink="/settings"
+            data-testid="auto-propose-status-pill"
+          >
+            {{
+              ap.enabled
+                ? 'Auto-propose: ' + ap.horizonDays + 'd · ' + formatHm(ap.timeLocal)
+                : 'Auto-propose off'
+            }}
+          </a>
+        }
       </div>
       <p class="page-subtitle">
         Propose blocks around existing busy events and confirm before syncing to your dedicated

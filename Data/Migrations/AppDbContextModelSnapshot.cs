@@ -1886,6 +1886,23 @@ namespace App.Data.Migrations
                     b.Property<bool>("AiEnabled")
                         .HasColumnType("bit");
 
+                    b.Property<int>("AutoProposeHorizonDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(7);
+
+                    b.Property<bool>("AutoProposeScheduleEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("AutoProposeTimeLocal")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasDefaultValue("07:00");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -1899,6 +1916,11 @@ namespace App.Data.Migrations
 
                     b.Property<bool>("EnableAtRiskNudgePush")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("EnableAutoProposePush")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<bool>("EnableCalendarConflictPush")
                         .HasColumnType("bit");
@@ -1919,6 +1941,12 @@ namespace App.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(5)
                         .HasColumnType("nvarchar(5)");
+
+                    b.Property<DateTimeOffset?>("LastAutoProposedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateOnly?>("LastAutoProposedLocalDate")
+                        .HasColumnType("date");
 
                     b.Property<DateTimeOffset>("ModifiedAt")
                         .HasColumnType("datetimeoffset");

@@ -52,6 +52,12 @@ export interface UserCoachPreferencesDto {
   enableWeeklyBriefPush: boolean;
   defaultBufferMinutes: number;
   modifiedAt: string;
+  autoProposeScheduleEnabled: boolean;
+  autoProposeHorizonDays: number;
+  autoProposeTimeLocal: string;
+  enableAutoProposePush: boolean;
+  lastAutoProposedLocalDate: string | null;
+  lastAutoProposedAtUtc: string | null;
 }
 
 export interface UpdateCoachPreferencesRequest {
@@ -72,6 +78,10 @@ export interface UpdateCoachPreferencesRequest {
   enableCalendarConflictPush: boolean;
   enableWeeklyBriefPush: boolean;
   defaultBufferMinutes: number;
+  autoProposeScheduleEnabled: boolean;
+  autoProposeHorizonDays: number;
+  autoProposeTimeLocal: string;
+  enableAutoProposePush: boolean;
 }
 
 export interface LifeAreaDto {

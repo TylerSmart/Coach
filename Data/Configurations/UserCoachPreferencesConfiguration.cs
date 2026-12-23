@@ -20,6 +20,14 @@ public sealed class UserCoachPreferencesConfiguration
         builder.Property(p => p.PersonalContextNote).HasMaxLength(2000);
         builder.Property(p => p.MorningRitualTimeLocal).IsRequired().HasMaxLength(5);
         builder.Property(p => p.EveningRitualTimeLocal).IsRequired().HasMaxLength(5);
+        builder.Property(p => p.AutoProposeScheduleEnabled).HasDefaultValue(true);
+        builder.Property(p => p.AutoProposeHorizonDays).HasDefaultValue(7);
+        builder
+            .Property(p => p.AutoProposeTimeLocal)
+            .IsRequired()
+            .HasMaxLength(5)
+            .HasDefaultValue("07:00");
+        builder.Property(p => p.EnableAutoProposePush).HasDefaultValue(true);
         builder.Property(p => p.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(p => p.ModifiedBy).IsRequired().HasMaxLength(256);
 

@@ -32,7 +32,13 @@ public sealed class CoachNudgeEvaluatorTests
             EnableCalendarConflictPush: true,
             EnableWeeklyBriefPush: true,
             DefaultBufferMinutes: 5,
-            ModifiedAt: DateTimeOffset.UtcNow
+            ModifiedAt: DateTimeOffset.UtcNow,
+            AutoProposeScheduleEnabled: true,
+            AutoProposeHorizonDays: 7,
+            AutoProposeTimeLocal: "07:00",
+            EnableAutoProposePush: true,
+            LastAutoProposedLocalDate: null,
+            LastAutoProposedAtUtc: null
         );
 
     [TestMethod]

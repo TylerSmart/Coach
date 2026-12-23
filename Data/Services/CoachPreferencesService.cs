@@ -72,8 +72,15 @@ public sealed class CoachPreferencesService(
             request.EveningRitualTimeLocal,
             nameof(request.EveningRitualTimeLocal)
         );
+        var autoProposeTime = CoachServiceHelpers.ParseRequiredTime(
+            request.AutoProposeTimeLocal,
+            nameof(request.AutoProposeTimeLocal)
+        );
 
         var prefs = await EnsureCreatedAsync(userId, cancellationToken);
+        var wasAutoProposeEnabled = prefs.AutoProposeScheduleEnabled;
+        var previousHorizonDays = prefs.AutoProposeHorizonDays;
+
         prefs.TimeZoneId = tz;
         prefs.ActiveDayStartLocal = activeStart.ToString("HH:mm", CultureInfo.InvariantCulture);
         prefs.ActiveDayEndLocal = activeEnd.ToString("HH:mm", CultureInfo.InvariantCulture);
@@ -93,6 +100,24 @@ public sealed class CoachPreferencesService(
         prefs.EnableCalendarConflictPush = request.EnableCalendarConflictPush;
         prefs.EnableWeeklyBriefPush = request.EnableWeeklyBriefPush;
         prefs.DefaultBufferMinutes = request.DefaultBufferMinutes;
+        prefs.AutoProposeScheduleEnabled = request.AutoProposeScheduleEnabled;
+        prefs.AutoProposeHorizonDays = Math.Clamp(request.AutoProposeHorizonDays, 1, 7);
+        prefs.AutoProposeTimeLocal = autoProposeTime.ToString(
+            "HH:mm",
+            CultureInfo.InvariantCulture
+        );
+        prefs.EnableAutoProposePush = request.EnableAutoProposePush;
+
+        if (
+            (!wasAutoProposeEnabled && prefs.AutoProposeScheduleEnabled)
+            || (
+                prefs.AutoProposeScheduleEnabled
+                && prefs.AutoProposeHorizonDays > previousHorizonDays
+            )
+        )
+        {
+            prefs.LastAutoProposedLocalDate = null;
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return MapDto(prefs);
@@ -228,6 +253,12 @@ public sealed class CoachPreferencesService(
             p.EnableCalendarConflictPush,
             p.EnableWeeklyBriefPush,
             p.DefaultBufferMinutes,
-            p.ModifiedAt
+            p.ModifiedAt,
+            p.AutoProposeScheduleEnabled,
+            p.AutoProposeHorizonDays,
+            p.AutoProposeTimeLocal,
+            p.EnableAutoProposePush,
+            p.LastAutoProposedLocalDate,
+            p.LastAutoProposedAtUtc
         );
 }

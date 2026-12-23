@@ -1,10 +1,13 @@
+using System.Globalization;
 using System.Text.Json;
+using App.Core.Analytics;
 using App.Core.Coach;
 using App.Core.Exceptions;
 using App.Core.Notifications;
 using App.Core.Scheduling;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace App.Data.Services;
 
@@ -15,7 +18,8 @@ public sealed class ScheduleService(
     INotificationService notificationService,
     ICoachRealtimeNotifier realtimeNotifier,
     IGoogleCalendarClient googleClient,
-    ICalendarSecretProtector secretProtector
+    ICalendarSecretProtector secretProtector,
+    ILogger<ScheduleService> logger
 ) : IScheduleService
 {
     public async Task<DayScheduleDto> GetScheduleAsync(
@@ -56,12 +60,189 @@ public sealed class ScheduleService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var (schedule, _, _) = await ProposeScheduleInternalAsync(
+            userId,
+            request,
+            rationale: "Deterministic free-slot proposal",
+            effectiveNowUtc: DateTimeOffset.UtcNow,
+            emitRealtimeIfEmpty: true,
+            cancellationToken
+        );
+
+        return schedule;
+    }
+
+    public async Task<AutoProposePassResultDto> RunDailyAutoProposePassAsync(
+        DateTimeOffset? utcNow = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var nowUtc = utcNow ?? DateTimeOffset.UtcNow;
+
+        var candidates = await dbContext
+            .UserCoachPreferences.AsNoTracking()
+            .Where(p => p.AutoProposeScheduleEnabled)
+            .Select(p => new
+            {
+                p.UserId,
+                p.TimeZoneId,
+                p.AutoProposeTimeLocal,
+                p.LastAutoProposedLocalDate,
+                p.AutoProposeHorizonDays,
+                p.EnableAutoProposePush,
+                p.QuietHoursStartLocal,
+                p.QuietHoursEndLocal,
+            })
+            .ToListAsync(cancellationToken);
+
+        var usersEvaluated = 0;
+        var usersProposed = 0;
+        var blocksProposed = 0;
+        var notificationsSent = 0;
+
+        foreach (var candidate in candidates)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            var tz = CoachServiceHelpers.ResolveTimeZone(candidate.TimeZoneId);
+            var localDt = TimeZoneInfo.ConvertTime(nowUtc, tz).DateTime;
+            var localDate = DateOnly.FromDateTime(localDt);
+            var localTime = TimeOnly.FromDateTime(localDt);
+
+            var autoProposeTime = TimeOnly.TryParseExact(
+                candidate.AutoProposeTimeLocal?.Trim(),
+                "HH:mm",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var parsedTime
+            )
+                ? parsedTime
+                : new TimeOnly(7, 0);
+
+            if (localTime < autoProposeTime || candidate.LastAutoProposedLocalDate == localDate)
+            {
+                continue;
+            }
+
+            usersEvaluated++;
+
+            try
+            {
+                var horizonDays = Math.Clamp(candidate.AutoProposeHorizonDays, 1, 7);
+                var (schedule, newlyCreatedCount, newlyCreatedBlocks) =
+                    await ProposeScheduleInternalAsync(
+                        candidate.UserId,
+                        new ProposeScheduleRequest(
+                            StartDate: localDate,
+                            Days: horizonDays,
+                            ReplaceExistingProposals: false,
+                            IncludeMilestones: true
+                        ),
+                        rationale: $"Automatic {horizonDays}-day rolling proposal",
+                        effectiveNowUtc: nowUtc,
+                        emitRealtimeIfEmpty: false,
+                        cancellationToken
+                    );
+
+                var trackedPrefs = await dbContext.UserCoachPreferences.FirstOrDefaultAsync(
+                    p => p.UserId == candidate.UserId,
+                    cancellationToken
+                );
+                if (trackedPrefs is not null)
+                {
+                    trackedPrefs.LastAutoProposedLocalDate = localDate;
+                    trackedPrefs.LastAutoProposedAtUtc = nowUtc;
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+
+                if (newlyCreatedCount > 0)
+                {
+                    usersProposed++;
+                    blocksProposed += newlyCreatedCount;
+
+                    if (candidate.EnableAutoProposePush)
+                    {
+                        var inQuietHours = CoachNudgeEvaluator.IsWithinQuietHours(
+                            localTime,
+                            candidate.QuietHoursStartLocal,
+                            candidate.QuietHoursEndLocal
+                        );
+
+                        var first = newlyCreatedBlocks[0];
+                        var title =
+                            newlyCreatedCount == 1
+                                ? $"Proposed: {first.Title}"
+                                : $"{newlyCreatedCount} Coach blocks proposed";
+                        var baseBody =
+                            newlyCreatedCount == 1
+                                ? $"Added to your rolling {horizonDays}-day schedule for {first.LocalDate.ToString("ddd, MMM d", CultureInfo.InvariantCulture)}. Review and confirm in Schedule."
+                                : $"Your rolling {horizonDays}-day schedule has {newlyCreatedCount} new draft block(s) ready to confirm.";
+                        var body =
+                            schedule.UnplacedItems.Count > 0
+                                ? $"{baseBody} {schedule.UnplacedItems.Count} item(s) could not fit."
+                                : baseBody;
+
+                        var created = await notificationService.NotifyAsync(
+                            new CreateNotificationInput(
+                                UserId: candidate.UserId,
+                                Type: NotificationType.General,
+                                Title: title,
+                                Body: body,
+                                ActionUrl: "/schedule?days=7",
+                                DeduplicationKey: $"coach-autopropose-{candidate.UserId:N}-{localDate:yyyyMMdd}",
+                                BridgeToWebPush: !inQuietHours
+                            ),
+                            cancellationToken
+                        );
+
+                        if (created)
+                        {
+                            notificationsSent++;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Daily auto-propose pass failed for user {UserId}.",
+                    candidate.UserId
+                );
+                dbContext.ChangeTracker.Clear();
+            }
+        }
+
+        return new AutoProposePassResultDto(
+            usersEvaluated,
+            usersProposed,
+            blocksProposed,
+            notificationsSent
+        );
+    }
+
+    private async Task<(
+        DayScheduleDto Schedule,
+        int NewlyCreatedCount,
+        IReadOnlyList<ScheduledBlock> NewlyCreatedBlocks
+    )> ProposeScheduleInternalAsync(
+        Guid userId,
+        ProposeScheduleRequest request,
+        string rationale,
+        DateTimeOffset effectiveNowUtc,
+        bool emitRealtimeIfEmpty,
+        CancellationToken cancellationToken
+    )
+    {
         var clampedDays = Math.Clamp(request.Days, 1, 7);
         var prefs = await preferencesService.GetAsync(userId, cancellationToken);
         var userTz = CoachServiceHelpers.ResolveTimeZone(prefs.TimeZoneId);
         var today = await preferencesService.GetUserLocalDateAsync(
             userId,
-            DateTimeOffset.UtcNow,
+            effectiveNowUtc,
             cancellationToken
         );
         var effectiveStart = request.StartDate ?? today;
@@ -117,10 +298,13 @@ public sealed class ScheduleService(
             )
             .ToListAsync(cancellationToken);
 
+        var weekRangeStart = AdherenceCalculator.GetMondayOfWeek(effectiveStart);
+        var weekRangeEnd = AdherenceCalculator.GetMondayOfWeek(effectiveEnd).AddDays(6);
+
         var recentLogs = await dbContext
             .HabitLogs.AsNoTracking()
             .Where(l =>
-                l.UserId == userId && l.LocalDate >= effectiveStart && l.LocalDate <= effectiveEnd
+                l.UserId == userId && l.LocalDate >= weekRangeStart && l.LocalDate <= weekRangeEnd
             )
             .ToListAsync(cancellationToken);
 
@@ -140,6 +324,23 @@ public sealed class ScheduleService(
                 .OrderBy(m => m.DueDate)
                 .ToListAsync(cancellationToken)
             : [];
+
+        var milestoneIds = milestones.Select(m => m.Id).ToList();
+        var scheduledMilestoneIds =
+            milestoneIds.Count == 0
+                ? new HashSet<Guid>()
+                : (
+                    await dbContext
+                        .ScheduledBlocks.AsNoTracking()
+                        .Where(b =>
+                            b.UserId == userId
+                            && b.GoalMilestoneId != null
+                            && milestoneIds.Contains(b.GoalMilestoneId.Value)
+                            && b.Status != ScheduledBlockStatus.Skipped
+                        )
+                        .Select(b => b.GoalMilestoneId!.Value)
+                        .ToListAsync(cancellationToken)
+                ).ToHashSet();
 
         var rangeStartUtc = DeterministicScheduler.LocalToUtc(
             effectiveStart,
@@ -163,22 +364,63 @@ public sealed class ScheduleService(
             )
             .ToListAsync(cancellationToken);
 
-        var existingBlocks = await dbContext
+        var existingWeekBlocks = await dbContext
             .ScheduledBlocks.AsNoTracking()
             .Where(b =>
                 b.UserId == userId
-                && b.LocalDate >= effectiveStart
-                && b.LocalDate <= effectiveEnd
+                && b.LocalDate >= weekRangeStart
+                && b.LocalDate <= weekRangeEnd
                 && b.Status != ScheduledBlockStatus.Skipped
             )
             .ToListAsync(cancellationToken);
 
+        var existingBlocks = existingWeekBlocks
+            .Where(b => b.LocalDate >= effectiveStart && b.LocalDate <= effectiveEnd)
+            .ToList();
+
+        var routineMemberHabitIds = habits
+            .Where(h => h.RoutineStackId.HasValue)
+            .GroupBy(h => h.RoutineStackId!.Value)
+            .ToDictionary(g => g.Key, g => g.Select(h => h.Id).ToList());
+
+        var timesPerWeekCovered =
+            new Dictionary<(Guid HabitId, DateOnly WeekMonday), HashSet<DateOnly>>();
+
+        foreach (var log in recentLogs)
+        {
+            if (log.Status is HabitLogStatus.Full or HabitLogStatus.MinimumViable)
+            {
+                MarkWeekCoverage(timesPerWeekCovered, log.HabitId, log.LocalDate);
+            }
+        }
+
+        foreach (var block in existingWeekBlocks)
+        {
+            if (block.HabitId.HasValue)
+            {
+                MarkWeekCoverage(timesPerWeekCovered, block.HabitId.Value, block.LocalDate);
+            }
+
+            if (
+                block.RoutineStackId.HasValue
+                && routineMemberHabitIds.TryGetValue(block.RoutineStackId.Value, out var memberIds)
+            )
+            {
+                foreach (var mhId in memberIds)
+                {
+                    MarkWeekCoverage(timesPerWeekCovered, mhId, block.LocalDate);
+                }
+            }
+        }
+
         var unplacedAll = new List<UnplacedScheduleItemDto>();
+        var newlyCreatedBlocks = new List<ScheduledBlock>();
 
         for (var i = 0; i < clampedDays; i++)
         {
             var date = effectiveStart.AddDays(i);
             var dayBlocks = existingBlocks.Where(b => b.LocalDate == date).ToList();
+            var routineDueHabitIdsForDate = new Dictionary<Guid, List<Guid>>();
             var candidates = BuildCandidatesForDate(
                 date,
                 today,
@@ -188,7 +430,10 @@ public sealed class ScheduleService(
                 vacationWindows,
                 recentLogs,
                 dayBlocks,
-                scopeContext.DefaultSourceKeys
+                scopeContext.DefaultSourceKeys,
+                timesPerWeekCovered,
+                scheduledMilestoneIds,
+                routineDueHabitIdsForDate
             );
 
             if (candidates.Count == 0)
@@ -230,7 +475,7 @@ public sealed class ScheduleService(
             if (date == today)
             {
                 var nowLocal = TimeOnly.FromDateTime(
-                    TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, userTz).DateTime
+                    TimeZoneInfo.ConvertTime(effectiveNowUtc, userTz).DateTime
                 );
                 if (nowLocal > effectiveStartTime)
                 {
@@ -266,39 +511,69 @@ public sealed class ScheduleService(
 
             foreach (var p in proposal.Placements)
             {
-                dbContext.ScheduledBlocks.Add(
-                    new ScheduledBlock
+                var entity = new ScheduledBlock
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = userId,
+                    HabitId = p.Candidate.HabitId,
+                    RoutineStackId = p.Candidate.RoutineStackId,
+                    GoalMilestoneId = p.Candidate.GoalMilestoneId,
+                    Title = p.Candidate.Title,
+                    LocalDate = p.LocalDate,
+                    StartUtc = p.StartUtc,
+                    EndUtc = p.EndUtc,
+                    BufferMinutes = p.Candidate.BufferMinutes,
+                    Status = ScheduledBlockStatus.Proposed,
+                    HasConflict = false,
+                    AiRationale = rationale,
+                };
+                dbContext.ScheduledBlocks.Add(entity);
+                newlyCreatedBlocks.Add(entity);
+
+                if (p.Candidate.HabitId.HasValue)
+                {
+                    MarkWeekCoverage(timesPerWeekCovered, p.Candidate.HabitId.Value, p.LocalDate);
+                }
+
+                if (
+                    p.Candidate.RoutineStackId.HasValue
+                    && routineDueHabitIdsForDate.TryGetValue(
+                        p.Candidate.RoutineStackId.Value,
+                        out var scheduledMemberIds
+                    )
+                )
+                {
+                    foreach (var memberHabitId in scheduledMemberIds)
                     {
-                        Id = Guid.NewGuid(),
-                        UserId = userId,
-                        HabitId = p.Candidate.HabitId,
-                        RoutineStackId = p.Candidate.RoutineStackId,
-                        GoalMilestoneId = p.Candidate.GoalMilestoneId,
-                        Title = p.Candidate.Title,
-                        LocalDate = p.LocalDate,
-                        StartUtc = p.StartUtc,
-                        EndUtc = p.EndUtc,
-                        BufferMinutes = p.Candidate.BufferMinutes,
-                        Status = ScheduledBlockStatus.Proposed,
-                        HasConflict = false,
-                        AiRationale = "Deterministic free-slot proposal",
+                        MarkWeekCoverage(timesPerWeekCovered, memberHabitId, p.LocalDate);
                     }
-                );
+                }
+
+                if (p.Candidate.GoalMilestoneId.HasValue)
+                {
+                    scheduledMilestoneIds.Add(p.Candidate.GoalMilestoneId.Value);
+                }
             }
 
             unplacedAll.AddRange(proposal.Unplaced);
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        if (newlyCreatedBlocks.Count > 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
-            CoachRealtimeEvents.ScheduleUpdated,
-            new { StartDate = effectiveStart, EndDate = effectiveEnd },
-            cancellationToken
-        );
+        if (emitRealtimeIfEmpty || newlyCreatedBlocks.Count > 0)
+        {
+            await realtimeNotifier.NotifyUserAsync(
+                userId,
+                CoachRealtimeEvents.ScheduleUpdated,
+                new { StartDate = effectiveStart, EndDate = effectiveEnd },
+                cancellationToken
+            );
+        }
 
-        return await BuildScheduleDtoAsync(
+        var schedule = await BuildScheduleDtoAsync(
             userId,
             effectiveStart,
             effectiveEnd,
@@ -307,6 +582,23 @@ public sealed class ScheduleService(
             unplacedAll,
             cancellationToken
         );
+
+        return (schedule, newlyCreatedBlocks.Count, newlyCreatedBlocks);
+    }
+
+    private static void MarkWeekCoverage(
+        Dictionary<(Guid HabitId, DateOnly WeekMonday), HashSet<DateOnly>> map,
+        Guid habitId,
+        DateOnly date
+    )
+    {
+        var key = (habitId, AdherenceCalculator.GetMondayOfWeek(date));
+        if (!map.TryGetValue(key, out var dates))
+        {
+            dates = [];
+            map[key] = dates;
+        }
+        dates.Add(date);
     }
 
     public async Task<DayScheduleDto> ConfirmBlocksAsync(
@@ -1180,7 +1472,10 @@ public sealed class ScheduleService(
         List<VacationPass> vacations,
         List<HabitLog> logs,
         List<ScheduledBlock> existingDayBlocks,
-        IReadOnlySet<string> defaultSourceKeys
+        IReadOnlySet<string> defaultSourceKeys,
+        Dictionary<(Guid HabitId, DateOnly WeekMonday), HashSet<DateOnly>> timesPerWeekCovered,
+        HashSet<Guid> scheduledMilestoneIds,
+        Dictionary<Guid, List<Guid>> routineDueHabitIdsForDate
     )
     {
         var candidates = new List<ScheduleCandidate>();
@@ -1214,12 +1509,16 @@ public sealed class ScheduleService(
             }
 
             var dueMembers = routineHabits
-                .Where(h => IsHabitSchedulableOnDate(h, date, today, vacations, logs))
+                .Where(h =>
+                    IsHabitSchedulableOnDate(h, date, today, vacations, logs, timesPerWeekCovered)
+                )
                 .ToList();
             if (dueMembers.Count == 0)
             {
                 continue;
             }
+
+            routineDueHabitIdsForDate[routine.Id] = dueMembers.Select(mh => mh.Id).ToList();
 
             var totalMins = Math.Max(10, dueMembers.Sum(h => h.EstimatedMinutes ?? 15));
             var minBuffer = dueMembers.Max(h => h.BufferMinutes);
@@ -1253,7 +1552,7 @@ public sealed class ScheduleService(
             {
                 continue;
             }
-            if (!IsHabitSchedulableOnDate(habit, date, today, vacations, logs))
+            if (!IsHabitSchedulableOnDate(habit, date, today, vacations, logs, timesPerWeekCovered))
             {
                 continue;
             }
@@ -1297,7 +1596,8 @@ public sealed class ScheduleService(
         foreach (var ms in milestones)
         {
             if (
-                coveredMilestoneIds.Contains(ms.Id)
+                scheduledMilestoneIds.Contains(ms.Id)
+                || coveredMilestoneIds.Contains(ms.Id)
                 || ms.DueDate is null
                 || (ms.DueDate > date)
                 || (date != today && ms.DueDate != date)
@@ -1335,7 +1635,8 @@ public sealed class ScheduleService(
         DateOnly date,
         DateOnly today,
         List<VacationPass> vacations,
-        List<HabitLog> logs
+        List<HabitLog> logs,
+        Dictionary<(Guid HabitId, DateOnly WeekMonday), HashSet<DateOnly>> timesPerWeekCovered
     )
     {
         var spec = new HabitScheduleSpec(
@@ -1375,6 +1676,20 @@ public sealed class ScheduleService(
         )
         {
             return false;
+        }
+
+        if (habit.CadenceType == HabitCadenceType.TimesPerWeek)
+        {
+            var target = Math.Clamp(habit.TimesPerWeekTarget ?? 3, 1, 7);
+            var weekMonday = AdherenceCalculator.GetMondayOfWeek(date);
+            if (
+                timesPerWeekCovered.TryGetValue((habit.Id, weekMonday), out var coveredDates)
+                && !coveredDates.Contains(date)
+                && coveredDates.Count >= target
+            )
+            {
+                return false;
+            }
         }
 
         return date >= today;

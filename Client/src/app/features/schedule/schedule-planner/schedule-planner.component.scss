@@ -42,6 +42,17 @@
   color: var(--mat-sys-on-secondary-container);
 }
 
+.auto-propose-pill {
+  text-decoration: none;
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
+
+  &.is-off {
+    background: var(--mat-sys-surface-container-highest);
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
 .header-actions {
   display: flex;
   align-items: center;

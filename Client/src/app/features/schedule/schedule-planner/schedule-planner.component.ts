@@ -6,7 +6,8 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, ParamMap, RouterLink } from '@angular/router';
+import { skip } from 'rxjs';
 import { fromDateOnly, toDateOnly } from '../../../core/api/iso-date';
 import {
   ConflictResolutionAction,
@@ -60,6 +61,7 @@ export class SchedulePlannerComponent implements OnInit {
   private readonly routinesService = inject(RoutinesService);
   private readonly realtimeService = inject(CoachRealtimeService);
   private readonly dialog = inject(MatDialog);
+  private readonly route = inject(ActivatedRoute);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -73,6 +75,11 @@ export class SchedulePlannerComponent implements OnInit {
   protected readonly isLoadingAdvice = signal<boolean>(false);
   protected readonly isUpdatingTimeZone = signal<boolean>(false);
   protected readonly browserTimeZone = this.detectBrowserTimeZone();
+  protected readonly autoProposeSummary = signal<{
+    enabled: boolean;
+    horizonDays: number;
+    timeLocal: string;
+  } | null>(null);
 
   protected readonly isTimeZoneMismatch = computed<boolean>(() => {
     const scheduleTz = this.schedule()?.timeZoneId?.trim();
@@ -176,8 +183,18 @@ export class SchedulePlannerComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.applyQueryParams(this.route.snapshot.queryParamMap);
     this.loadSchedule();
     this.loadReferenceCaches();
+    this.loadAutoProposeSummary();
+
+    this.route.queryParamMap
+      .pipe(skip(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => {
+        if (this.applyQueryParams(params)) {
+          this.loadSchedule();
+        }
+      });
 
     this.scheduleService.scheduleChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -499,6 +516,10 @@ export class SchedulePlannerComponent implements OnInit {
             enableCalendarConflictPush: prefs.enableCalendarConflictPush,
             enableWeeklyBriefPush: prefs.enableWeeklyBriefPush,
             defaultBufferMinutes: prefs.defaultBufferMinutes,
+            autoProposeScheduleEnabled: prefs.autoProposeScheduleEnabled,
+            autoProposeHorizonDays: prefs.autoProposeHorizonDays,
+            autoProposeTimeLocal: prefs.autoProposeTimeLocal,
+            enableAutoProposePush: prefs.enableAutoProposePush,
           })
           .subscribe({
             next: () => {
@@ -595,6 +616,50 @@ export class SchedulePlannerComponent implements OnInit {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
+    });
+  }
+
+  protected formatHm(hm: string): string {
+    const match = /^(\d{2}):(\d{2})$/.exec(hm.trim());
+    if (!match) {
+      return hm;
+    }
+    const hours = Number(match[1]);
+    const mins = Number(match[2]);
+    const dt = new Date(2026, 0, 1, hours, mins, 0, 0);
+    return dt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
+
+  private applyQueryParams(params: ParamMap): boolean {
+    let changed = false;
+    const daysParam = params.get('days');
+    if (daysParam === '7' && this.viewDays() !== 7) {
+      this.viewDays.set(7);
+      changed = true;
+    } else if (daysParam === '1' && this.viewDays() !== 1) {
+      this.viewDays.set(1);
+      changed = true;
+    }
+
+    const dateParam = params.get('date');
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && this.startDate() !== dateParam) {
+      this.startDate.set(dateParam);
+      changed = true;
+    }
+
+    return changed;
+  }
+
+  private loadAutoProposeSummary(): void {
+    this.preferencesService.getPreferences().subscribe({
+      next: (prefs) => {
+        this.autoProposeSummary.set({
+          enabled: prefs.autoProposeScheduleEnabled,
+          horizonDays: prefs.autoProposeHorizonDays,
+          timeLocal: prefs.autoProposeTimeLocal,
+        });
+      },
+      error: () => undefined,
     });
   }
 

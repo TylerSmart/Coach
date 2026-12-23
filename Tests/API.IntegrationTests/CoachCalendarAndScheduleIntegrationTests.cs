@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using App.Core.Authentication;
 using App.Core.Coach;
+using App.Core.Notifications;
 using App.Core.Scheduling;
 using App.Data;
 using Microsoft.AspNetCore.Hosting;
@@ -769,6 +770,244 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         );
         Assert.IsNotNull(afterResetConflicts);
         Assert.IsFalse(afterResetConflicts.Any(c => c.Id == sharedBlock.Id));
+    }
+
+    [TestMethod]
+    public async Task DailyAutoProposePass_ProposesRolling7Days_RespectsTimeAndIdempotency_PreservesConfirmedAndSendsNotification()
+    {
+        await RegisterAndAuthorizeAsync(_client, "autopass@example.com", "autopassuser");
+
+        var prefsResp = await _client.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(
+                TimeZoneId: "America/Denver",
+                ActiveDayStartLocal: "07:00",
+                ActiveDayEndLocal: "22:00",
+                AutoProposeScheduleEnabled: true,
+                AutoProposeHorizonDays: 7,
+                AutoProposeTimeLocal: "07:00",
+                EnableAutoProposePush: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefsResp.StatusCode);
+
+        var day1 = await GetUserTodayAsync(_client);
+        var specificDay = day1.AddDays(5);
+
+        // 1. Specific-weekday habit (once per week inside the rolling 7-day window)
+        var climbingResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Specific-Day Rock Climbing",
+                CadenceType: HabitCadenceType.SpecificWeekdays,
+                WeekdaysMask: CoachWeekdayMask.BitFor(specificDay.DayOfWeek),
+                StartDate: day1,
+                PreferredWindowStartLocal: "18:00",
+                PreferredWindowEndLocal: "20:00",
+                EstimatedMinutes: 60,
+                BufferMinutes: 15,
+                AutoScheduleEnabled: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, climbingResp.StatusCode);
+        var climbingHabit = (await climbingResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        // 2. TimesPerWeek (2x/week) habit — must NOT over-schedule across 7 rolling days
+        var gymResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Gym Strength Session",
+                CadenceType: HabitCadenceType.TimesPerWeek,
+                TimesPerWeekTarget: 2,
+                StartDate: day1,
+                PreferredWindowStartLocal: "12:00",
+                PreferredWindowEndLocal: "14:00",
+                EstimatedMinutes: 45,
+                BufferMinutes: 0,
+                AutoScheduleEnabled: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, gymResp.StatusCode);
+        var gymHabit = (await gymResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        // 3. Daily habit across all rolling days
+        var walkResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Morning Walk",
+                CadenceType: HabitCadenceType.Daily,
+                StartDate: day1,
+                PreferredWindowStartLocal: "08:00",
+                PreferredWindowEndLocal: "09:30",
+                EstimatedMinutes: 30,
+                BufferMinutes: 0,
+                AutoScheduleEnabled: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, walkResp.StatusCode);
+        var walkHabit = (await walkResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var day1_0630Utc = DeterministicScheduler.LocalToUtc(day1, new TimeOnly(6, 30), denverTz);
+        var day1_0705Utc = DeterministicScheduler.LocalToUtc(day1, new TimeOnly(7, 5), denverTz);
+        var day1_0900Utc = DeterministicScheduler.LocalToUtc(day1, new TimeOnly(9, 0), denverTz);
+        var day2 = day1.AddDays(1);
+        var day2_0705Utc = DeterministicScheduler.LocalToUtc(day2, new TimeOnly(7, 5), denverTz);
+        var day3 = day1.AddDays(2);
+        var day3_0705Utc = DeterministicScheduler.LocalToUtc(day3, new TimeOnly(7, 5), denverTz);
+
+        // Pass 1: Before 07:00 local time -> skipped
+        using (var scope1 = _factory.Services.CreateScope())
+        {
+            var sched = scope1.ServiceProvider.GetRequiredService<IScheduleService>();
+            var earlyResult = await sched.RunDailyAutoProposePassAsync(day1_0630Utc);
+            Assert.AreEqual(0, earlyResult.UsersEvaluated);
+            Assert.AreEqual(0, earlyResult.BlocksProposed);
+        }
+
+        // Pass 2: Day 1 at 07:05 local time -> proposes rolling 7 days as drafts + notifies user
+        using (var scope2 = _factory.Services.CreateScope())
+        {
+            var sched = scope2.ServiceProvider.GetRequiredService<IScheduleService>();
+            var day1Result = await sched.RunDailyAutoProposePassAsync(day1_0705Utc);
+            Assert.AreEqual(1, day1Result.UsersEvaluated);
+            Assert.AreEqual(1, day1Result.UsersProposed);
+            Assert.IsGreaterThan(0, day1Result.BlocksProposed);
+            Assert.AreEqual(1, day1Result.NotificationsSent);
+        }
+
+        Assert.IsEmpty(_factory.FakeGoogleClient.UpsertCalendarIds);
+
+        var schedDay1 = await _client.GetFromJsonAsync<DayScheduleDto>(
+            $"/api/schedule?startDate={day1:yyyy-MM-dd}&days=7"
+        );
+        Assert.IsNotNull(schedDay1);
+
+        var climbingBlock = schedDay1.Blocks.FirstOrDefault(b => b.HabitId == climbingHabit.Id);
+        Assert.IsNotNull(climbingBlock);
+        Assert.AreEqual(specificDay, climbingBlock.LocalDate);
+        Assert.AreEqual(ScheduledBlockStatus.Proposed, climbingBlock.Status);
+
+        var walkBlocksDay1 = schedDay1.Blocks.Where(b => b.HabitId == walkHabit.Id).ToList();
+        Assert.HasCount(7, walkBlocksDay1);
+
+        var gymBlocksByWeekDay1 = schedDay1
+            .Blocks.Where(b => b.HabitId == gymHabit.Id)
+            .GroupBy(b => AdherenceCalculator.GetMondayOfWeek(b.LocalDate))
+            .ToList();
+        Assert.IsGreaterThan(0, gymBlocksByWeekDay1.Count);
+        foreach (var grp in gymBlocksByWeekDay1)
+        {
+            Assert.IsLessThanOrEqualTo(2, grp.Count(), $"Week {grp.Key} exceeded 2x/week target.");
+        }
+
+        var updatedPrefs = await _client.GetFromJsonAsync<UserCoachPreferencesDto>(
+            "/api/preferences"
+        );
+        Assert.IsNotNull(updatedPrefs);
+        Assert.AreEqual(day1, updatedPrefs.LastAutoProposedLocalDate);
+        Assert.IsNotNull(updatedPrefs.LastAutoProposedAtUtc);
+
+        var feed = await _client.GetFromJsonAsync<NotificationFeedDto>("/api/notifications");
+        Assert.IsNotNull(feed);
+        Assert.IsTrue(feed.Items.Any(n => n.ActionUrl == "/schedule?days=7"));
+
+        // Pass 3: Re-run same day -> idempotent
+        using (var scope3 = _factory.Services.CreateScope())
+        {
+            var sched = scope3.ServiceProvider.GetRequiredService<IScheduleService>();
+            var repeatResult = await sched.RunDailyAutoProposePassAsync(day1_0900Utc);
+            Assert.AreEqual(0, repeatResult.UsersEvaluated);
+            Assert.AreEqual(0, repeatResult.BlocksProposed);
+            Assert.AreEqual(0, repeatResult.NotificationsSent);
+        }
+
+        // Tweak and confirm the climbing block (+1h)
+        var tweakedStart = climbingBlock.StartUtc.AddHours(1);
+        var tweakedEnd = climbingBlock.EndUtc.AddHours(1);
+        var updateResp = await _client.PutAsJsonAsync(
+            $"/api/schedule/blocks/{climbingBlock.Id}",
+            new CreateOrUpdateBlockRequest(
+                climbingBlock.Title,
+                tweakedStart,
+                tweakedEnd,
+                HabitId: climbingHabit.Id,
+                BufferMinutes: climbingBlock.BufferMinutes
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateResp.StatusCode);
+
+        var confirmResp = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest(
+                BlockIds: [climbingBlock.Id],
+                SyncToGoogleCalendar: false
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, confirmResp.StatusCode);
+
+        // Pass 4: Day 2 at 07:05 -> preserves tweaked Confirmed block, rolls into Day 8
+        using (var scope4 = _factory.Services.CreateScope())
+        {
+            var sched = scope4.ServiceProvider.GetRequiredService<IScheduleService>();
+            var day2Result = await sched.RunDailyAutoProposePassAsync(day2_0705Utc);
+            Assert.AreEqual(1, day2Result.UsersEvaluated);
+            Assert.AreEqual(1, day2Result.UsersProposed);
+            Assert.IsGreaterThanOrEqualTo(1, day2Result.BlocksProposed);
+            Assert.AreEqual(1, day2Result.NotificationsSent);
+        }
+
+        var schedDay2 = await _client.GetFromJsonAsync<DayScheduleDto>(
+            $"/api/schedule?startDate={day2:yyyy-MM-dd}&days=7"
+        );
+        Assert.IsNotNull(schedDay2);
+
+        var preservedClimbing = schedDay2.Blocks.Where(b => b.HabitId == climbingHabit.Id).ToList();
+        Assert.HasCount(1, preservedClimbing);
+        Assert.AreEqual(ScheduledBlockStatus.Confirmed, preservedClimbing[0].Status);
+        Assert.AreEqual(tweakedStart, preservedClimbing[0].StartUtc);
+
+        var rolledDay8 = day1.AddDays(7);
+        Assert.IsTrue(
+            schedDay2.Blocks.Any(b => b.HabitId == walkHabit.Id && b.LocalDate == rolledDay8),
+            "Newly rolled 7th day must receive a proposed block."
+        );
+
+        foreach (
+            var grp in schedDay2
+                .Blocks.Where(b => b.HabitId == gymHabit.Id)
+                .GroupBy(b => AdherenceCalculator.GetMondayOfWeek(b.LocalDate))
+        )
+        {
+            Assert.IsLessThanOrEqualTo(
+                2,
+                grp.Count(),
+                $"Rolling Day 2 week {grp.Key} exceeded 2x/week target."
+            );
+        }
+
+        // Disable auto-propose -> Day 3 evaluates nobody
+        var disableResp = await _client.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(
+                TimeZoneId: "America/Denver",
+                ActiveDayStartLocal: "07:00",
+                ActiveDayEndLocal: "22:00",
+                AutoProposeScheduleEnabled: false,
+                AutoProposeHorizonDays: 7,
+                AutoProposeTimeLocal: "07:00",
+                EnableAutoProposePush: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, disableResp.StatusCode);
+
+        using (var scope5 = _factory.Services.CreateScope())
+        {
+            var sched = scope5.ServiceProvider.GetRequiredService<IScheduleService>();
+            var disabledResult = await sched.RunDailyAutoProposePassAsync(day3_0705Utc);
+            Assert.AreEqual(0, disabledResult.UsersEvaluated);
+            Assert.AreEqual(0, disabledResult.BlocksProposed);
+        }
     }
 
     private static async Task<ScheduledBlockDto> CreateBlockAsync(

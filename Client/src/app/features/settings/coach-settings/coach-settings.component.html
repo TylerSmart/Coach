@@ -104,6 +104,54 @@
           </mat-card>
 
           <mat-card class="prefs-card">
+            <h2>Automated Rolling Schedule</h2>
+            <mat-slide-toggle
+              formControlName="autoProposeScheduleEnabled"
+              data-testid="auto-propose-toggle"
+            >
+              Auto-propose rolling schedule daily
+            </mat-slide-toggle>
+            <p class="prefs-helper">
+              Automatically places auto-scheduled habits, routines, and due milestones into open
+              slots as draft blocks each day. Nothing touches Google Calendar until you confirm.
+            </p>
+            @if (form.controls.autoProposeScheduleEnabled.value) {
+              <div class="two-col">
+                <mat-form-field appearance="outline">
+                  <mat-label>Rolling horizon</mat-label>
+                  <mat-select
+                    formControlName="autoProposeHorizonDays"
+                    data-testid="auto-propose-horizon-select"
+                  >
+                    <mat-option [value]="1">1 day</mat-option>
+                    <mat-option [value]="3">3 days</mat-option>
+                    <mat-option [value]="5">5 days</mat-option>
+                    <mat-option [value]="7">7 days (rolling week)</mat-option>
+                  </mat-select>
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Daily run time</mat-label>
+                  <input
+                    matInput
+                    [matTimepicker]="autoProposeTimePicker"
+                    formControlName="autoProposeTimeLocal"
+                  />
+                  <mat-timepicker-toggle matIconSuffix [for]="autoProposeTimePicker" />
+                  <mat-timepicker #autoProposeTimePicker />
+                </mat-form-field>
+              </div>
+            }
+            @if (lastAutoProposedLocalDate(); as lastDate) {
+              <p class="prefs-status" data-testid="last-auto-proposed-status">
+                Last auto-proposed for {{ lastDate }}
+                @if (lastAutoProposedAtUtc(); as lastUtc) {
+                  <span> ({{ formatDateTime(lastUtc) }})</span>
+                }
+              </p>
+            }
+          </mat-card>
+
+          <mat-card class="prefs-card">
             <h2>Coach AI Persona &amp; Personal Context</h2>
             <mat-slide-toggle formControlName="aiEnabled">
               Enable optional local LLM coaching assistance for my account
@@ -175,6 +223,12 @@
               </mat-slide-toggle>
               <mat-slide-toggle formControlName="enableCalendarConflictPush">
                 Google Calendar conflict alerts
+              </mat-slide-toggle>
+              <mat-slide-toggle
+                formControlName="enableAutoProposePush"
+                data-testid="enable-auto-propose-push-toggle"
+              >
+                Rolling schedule proposal alerts
               </mat-slide-toggle>
               <mat-slide-toggle formControlName="enableWeeklyBriefPush">
                 Weekly coaching brief ready notifications

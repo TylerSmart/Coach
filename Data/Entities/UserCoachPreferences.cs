@@ -42,6 +42,18 @@ public sealed class UserCoachPreferences : IAuditable
 
     public int DefaultBufferMinutes { get; set; } = 5;
 
+    public bool AutoProposeScheduleEnabled { get; set; } = true;
+
+    public int AutoProposeHorizonDays { get; set; } = 7;
+
+    public string AutoProposeTimeLocal { get; set; } = "07:00";
+
+    public bool EnableAutoProposePush { get; set; } = true;
+
+    public DateOnly? LastAutoProposedLocalDate { get; set; }
+
+    public DateTimeOffset? LastAutoProposedAtUtc { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";

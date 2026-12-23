@@ -20,7 +20,13 @@ public sealed record UserCoachPreferencesDto(
     bool EnableCalendarConflictPush,
     bool EnableWeeklyBriefPush,
     int DefaultBufferMinutes,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    bool AutoProposeScheduleEnabled = true,
+    int AutoProposeHorizonDays = 7,
+    string AutoProposeTimeLocal = "07:00",
+    bool EnableAutoProposePush = true,
+    DateOnly? LastAutoProposedLocalDate = null,
+    DateTimeOffset? LastAutoProposedAtUtc = null
 );
 
 public sealed record UpdateCoachPreferencesRequest(
@@ -40,7 +46,11 @@ public sealed record UpdateCoachPreferencesRequest(
     bool EnableAtRiskNudgePush = true,
     bool EnableCalendarConflictPush = true,
     bool EnableWeeklyBriefPush = true,
-    [Range(0, 60)] int DefaultBufferMinutes = 5
+    [Range(0, 60)] int DefaultBufferMinutes = 5,
+    bool AutoProposeScheduleEnabled = true,
+    [Range(1, 7)] int AutoProposeHorizonDays = 7,
+    [Required, MaxLength(5)] string AutoProposeTimeLocal = "07:00",
+    bool EnableAutoProposePush = true
 );
 
 public interface IClientTimeZoneAccessor

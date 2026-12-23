@@ -74,6 +74,13 @@ public sealed record ResolveConflictRequest(
     DateTimeOffset? CustomEndUtc = null
 );
 
+public sealed record AutoProposePassResultDto(
+    int UsersEvaluated,
+    int UsersProposed,
+    int BlocksProposed,
+    int NotificationsSent
+);
+
 public interface IScheduleService
 {
     Task<DayScheduleDto> GetScheduleAsync(
@@ -86,6 +93,11 @@ public interface IScheduleService
     Task<DayScheduleDto> ProposeScheduleAsync(
         Guid userId,
         ProposeScheduleRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<AutoProposePassResultDto> RunDailyAutoProposePassAsync(
+        DateTimeOffset? utcNow = null,
         CancellationToken cancellationToken = default
     );
 

@@ -35,6 +35,12 @@ describe('CoachSettingsComponent', () => {
     enableWeeklyBriefPush: true,
     defaultBufferMinutes: 5,
     modifiedAt: '2026-12-01T00:00:00Z',
+    autoProposeScheduleEnabled: true,
+    autoProposeHorizonDays: 7,
+    autoProposeTimeLocal: '07:00',
+    enableAutoProposePush: true,
+    lastAutoProposedLocalDate: '2026-12-23',
+    lastAutoProposedAtUtc: '2026-12-23T14:05:00Z',
   };
 
   beforeEach(async () => {
@@ -107,6 +113,29 @@ describe('CoachSettingsComponent', () => {
         activeDayStartLocal: '07:00',
         quietHoursStartLocal: '22:30',
         morningRitualTimeLocal: '07:30',
+        autoProposeScheduleEnabled: true,
+        autoProposeHorizonDays: 7,
+        autoProposeTimeLocal: '07:00',
+        enableAutoProposePush: true,
+      }),
+    );
+  });
+
+  it('displays last auto-proposed status and saves updated rolling schedule settings', () => {
+    const statusEl = fixture.nativeElement.querySelector(
+      '[data-testid="last-auto-proposed-status"]',
+    ) as HTMLElement | null;
+    expect(statusEl?.textContent).toContain('2026-12-23');
+
+    component['form'].controls.autoProposeHorizonDays.setValue(5);
+    component['form'].controls.enableAutoProposePush.setValue(false);
+    component['save']();
+
+    expect(mockPrefsService.updatePreferences).toHaveBeenCalledWith(
+      expect.objectContaining({
+        autoProposeScheduleEnabled: true,
+        autoProposeHorizonDays: 5,
+        enableAutoProposePush: false,
       }),
     );
   });
