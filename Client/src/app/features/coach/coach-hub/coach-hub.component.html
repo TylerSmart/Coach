@@ -1,21 +1,48 @@
 <section class="coach-page">
   <div class="page-header">
     <div class="header-titles">
-      <h1 class="page-title">Coach AI</h1>
+      <div class="title-row">
+        <h1 class="page-title">Coach AI</h1>
+        @if (status(); as s) {
+          <span class="status-chip" [class.is-live]="s.userAiEnabled && s.fastWorkflowConfigured">
+            {{
+              !s.userAiEnabled
+                ? 'AI Opted Out (Deterministic Mode)'
+                : s.fastWorkflowConfigured
+                  ? 'Local LLM Ready'
+                  : 'Deterministic Fallback Mode'
+            }}
+          </span>
+          <span class="persona-chip">{{ formatPersonaLabel(s.personaPreset) }}</span>
+        }
+      </div>
       <p class="page-subtitle">
-        Goal &amp; Habit Architect, Weekly Coaching Briefs, and grounded local-LLM conversations.
+        Private local-LLM coaching workflows grounded in your habits, goals, and calendar — with
+        1-click proposals and zero silent mutations.
       </p>
     </div>
+
+    <a mat-stroked-button routerLink="/settings">
+      <mat-icon>tune</mat-icon>
+      <span>Persona &amp; LLM Settings</span>
+    </a>
   </div>
-  <div class="empty-state-card">
-    <div class="empty-icon-wrap">
-      <mat-icon aria-hidden="true">psychology</mat-icon>
-    </div>
-    <h2>Optional Local LLM Coaching</h2>
-    <p>
-      Configure your coaching persona now in Coach Preferences; full Goal Architect, Weekly Briefs,
-      and Coach Chat arrive in Milestone 3.
-    </p>
-    <a mat-flat-button color="primary" routerLink="/settings">Coach Preferences</a>
-  </div>
+
+  <mat-tab-group
+    [selectedIndex]="selectedTab()"
+    (selectedIndexChange)="selectedTab.set($event)"
+    animationDuration="150ms"
+  >
+    <mat-tab label="Coach Chat">
+      <app-coach-chat [aiReady]="!!(status()?.userAiEnabled && status()?.fastWorkflowConfigured)" />
+    </mat-tab>
+
+    <mat-tab label="Weekly Briefs">
+      <app-weekly-briefs />
+    </mat-tab>
+
+    <mat-tab label="Goal Architect">
+      <app-goal-architect />
+    </mat-tab>
+  </mat-tab-group>
 </section>

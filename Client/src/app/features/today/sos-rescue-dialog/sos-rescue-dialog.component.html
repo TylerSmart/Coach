@@ -94,6 +94,34 @@
           </button>
         </div>
       </div>
+
+      <div class="pep-talk-box">
+        <div class="pep-talk-head">
+          <button
+            mat-stroked-button
+            type="button"
+            data-testid="sos-pep-talk-btn"
+            [disabled]="isLoadingPepTalk()"
+            (click)="askCoachPepTalk()"
+          >
+            <mat-icon>psychology</mat-icon>
+            <span>{{ isLoadingPepTalk() ? 'Thinking...' : 'Get Coach Pep Talk' }}</span>
+          </button>
+          @if (pepTalk()?.usedFallback) {
+            <span class="fallback-tag">Offline playbook</span>
+          }
+        </div>
+        @if (pepTalk(); as talk) {
+          <p class="pep-talk-msg" data-testid="sos-pep-talk-msg">{{ talk.message }}</p>
+          @if (talk.actionSteps.length > 0) {
+            <ul class="pep-talk-steps">
+              @for (s of talk.actionSteps; track s) {
+                <li>{{ s }}</li>
+              }
+            </ul>
+          }
+        }
+      </div>
     }
   </mat-dialog-content>
 

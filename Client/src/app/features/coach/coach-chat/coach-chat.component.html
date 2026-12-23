@@ -1,0 +1,145 @@
+<div class="chat-layout">
+  <aside class="sessions-pane">
+    <div class="sessions-head">
+      <strong>Sessions</strong>
+      <button
+        matButton="tonal"
+        type="button"
+        data-testid="new-chat-session-btn"
+        (click)="startNewConversation()"
+      >
+        <mat-icon>add</mat-icon>
+        <span>New</span>
+      </button>
+    </div>
+
+    @if (conversations().length === 0) {
+      <p class="empty-note">Start a session to ask Coach about habits, slips, or your schedule.</p>
+    } @else {
+      <div class="sessions-list">
+        @for (conv of conversations(); track conv.id) {
+          <div
+            class="session-item"
+            role="button"
+            tabindex="0"
+            [class.active]="activeConversationId() === conv.id"
+            (click)="selectConversation(conv.id)"
+            (keydown.enter)="selectConversation(conv.id)"
+          >
+            <div class="session-copy">
+              <span class="session-title">{{ conv.title }}</span>
+              <span class="session-meta">{{ conv.modifiedAt | date: 'short' }}</span>
+            </div>
+            <button
+              mat-icon-button
+              type="button"
+              aria-label="Delete session"
+              (click)="deleteConversation(conv, $event)"
+            >
+              <mat-icon>delete_outline</mat-icon>
+            </button>
+          </div>
+        }
+      </div>
+    }
+  </aside>
+
+  <mat-card class="thread-pane">
+    @if (!aiReady()) {
+      <div class="fallback-notice">
+        <mat-icon aria-hidden="true">info</mat-icon>
+        <span>
+          Local LLM host is offline or disabled in Preferences. Chat answers use deterministic
+          live-context insights with zero silent changes.
+        </span>
+      </div>
+    }
+
+    <div class="messages-scroll" data-testid="coach-chat-messages">
+      @if (messages().length === 0) {
+        <div class="empty-chat">
+          <mat-icon aria-hidden="true">psychology</mat-icon>
+          <p>
+            Ask about today&rsquo;s bottlenecks, how to adapt a habit during a hectic week, or what
+            to shrink first. Coach never mutates data silently — any adjustment arrives as a 1-click
+            proposal.
+          </p>
+        </div>
+      } @else {
+        @for (msg of messages(); track msg.id) {
+          <div class="msg-bubble" [class.is-user]="msg.role === 'user'">
+            <div class="msg-meta">
+              <strong>{{ msg.role === 'user' ? 'You' : 'Coach' }}</strong>
+              @if (msg.role === 'assistant' && msg.usedFallback) {
+                <span class="fallback-chip">Deterministic fallback</span>
+              }
+            </div>
+            <p class="msg-body">{{ msg.content }}</p>
+
+            @if (msg.proposals.length > 0) {
+              <div class="proposals-stack">
+                @for (p of msg.proposals; track p.id) {
+                  <div class="proposal-card" [attr.data-testid]="'chat-proposal-' + p.id">
+                    <div class="proposal-head">
+                      <strong>{{ p.title }}</strong>
+                      <span class="status-tag">{{ p.status }}</span>
+                    </div>
+                    <p class="proposal-rationale">{{ p.rationale }}</p>
+                    @if (p.status === 'Pending') {
+                      <div class="proposal-actions">
+                        <button
+                          mat-flat-button
+                          color="primary"
+                          type="button"
+                          [disabled]="busyProposalId() === p.id"
+                          (click)="respondProposal(p, true)"
+                        >
+                          Accept Change
+                        </button>
+                        <button
+                          mat-stroked-button
+                          type="button"
+                          [disabled]="busyProposalId() === p.id"
+                          (click)="respondProposal(p, false)"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
+    </div>
+
+    <form class="chat-composer" (ngSubmit)="sendMessage()">
+      <mat-form-field appearance="outline" class="composer-field">
+        <mat-label>Ask Coach...</mat-label>
+        <input
+          matInput
+          name="draftMessage"
+          [(ngModel)]="draftMessage"
+          data-testid="coach-chat-input"
+          placeholder="e.g. Having a hard week, how should I scale back without losing momentum?"
+        />
+      </mat-form-field>
+      <button
+        mat-flat-button
+        color="primary"
+        type="submit"
+        data-testid="coach-chat-send-btn"
+        [disabled]="isSending() || !draftMessage.trim()"
+      >
+        @if (isSending()) {
+          <mat-spinner diameter="18"></mat-spinner>
+        } @else {
+          <mat-icon>send</mat-icon>
+        }
+        <span>Send</span>
+      </button>
+    </form>
+  </mat-card>
+</div>

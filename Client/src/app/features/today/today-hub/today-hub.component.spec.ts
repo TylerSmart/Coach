@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { TodayPlanDto } from '../../../core/models/coach.models';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
+import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
@@ -103,6 +104,10 @@ describe('TodayHubComponent', () => {
             ),
             resolveConflict: vi.fn(),
           },
+        },
+        {
+          provide: CoachAiService,
+          useValue: { getRitualBriefing: vi.fn() },
         },
         {
           provide: CoachRealtimeService,

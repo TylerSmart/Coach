@@ -153,12 +153,7 @@
 
     @if (isAdmin()) {
       <mat-tab label="Local LLM (Admin)">
-        <div class="tab-placeholder">
-          <p>
-            Admin LAN Ollama / OpenAI-compatible LLM connections and workflows will appear here in
-            Milestone 3.
-          </p>
-        </div>
+        <app-admin-llm-panel />
       </mat-tab>
     }
   </mat-tab-group>

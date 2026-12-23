@@ -1,0 +1,134 @@
+<div class="briefs-stack">
+  <div class="briefs-toolbar">
+    <div>
+      <h2>Weekly Coaching Briefs</h2>
+      <p class="subtitle">
+        Spotting friction tags, consistency shifts, and 1-click habit adjustments across your week.
+      </p>
+    </div>
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      data-testid="generate-weekly-brief-btn"
+      [disabled]="isGenerating()"
+      (click)="generateBrief()"
+    >
+      <mat-icon>auto_awesome</mat-icon>
+      <span>{{ isGenerating() ? 'Generating...' : 'Generate Weekly Brief' }}</span>
+    </button>
+  </div>
+
+  @for (job of pendingJobs(); track job.id) {
+    <div class="job-status-banner" data-testid="weekly-brief-pending-job">
+      <mat-icon aria-hidden="true">schedule</mat-icon>
+      <span>
+        @if (job.status === 'WaitingForLlmHost') {
+          <strong>Waiting for local LLM host</strong> — queued safely in database (attempt
+          {{ job.attemptCount }}) and will resume automatically.
+        } @else {
+          <strong>Generating brief...</strong> ({{ job.status }})
+        }
+      </span>
+    </div>
+  }
+
+  @if (isLoading()) {
+    <div class="loading-box">
+      <mat-spinner diameter="28"></mat-spinner>
+      <span>Loading briefs...</span>
+    </div>
+  } @else if (briefs().length === 0) {
+    <mat-card class="empty-card">
+      <p>
+        No weekly coaching briefs generated yet. Click <strong>Generate Weekly Brief</strong> above
+        to summarize the last 7 days.
+      </p>
+    </mat-card>
+  } @else {
+    @for (brief of briefs(); track brief.id) {
+      <mat-card class="brief-card" [attr.data-testid]="'weekly-brief-' + brief.id">
+        <div class="brief-head">
+          <div>
+            <h3>{{ brief.weekStartDate }} – {{ brief.weekEndDate }}</h3>
+            <span class="brief-date">Generated {{ brief.createdAt | date: 'medium' }}</span>
+          </div>
+          @if (brief.usedFallback) {
+            <span class="mode-badge">Deterministic summary</span>
+          } @else {
+            <span class="mode-badge is-ai">Local LLM insights</span>
+          }
+        </div>
+
+        <p class="brief-summary">{{ brief.summaryMarkdown }}</p>
+
+        @if (brief.highlights.length > 0 || brief.frictionInsights.length > 0) {
+          <div class="insights-grid">
+            @if (brief.highlights.length > 0) {
+              <div class="insight-box">
+                <strong>Highlights</strong>
+                <ul>
+                  @for (h of brief.highlights; track h) {
+                    <li>{{ h }}</li>
+                  }
+                </ul>
+              </div>
+            }
+            @if (brief.frictionInsights.length > 0) {
+              <div class="insight-box">
+                <strong>Friction &amp; Pattern Spotting</strong>
+                <ul>
+                  @for (f of brief.frictionInsights; track f) {
+                    <li>{{ f }}</li>
+                  }
+                </ul>
+              </div>
+            }
+          </div>
+        }
+
+        @if (brief.proposals.length > 0) {
+          <div class="proposals-section">
+            <strong>1-Click Suggested Adjustments</strong>
+            @for (p of brief.proposals; track p.id) {
+              <div class="proposal-row" [attr.data-testid]="'brief-proposal-' + p.id">
+                <div class="proposal-copy">
+                  <div class="proposal-title-row">
+                    <strong>{{ p.title }}</strong>
+                    <span class="status-pill" [class.is-accepted]="p.status === 'Accepted'">
+                      {{ p.status }}
+                    </span>
+                  </div>
+                  <p>{{ p.rationale }}</p>
+                </div>
+                @if (p.status === 'Pending') {
+                  <div class="proposal-btns">
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      type="button"
+                      [attr.data-testid]="'accept-proposal-' + p.id"
+                      [disabled]="busyProposalId() === p.id"
+                      (click)="respondProposal(p, true)"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [attr.data-testid]="'dismiss-proposal-' + p.id"
+                      [disabled]="busyProposalId() === p.id"
+                      (click)="respondProposal(p, false)"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+      </mat-card>
+    }
+  }
+</div>

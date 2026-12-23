@@ -1,0 +1,496 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using App.Core.Ai;
+using App.Core.Authentication;
+using App.Core.Coach;
+using App.Core.Scheduling;
+using App.Data;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace App.API.IntegrationTests;
+
+[TestClass]
+public sealed class CoachAiIntegrationTests
+{
+    private AiTestWebApplicationFactory _factory = null!;
+    private HttpClient _adminClient = null!;
+    private HttpClient _memberClient = null!;
+
+    [TestInitialize]
+    public void Setup()
+    {
+        _factory = new AiTestWebApplicationFactory();
+        _adminClient = _factory.CreateClient();
+        _memberClient = _factory.CreateClient();
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        _adminClient.Dispose();
+        _memberClient.Dispose();
+        _factory.Dispose();
+    }
+
+    [TestMethod]
+    public async Task AdminLlmSettings_EnforcesAdminPolicy_EncryptsApiKey_AndMapsWorkflows()
+    {
+        var adminAuth = await RegisterAndAuthorizeAsync(
+            _adminClient,
+            "llmadmin@example.com",
+            "llmadmin"
+        );
+        Assert.IsTrue(adminAuth.IsAdmin);
+
+        var memberAuth = await RegisterAndAuthorizeAsync(
+            _memberClient,
+            "llmmember@example.com",
+            "llmmember"
+        );
+        Assert.IsFalse(memberAuth.IsAdmin);
+
+        // Non-admin must get 403 Forbidden
+        var forbiddenResp = await _memberClient.GetAsync("/api/admin/llm");
+        Assert.AreEqual(HttpStatusCode.Forbidden, forbiddenResp.StatusCode);
+
+        // Admin creates Ollama LAN connection with secret API key
+        var connResp = await _adminClient.PostAsJsonAsync(
+            "/api/admin/llm/connections",
+            new UpsertLlmConnectionRequest(
+                Name: "Home Studio GPU",
+                Provider: LlmProvider.OpenAiCompatible,
+                BaseUrl: "http://192.168.1.50:1234",
+                ApiKey: "super-secret-lan-key",
+                MaxConcurrentRequests: 1
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, connResp.StatusCode);
+        var conn = (await connResp.Content.ReadFromJsonAsync<LlmConnectionDto>())!;
+        Assert.IsTrue(conn.HasApiKey);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.LlmConnections.FirstAsync(c => c.Id == conn.Id);
+            Assert.IsNotNull(entity.EncryptedApiKey);
+            Assert.AreNotEqual("super-secret-lan-key", entity.EncryptedApiKey);
+        }
+
+        // Probe models
+        var probeResp = await _adminClient.PostAsJsonAsync(
+            $"/api/admin/llm/connections/{conn.Id}/probe",
+            new { }
+        );
+        Assert.AreEqual(HttpStatusCode.OK, probeResp.StatusCode);
+        var probe = (await probeResp.Content.ReadFromJsonAsync<LlmConnectionTestResultDto>())!;
+        Assert.IsTrue(probe.IsReachable);
+        Assert.Contains("qwen2.5:14b", probe.Models);
+
+        // Add model, profile, and assign both workflows
+        var modelResp = await _adminClient.PostAsJsonAsync(
+            "/api/admin/llm/models",
+            new UpsertLlmModelConfigurationRequest(conn.Id, "qwen2.5:14b", "Qwen 14B")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, modelResp.StatusCode);
+        var model = (await modelResp.Content.ReadFromJsonAsync<LlmModelConfigurationDto>())!;
+
+        var profileResp = await _adminClient.PostAsJsonAsync(
+            "/api/admin/llm/profiles",
+            new UpsertLlmModelProfileRequest(model.Id, "Balanced Reasoning", EnableThinking: true)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, profileResp.StatusCode);
+        var profile = (await profileResp.Content.ReadFromJsonAsync<LlmModelProfileDto>())!;
+
+        var wfResp = await _adminClient.PutAsJsonAsync(
+            "/api/admin/llm/workflows",
+            new UpdateLlmWorkflowAssignmentsRequest(profile.Id, profile.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, wfResp.StatusCode);
+
+        var status = await _memberClient.GetFromJsonAsync<CoachAiStatusDto>("/api/coach/status");
+        Assert.IsNotNull(status);
+        Assert.IsTrue(status.FastWorkflowConfigured);
+        Assert.IsTrue(status.ReasoningWorkflowConfigured);
+    }
+
+    [TestMethod]
+    public async Task OfflineLlmHostResilience_ArchitectReview_BriefProposals_AndChatProposalsWorkSafely()
+    {
+        await RegisterAndAuthorizeAsync(_adminClient, "aiowner@example.com", "aiowner");
+        await ConfigureWorkflowsAsync();
+
+        // Create a real habit so LLM proposals can reference a valid user habit ID
+        var habitResp = await _adminClient.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Evening Mobility",
+                MinimumViableTitle: null,
+                WhyStatement: "Stay pain-free"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, habitResp.StatusCode);
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        // 1. Offline LLM host -> Goal Architect job transitions cleanly to WaitingForLlmHost
+        _factory.FakeLlmClient.SimulateOffline = true;
+        var offlineJobResp = await _adminClient.PostAsJsonAsync(
+            "/api/coach/architect",
+            new GoalArchitectRequest("Run a 10K safely by October")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, offlineJobResp.StatusCode);
+        var offlineJob = (await offlineJobResp.Content.ReadFromJsonAsync<CoachAiJobDto>())!;
+        Assert.AreEqual(CoachAiJobStatus.WaitingForLlmHost, offlineJob.Status);
+        Assert.IsNotNull(offlineJob.NextRetryAt);
+
+        // Host comes back online -> background retry processes WaitingForLlmHost job cleanly without losing it!
+        _factory.FakeLlmClient.SimulateOffline = false;
+        _factory.FakeLlmClient.NextChatResponseJson = JsonSerializer.Serialize(
+            new
+            {
+                goalTitle = "10K Fall Readiness",
+                description = "Gradual aerobic progression",
+                whyStatement = "Feel energized",
+                targetOffsetDays = 75,
+                milestones = new[]
+                {
+                    new { title = "Consistent 3x/wk for 3 weeks", targetOffsetDays = 21 },
+                },
+                habits = new[]
+                {
+                    new
+                    {
+                        title = "Easy Zone-2 Jog",
+                        kind = "Build",
+                        cadenceType = "TimesPerWeek",
+                        timesPerWeekTarget = 3,
+                        minimumViableTitle = "10-min brisk walk",
+                        cueText = "Right after work",
+                        ifThenPlan = "If raining, walk indoors.",
+                        whyStatement = "Build tendon resilience",
+                        estimatedMinutes = 30,
+                    },
+                },
+            }
+        );
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var aiService = scope.ServiceProvider.GetRequiredService<ICoachAiService>();
+            var processed = await aiService.ProcessJobAsync(offlineJob.Id);
+            Assert.IsTrue(processed);
+        }
+
+        var completedJob = await _adminClient.GetFromJsonAsync<CoachAiJobDto>(
+            $"/api/coach/jobs/{offlineJob.Id}"
+        );
+        Assert.IsNotNull(completedJob);
+        Assert.AreEqual(CoachAiJobStatus.Succeeded, completedJob.Status);
+        StringAssert.Contains(completedJob.ResultJson!, "10K Fall Readiness");
+
+        // Verify Goal Architect NEVER silently saved goals/habits into the database yet!
+        var goalsBeforeSave = await _adminClient.GetFromJsonAsync<List<GoalDto>>("/api/goals");
+        Assert.IsEmpty(goalsBeforeSave!);
+
+        // 2. Weekly Brief creates structured CoachProposal; Accept mutates habit, Dismiss does not!
+        _factory.FakeLlmClient.NextChatResponseJson = JsonSerializer.Serialize(
+            new
+            {
+                summaryMarkdown = "Strong consistency on Evening Mobility.",
+                highlights = new[] { "Kept baseline alive" },
+                frictionInsights = new[] { "Evenings after 8pm carry higher fatigue." },
+                proposals = new object[]
+                {
+                    new
+                    {
+                        type = "SetMinimumViable",
+                        title = "Set 3-minute stretch floor",
+                        rationale = "Prevents skipped evenings when tired.",
+                        habitId = habit.Id,
+                        minimumViableTitle = "3-minute calf & hip stretch",
+                    },
+                    new
+                    {
+                        type = "UpdateHabitTarget",
+                        title = "Raise target to 25 min",
+                        rationale = "Optional increase.",
+                        habitId = habit.Id,
+                        newEstimatedMinutes = 25,
+                    },
+                },
+            }
+        );
+
+        var briefJobResp = await _adminClient.PostAsJsonAsync(
+            "/api/coach/briefs/generate",
+            new { }
+        );
+        Assert.AreEqual(HttpStatusCode.OK, briefJobResp.StatusCode);
+
+        var briefs = await _adminClient.GetFromJsonAsync<List<WeeklyCoachingBriefDto>>(
+            "/api/coach/briefs"
+        );
+        Assert.HasCount(1, briefs!);
+        Assert.HasCount(2, briefs![0].Proposals);
+
+        var acceptProp = briefs[0].Proposals[0];
+        var dismissProp = briefs[0].Proposals[1];
+
+        var acceptResp = await _adminClient.PostAsJsonAsync(
+            $"/api/coach/proposals/{acceptProp.Id}/respond",
+            new RespondToProposalRequest(true)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, acceptResp.StatusCode);
+
+        var dismissResp = await _adminClient.PostAsJsonAsync(
+            $"/api/coach/proposals/{dismissProp.Id}/respond",
+            new RespondToProposalRequest(false)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, dismissResp.StatusCode);
+
+        var updatedHabit = await _adminClient.GetFromJsonAsync<HabitDto>($"/api/habits/{habit.Id}");
+        Assert.AreEqual("3-minute calf & hip stretch", updatedHabit!.MinimumViableTitle);
+        Assert.AreEqual(20, updatedHabit.EstimatedMinutes); // Dismissed proposal did not apply!
+
+        // 3. Coach Chat returns inline proposals without mutating user data
+        var convResp = await _adminClient.PostAsJsonAsync(
+            "/api/coach/conversations",
+            new CreateConversationRequest("Evening friction")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, convResp.StatusCode);
+        var conv = (await convResp.Content.ReadFromJsonAsync<CoachConversationDto>())!;
+
+        _factory.FakeLlmClient.NextChatResponseJson = JsonSerializer.Serialize(
+            new
+            {
+                reply = "Let's shift Evening Mobility to an earlier 17:30 window.",
+                proposals = new[]
+                {
+                    new
+                    {
+                        type = "AdjustHabitWindow",
+                        title = "Shift Evening Mobility to 17:30–18:30",
+                        rationale = "Avoid late-evening fatigue.",
+                        habitId = habit.Id,
+                        preferredWindowStartLocal = "17:30",
+                        preferredWindowEndLocal = "18:30",
+                    },
+                },
+            }
+        );
+
+        var msgResp = await _adminClient.PostAsJsonAsync(
+            $"/api/coach/conversations/{conv.Id}/messages",
+            new SendCoachMessageRequest("I keep crashing at 9pm.")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, msgResp.StatusCode);
+        var chatRes = (await msgResp.Content.ReadFromJsonAsync<SendCoachMessageResponseDto>())!;
+        Assert.HasCount(1, chatRes.AssistantMessage.Proposals);
+
+        // Habit window MUST remain untouched until user clicks Accept!
+        var habitUnchanged = await _adminClient.GetFromJsonAsync<HabitDto>(
+            $"/api/habits/{habit.Id}"
+        );
+        Assert.IsNull(habitUnchanged!.PreferredWindowStartLocal);
+
+        // 4. Offline deterministic fallbacks for SOS, Ritual Briefing (persisted on DailyCheckIn), & Schedule Advice
+        _factory.FakeLlmClient.SimulateOffline = true;
+        var sos = await (
+            await _adminClient.PostAsJsonAsync(
+                "/api/coach/sos-pep-talk",
+                new SosPepTalkRequest(habit.Id)
+            )
+        ).Content.ReadFromJsonAsync<SosPepTalkResponseDto>();
+        Assert.IsTrue(sos!.UsedFallback);
+
+        var morning = await (
+            await _adminClient.PostAsJsonAsync(
+                "/api/coach/ritual-briefing",
+                new RitualBriefingRequest("Morning")
+            )
+        ).Content.ReadFromJsonAsync<RitualBriefingResponseDto>();
+        Assert.IsTrue(morning!.UsedFallback);
+
+        var todayPlan = await _adminClient.GetFromJsonAsync<TodayPlanDto>("/api/today");
+        Assert.AreEqual(morning.Briefing, todayPlan!.CheckIn.AiMorningBriefing);
+
+        // 5. MCP tools: get_weekly_brief, list_coach_proposals, respond_to_coach_proposal
+        var patResp = await _adminClient.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreatePersonalAccessTokenRequest("Coach AI MCP", DateTimeOffset.UtcNow.AddDays(30))
+        );
+        var pat = (await patResp.Content.ReadFromJsonAsync<CreatedPersonalAccessTokenDto>())!;
+
+        using var mcpHttpClient = _factory.CreateClient();
+        mcpHttpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            pat.PlaintextToken
+        );
+        await using var transport = new HttpClientTransport(
+            new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(mcpHttpClient.BaseAddress!, "/api/mcp"),
+                TransportMode = HttpTransportMode.StreamableHttp,
+            },
+            mcpHttpClient,
+            ownsHttpClient: false
+        );
+        await using var mcpClient = await McpClient.CreateAsync(transport);
+
+        var pendingToolsRes = await mcpClient.CallToolAsync(
+            "list_coach_proposals",
+            new Dictionary<string, object?> { ["status"] = "Pending" }
+        );
+        Assert.AreNotEqual(true, pendingToolsRes.IsError);
+        var chatProposalId = chatRes.AssistantMessage.Proposals[0].Id;
+        StringAssert.Contains(
+            ((TextContentBlock)pendingToolsRes.Content[0]).Text,
+            chatProposalId.ToString()
+        );
+
+        var respondMcpRes = await mcpClient.CallToolAsync(
+            "respond_to_coach_proposal",
+            new Dictionary<string, object?> { ["proposalId"] = chatProposalId, ["accept"] = true }
+        );
+        Assert.AreNotEqual(true, respondMcpRes.IsError);
+
+        var habitAfterMcp = await _adminClient.GetFromJsonAsync<HabitDto>(
+            $"/api/habits/{habit.Id}"
+        );
+        Assert.AreEqual("17:30", habitAfterMcp!.PreferredWindowStartLocal);
+    }
+
+    private async Task ConfigureWorkflowsAsync()
+    {
+        var conn = (
+            await (
+                await _adminClient.PostAsJsonAsync(
+                    "/api/admin/llm/connections",
+                    new UpsertLlmConnectionRequest(
+                        Name: "Local Ollama",
+                        Provider: LlmProvider.Ollama,
+                        BaseUrl: "http://127.0.0.1:11434",
+                        MaxConcurrentRequests: 1
+                    )
+                )
+            ).Content.ReadFromJsonAsync<LlmConnectionDto>()
+        )!;
+        var model = (
+            await (
+                await _adminClient.PostAsJsonAsync(
+                    "/api/admin/llm/models",
+                    new UpsertLlmModelConfigurationRequest(conn.Id, "qwen2.5:14b")
+                )
+            ).Content.ReadFromJsonAsync<LlmModelConfigurationDto>()
+        )!;
+        var profile = (
+            await (
+                await _adminClient.PostAsJsonAsync(
+                    "/api/admin/llm/profiles",
+                    new UpsertLlmModelProfileRequest(model.Id, "Default Profile")
+                )
+            ).Content.ReadFromJsonAsync<LlmModelProfileDto>()
+        )!;
+        await _adminClient.PutAsJsonAsync(
+            "/api/admin/llm/workflows",
+            new UpdateLlmWorkflowAssignmentsRequest(profile.Id, profile.Id)
+        );
+    }
+
+    private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
+        HttpClient client,
+        string email,
+        string username
+    )
+    {
+        var resp = await client.PostAsJsonAsync(
+            "/api/auth/register",
+            new RegisterRequest(email, username, "Password123!")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, resp.StatusCode);
+        var auth = (await resp.Content.ReadFromJsonAsync<AuthResponse>())!;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            auth.Token
+        );
+        return auth;
+    }
+
+    private sealed class AiTestWebApplicationFactory : AppWebApplicationFactory
+    {
+        public FakeCoachLlmClient FakeLlmClient { get; } = new();
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ICoachLlmClient>();
+                services.AddSingleton<ICoachLlmClient>(FakeLlmClient);
+            });
+        }
+    }
+
+    private sealed class FakeCoachLlmClient : ICoachLlmClient
+    {
+        public bool SimulateOffline { get; set; }
+        public string NextChatResponseJson { get; set; } = "{}";
+
+        public Task<LlmConnectionTestResultDto> ProbeAndListModelsAsync(
+            LlmProvider provider,
+            string baseUrl,
+            string? apiKey,
+            int timeoutSeconds = 15,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (SimulateOffline)
+            {
+                return Task.FromResult(
+                    new LlmConnectionTestResultDto(
+                        false,
+                        provider,
+                        baseUrl,
+                        5,
+                        [],
+                        "Connection refused"
+                    )
+                );
+            }
+
+            return Task.FromResult(
+                new LlmConnectionTestResultDto(
+                    IsReachable: true,
+                    Provider: provider,
+                    NormalizedBaseUrl: baseUrl,
+                    LatencyMs: 14,
+                    Models: ["qwen2.5:14b", "llama3.2:3b"],
+                    ErrorMessage: null
+                )
+            );
+        }
+
+        public Task<LlmChatResult> SendChatAsync(
+            EffectiveLlmProfileConfig config,
+            IReadOnlyList<LlmChatMessage> messages,
+            bool expectJson = false,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (SimulateOffline)
+            {
+                throw new LlmHostUnavailableException("Simulated LAN GPU host offline.");
+            }
+
+            return Task.FromResult(new LlmChatResult(NextChatResponseJson, config.ModelName, 25));
+        }
+    }
+}

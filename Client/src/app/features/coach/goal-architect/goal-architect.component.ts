@@ -1,0 +1,247 @@
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSelectModule } from '@angular/material/select';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { RouterLink } from '@angular/router';
+import { forkJoin, of, switchMap } from 'rxjs';
+import { toDateOnly } from '../../../core/api/iso-date';
+import {
+  GoalArchitectDraftDto,
+  HabitCadenceType,
+  HabitKind,
+  LifeAreaDto,
+} from '../../../core/models/coach.models';
+import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
+import { GoalsService } from '../../../core/services/goals/goals.service';
+import { HabitsService } from '../../../core/services/habits/habits.service';
+import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
+
+interface EditableMilestone {
+  included: boolean;
+  title: string;
+  targetOffsetDays: number;
+}
+
+interface EditableHabit {
+  included: boolean;
+  title: string;
+  kind: HabitKind;
+  cadenceType: HabitCadenceType;
+  timesPerWeekTarget: number | null;
+  minimumViableTitle: string;
+  cueText: string;
+  ifThenPlan: string;
+  whyStatement: string;
+  estimatedMinutes: number;
+}
+
+@Component({
+  selector: 'app-goal-architect',
+  imports: [
+    FormsModule,
+    RouterLink,
+    MatButtonModule,
+    MatCardModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatProgressSpinnerModule,
+    MatSelectModule,
+  ],
+  templateUrl: './goal-architect.component.html',
+  styleUrl: './goal-architect.component.scss',
+})
+export class GoalArchitectComponent implements OnInit {
+  private readonly coachAiService = inject(CoachAiService);
+  private readonly goalsService = inject(GoalsService);
+  private readonly habitsService = inject(HabitsService);
+  private readonly lifeAreasService = inject(LifeAreasService);
+  private readonly snackBar = inject(MatSnackBar);
+
+  protected readonly lifeAreas = signal<LifeAreaDto[]>([]);
+  protected readonly isDesigning = signal<boolean>(false);
+  protected readonly isSaving = signal<boolean>(false);
+  protected readonly savedGoalId = signal<string | null>(null);
+  protected readonly waitingMessage = signal<string | null>(null);
+  protected readonly draftNotice = signal<string | null>(null);
+  protected readonly hasDraft = signal<boolean>(false);
+
+  protected promptText = '';
+  protected selectedLifeAreaId: string | null = null;
+
+  // Editable review-before-save draft state
+  protected draftGoalTitle = '';
+  protected draftDescription = '';
+  protected draftWhyStatement = '';
+  protected draftTargetDate = '';
+  protected draftMilestones: EditableMilestone[] = [];
+  protected draftHabits: EditableHabit[] = [];
+
+  ngOnInit(): void {
+    this.lifeAreasService.getAll().subscribe({
+      next: (areas) => this.lifeAreas.set(areas),
+      error: () => undefined,
+    });
+  }
+
+  protected designPlan(): void {
+    const prompt = this.promptText.trim();
+    if (!prompt || this.isDesigning()) {
+      return;
+    }
+
+    this.isDesigning.set(true);
+    this.savedGoalId.set(null);
+    this.waitingMessage.set(null);
+
+    this.coachAiService
+      .enqueueGoalArchitect({ prompt, lifeAreaId: this.selectedLifeAreaId })
+      .subscribe({
+        next: (job) => {
+          this.isDesigning.set(false);
+          if (job.status === 'WaitingForLlmHost') {
+            this.waitingMessage.set(
+              'Local LLM host is offline — your Goal Architect request is queued cleanly in the database and will run automatically when connected.',
+            );
+            return;
+          }
+
+          if (job.status === 'Succeeded' && job.resultJson) {
+            try {
+              const draft = JSON.parse(job.resultJson) as GoalArchitectDraftDto;
+              this.populateEditableDraft(draft);
+            } catch {
+              this.snackBar.open('Could not parse Goal Architect draft.', 'Close', {
+                duration: 3500,
+              });
+            }
+          }
+        },
+        error: (err) => {
+          this.isDesigning.set(false);
+          this.snackBar.open(err?.error?.detail || 'Goal Architect failed.', 'Close', {
+            duration: 3500,
+          });
+        },
+      });
+  }
+
+  protected addEmptyMilestone(): void {
+    this.draftMilestones.push({ included: true, title: '', targetOffsetDays: 30 });
+  }
+
+  protected savePlanToGoals(): void {
+    if (!this.draftGoalTitle.trim() || this.isSaving()) {
+      return;
+    }
+
+    this.isSaving.set(true);
+    const baseDate = new Date();
+    const targetDate = this.draftTargetDate.trim() || null;
+
+    this.goalsService
+      .createGoal({
+        title: this.draftGoalTitle.trim(),
+        lifeAreaId: this.selectedLifeAreaId,
+        description: this.draftDescription.trim() || null,
+        whyStatement: this.draftWhyStatement.trim() || null,
+        status: 'Active',
+        targetDate,
+      })
+      .pipe(
+        switchMap((createdGoal) => {
+          const milestoneCalls = this.draftMilestones
+            .filter((m) => m.included && m.title.trim())
+            .map((m, idx) => {
+              const due = new Date(
+                baseDate.getFullYear(),
+                baseDate.getMonth(),
+                baseDate.getDate() + Math.max(1, Number(m.targetOffsetDays) || 14),
+              );
+              return this.goalsService.createMilestone(createdGoal.id, {
+                title: m.title.trim(),
+                dueDate: toDateOnly(due),
+                sortOrder: idx,
+              });
+            });
+
+          const habitCalls = this.draftHabits
+            .filter((h) => h.included && h.title.trim())
+            .map((h) =>
+              this.habitsService.createHabit({
+                title: h.title.trim(),
+                goalId: createdGoal.id,
+                lifeAreaId: this.selectedLifeAreaId,
+                kind: h.kind,
+                cadenceType: h.cadenceType,
+                weekdaysMask: 127,
+                timesPerWeekTarget:
+                  h.cadenceType === 'TimesPerWeek' ? (h.timesPerWeekTarget ?? 3) : null,
+                startDate: toDateOnly(new Date()),
+                minimumViableTitle: h.minimumViableTitle.trim() || null,
+                cueText: h.cueText.trim() || null,
+                ifThenPlan: h.ifThenPlan.trim() || null,
+                whyStatement: h.whyStatement.trim() || null,
+                estimatedMinutes: h.estimatedMinutes || 20,
+              }),
+            );
+
+          const allOps = [...milestoneCalls, ...habitCalls];
+          return allOps.length > 0
+            ? forkJoin(allOps).pipe(switchMap(() => of(createdGoal)))
+            : of(createdGoal);
+        }),
+      )
+      .subscribe({
+        next: (createdGoal) => {
+          this.isSaving.set(false);
+          this.savedGoalId.set(createdGoal.id);
+          this.goalsService.notifyGoalsChanged();
+          this.habitsService.notifyHabitsChanged();
+          this.snackBar.open('Saved Goal, Milestones, and Habits cleanly.', 'Close', {
+            duration: 3000,
+          });
+        },
+        error: (err) => {
+          this.isSaving.set(false);
+          this.snackBar.open(err?.error?.detail || 'Failed while saving plan.', 'Close', {
+            duration: 3500,
+          });
+        },
+      });
+  }
+
+  private populateEditableDraft(draft: GoalArchitectDraftDto): void {
+    this.draftGoalTitle = draft.goalTitle;
+    this.draftDescription = draft.description;
+    this.draftWhyStatement = draft.whyStatement;
+    this.draftTargetDate = draft.suggestedTargetDate ?? '';
+    this.draftNotice.set(draft.notice);
+    this.draftMilestones = draft.milestones.map((m) => ({
+      included: true,
+      title: m.title,
+      targetOffsetDays: m.targetOffsetDays,
+    }));
+    this.draftHabits = draft.habits.map((h) => ({
+      included: true,
+      title: h.title,
+      kind: h.kind,
+      cadenceType: h.cadenceType,
+      timesPerWeekTarget: h.timesPerWeekTarget,
+      minimumViableTitle: h.minimumViableTitle ?? '',
+      cueText: h.cueText ?? '',
+      ifThenPlan: h.ifThenPlan ?? '',
+      whyStatement: h.whyStatement ?? '',
+      estimatedMinutes: h.estimatedMinutes || 20,
+    }));
+    this.hasDraft.set(true);
+  }
+}

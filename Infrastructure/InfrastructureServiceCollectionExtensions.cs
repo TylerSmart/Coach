@@ -1,6 +1,8 @@
+using App.Core.Ai;
 using App.Core.Authentication;
 using App.Core.Push;
 using App.Core.Scheduling;
+using App.Infrastructure.Ai;
 using App.Infrastructure.Authentication;
 using App.Infrastructure.Push;
 using App.Infrastructure.Scheduling;
@@ -41,6 +43,13 @@ public static class InfrastructureServiceCollectionExtensions
                 new HttpClientHandler { AllowAutoRedirect = false }
             );
         services.AddHostedService<CalendarSyncBackgroundWorker>();
+
+        services.AddSingleton<ICoachLlmRequestGate, CoachLlmRequestGate>();
+        services.AddHttpClient<ICoachLlmClient, CoachLlmClient>(client =>
+        {
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        });
+        services.AddHostedService<CoachAiBackgroundWorker>();
 
         return services;
     }

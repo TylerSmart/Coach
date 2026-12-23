@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
+import { AdminLlmService } from '../../../core/services/coach/admin-llm.service';
 import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
 import { CoachSettingsComponent } from './coach-settings.component';
 
@@ -69,6 +70,19 @@ describe('CoachSettingsComponent', () => {
           },
         },
         { provide: AuthService, useValue: { currentUser: () => ({ id: '1', isAdmin: false }) } },
+        {
+          provide: AdminLlmService,
+          useValue: {
+            getOverview: vi.fn().mockReturnValue(
+              of({
+                connections: [],
+                models: [],
+                profiles: [],
+                workflows: { fastProfileId: null, reasoningProfileId: null },
+              }),
+            ),
+          },
+        },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
       ],
     }).compileComponents();

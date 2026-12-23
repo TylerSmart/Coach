@@ -15,11 +15,13 @@ import {
   ExternalCalendarEventDto,
   HabitDto,
   RoutineStackDto,
+  ScheduleAdviceResponseDto,
   ScheduledBlockDto,
   UnplacedScheduleItemDto,
 } from '../../../core/models/coach.models';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
+import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { RoutinesService } from '../../../core/services/routines/routines.service';
 import { ScheduleService } from '../../../core/services/schedule/schedule.service';
@@ -50,6 +52,7 @@ interface DayGroup {
 export class SchedulePlannerComponent implements OnInit {
   private readonly scheduleService = inject(ScheduleService);
   private readonly calendarService = inject(CalendarService);
+  private readonly coachAiService = inject(CoachAiService);
   private readonly habitsService = inject(HabitsService);
   private readonly routinesService = inject(RoutinesService);
   private readonly realtimeService = inject(CoachRealtimeService);
@@ -63,6 +66,8 @@ export class SchedulePlannerComponent implements OnInit {
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isWorking = signal<boolean>(false);
   protected readonly loadError = signal<string | null>(null);
+  protected readonly scheduleAdvice = signal<ScheduleAdviceResponseDto | null>(null);
+  protected readonly isLoadingAdvice = signal<boolean>(false);
 
   private habitsCache: HabitDto[] = [];
   private routinesCache: RoutineStackDto[] = [];
@@ -380,6 +385,41 @@ export class SchedulePlannerComponent implements OnInit {
         this.snackBar.open(err?.error?.detail || 'Could not resolve conflict.', 'Close', {
           duration: 3500,
         });
+      },
+    });
+  }
+
+  protected loadScheduleAdvice(): void {
+    this.isLoadingAdvice.set(true);
+    this.coachAiService.getScheduleAdvice(this.startDate(), this.viewDays()).subscribe({
+      next: (advice) => {
+        this.scheduleAdvice.set(advice);
+        this.isLoadingAdvice.set(false);
+      },
+      error: () => {
+        this.isLoadingAdvice.set(false);
+      },
+    });
+  }
+
+  protected respondAdviceProposal(proposalId: string, accept: boolean): void {
+    this.isWorking.set(true);
+    this.coachAiService.respondToProposal(proposalId, accept).subscribe({
+      next: (res) => {
+        this.isWorking.set(false);
+        this.scheduleAdvice.update((curr) =>
+          curr
+            ? {
+                ...curr,
+                proposals: curr.proposals.map((p) => (p.id === proposalId ? res.proposal : p)),
+              }
+            : null,
+        );
+        this.loadSchedule(false);
+        this.snackBar.open(res.summary, 'Close', { duration: 3000 });
+      },
+      error: () => {
+        this.isWorking.set(false);
       },
     });
   }

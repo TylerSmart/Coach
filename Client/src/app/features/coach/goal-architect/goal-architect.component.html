@@ -1,0 +1,174 @@
+<div class="architect-stack">
+  <mat-card class="prompt-card">
+    <h2>Goal &amp; Habit Architect (Review Before Saving)</h2>
+    <p class="subtitle">
+      Describe an aspiration in plain English. Coach outlines concrete milestones and starter habits
+      with Minimum Viable fallbacks and If-Then plans — nothing saves until you review and approve.
+    </p>
+
+    <div class="prompt-grid">
+      <mat-form-field appearance="outline" class="prompt-field">
+        <mat-label>What goal are you working toward?</mat-label>
+        <textarea
+          matInput
+          rows="2"
+          [(ngModel)]="promptText"
+          data-testid="architect-prompt-input"
+          placeholder="e.g. Train for a 10K by October without burning out on shift-work weeks"
+        ></textarea>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Life Area (optional)</mat-label>
+        <mat-select [(ngModel)]="selectedLifeAreaId">
+          <mat-option [value]="null">Unassigned</mat-option>
+          @for (area of lifeAreas(); track area.id) {
+            <mat-option [value]="area.id">{{ area.name }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <div class="prompt-actions">
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        data-testid="run-architect-btn"
+        [disabled]="isDesigning() || !promptText.trim()"
+        (click)="designPlan()"
+      >
+        @if (isDesigning()) {
+          <mat-spinner diameter="18"></mat-spinner>
+        } @else {
+          <mat-icon>architecture</mat-icon>
+        }
+        <span>{{ isDesigning() ? 'Designing...' : 'Design Goal Plan' }}</span>
+      </button>
+    </div>
+
+    @if (waitingMessage()) {
+      <div class="wait-banner" data-testid="architect-waiting-banner">
+        <mat-icon aria-hidden="true">schedule</mat-icon>
+        <span>{{ waitingMessage() }}</span>
+      </div>
+    }
+  </mat-card>
+
+  @if (hasDraft()) {
+    <mat-card class="review-card" data-testid="architect-review-editor">
+      <div class="review-head">
+        <div>
+          <h3>Review &amp; Tweak Draft Before Saving</h3>
+          @if (draftNotice()) {
+            <span class="notice-sub">{{ draftNotice() }}</span>
+          }
+        </div>
+        @if (savedGoalId()) {
+          <a matButton="tonal" routerLink="/goals" data-testid="architect-open-goals-link">
+            Open Goals Workspace
+          </a>
+        }
+      </div>
+
+      <div class="goal-fields">
+        <mat-form-field appearance="outline">
+          <mat-label>Goal title</mat-label>
+          <input matInput [(ngModel)]="draftGoalTitle" data-testid="architect-goal-title" />
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Target date (yyyy-MM-dd)</mat-label>
+          <input matInput [(ngModel)]="draftTargetDate" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="span-2">
+          <mat-label>Why this goal matters</mat-label>
+          <input matInput [(ngModel)]="draftWhyStatement" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="span-2">
+          <mat-label>Description</mat-label>
+          <textarea matInput rows="2" [(ngModel)]="draftDescription"></textarea>
+        </mat-form-field>
+      </div>
+
+      <div class="section-block">
+        <div class="section-head">
+          <h4>Milestones</h4>
+          <button mat-button type="button" (click)="addEmptyMilestone()">
+            <mat-icon>add</mat-icon>
+            <span>Add Milestone</span>
+          </button>
+        </div>
+
+        @for (m of draftMilestones; track $index) {
+          <div class="edit-row">
+            <mat-checkbox [(ngModel)]="m.included"></mat-checkbox>
+            <mat-form-field appearance="outline" class="flex-1">
+              <mat-label>Milestone</mat-label>
+              <input matInput [(ngModel)]="m.title" />
+            </mat-form-field>
+            <mat-form-field appearance="outline" class="days-field">
+              <mat-label>Days from now</mat-label>
+              <input matInput type="number" [(ngModel)]="m.targetOffsetDays" />
+            </mat-form-field>
+          </div>
+        }
+      </div>
+
+      <div class="section-block">
+        <h4>Starter Habits</h4>
+        @for (h of draftHabits; track $index) {
+          <div class="habit-draft-card">
+            <div class="habit-draft-top">
+              <mat-checkbox [(ngModel)]="h.included">Include Habit</mat-checkbox>
+              <span class="kind-chip">{{ h.kind }} · {{ h.cadenceType }}</span>
+            </div>
+            <div class="habit-draft-grid">
+              <mat-form-field appearance="outline">
+                <mat-label>Habit title</mat-label>
+                <input matInput [(ngModel)]="h.title" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Est. minutes</mat-label>
+                <input matInput type="number" [(ngModel)]="h.estimatedMinutes" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Minimum Viable backup</mat-label>
+                <input matInput [(ngModel)]="h.minimumViableTitle" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Cue</mat-label>
+                <input matInput [(ngModel)]="h.cueText" />
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="span-2">
+                <mat-label>If-Then rescue plan</mat-label>
+                <input matInput [(ngModel)]="h.ifThenPlan" />
+              </mat-form-field>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="save-bar">
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          data-testid="save-architect-plan-btn"
+          [disabled]="isSaving() || !draftGoalTitle.trim() || savedGoalId() !== null"
+          (click)="savePlanToGoals()"
+        >
+          <mat-icon>check_circle</mat-icon>
+          <span>
+            {{
+              savedGoalId()
+                ? 'Saved to Goals & Habits'
+                : isSaving()
+                  ? 'Saving...'
+                  : 'Save to Goals & Habits'
+            }}
+          </span>
+        </button>
+      </div>
+    </mat-card>
+  }
+</div>

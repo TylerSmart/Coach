@@ -14,7 +14,12 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { HabitDto, SosRescueContextDto } from '../../../core/models/coach.models';
+import {
+  HabitDto,
+  SosPepTalkResponseDto,
+  SosRescueContextDto,
+} from '../../../core/models/coach.models';
+import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { TodayService } from '../../../core/services/today/today.service';
 import {
@@ -46,6 +51,7 @@ export interface SosRescueDialogData {
 export class SosRescueDialogComponent implements OnInit {
   private readonly todayService = inject(TodayService);
   private readonly habitsService = inject(HabitsService);
+  private readonly coachAiService = inject(CoachAiService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
@@ -60,6 +66,8 @@ export class SosRescueDialogComponent implements OnInit {
   protected readonly pauseRemainingSeconds = signal<number>(180);
   protected readonly pauseRunning = signal<boolean>(false);
   protected readonly isSubmitting = signal<boolean>(false);
+  protected readonly pepTalk = signal<SosPepTalkResponseDto | null>(null);
+  protected readonly isLoadingPepTalk = signal<boolean>(false);
 
   private timerId: ReturnType<typeof setInterval> | null = null;
 
@@ -90,7 +98,24 @@ export class SosRescueDialogComponent implements OnInit {
 
   protected onHabitSelectionChange(habitId: string | null): void {
     this.selectedHabitId.set(habitId);
+    this.pepTalk.set(null);
     this.loadContext(habitId ?? undefined);
+  }
+
+  protected askCoachPepTalk(): void {
+    if (this.isLoadingPepTalk()) {
+      return;
+    }
+    this.isLoadingPepTalk.set(true);
+    this.coachAiService.getSosPepTalk(this.context()?.habitId ?? this.selectedHabitId()).subscribe({
+      next: (res) => {
+        this.pepTalk.set(res);
+        this.isLoadingPepTalk.set(false);
+      },
+      error: () => {
+        this.isLoadingPepTalk.set(false);
+      },
+    });
   }
 
   protected loadContext(habitId?: string): void {

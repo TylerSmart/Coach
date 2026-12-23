@@ -57,6 +57,24 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<ScheduledBlock> ScheduledBlocks => Set<ScheduledBlock>();
 
+    public DbSet<LlmConnection> LlmConnections => Set<LlmConnection>();
+
+    public DbSet<LlmModelConfiguration> LlmModelConfigurations => Set<LlmModelConfiguration>();
+
+    public DbSet<LlmModelProfile> LlmModelProfiles => Set<LlmModelProfile>();
+
+    public DbSet<LlmWorkflowAssignment> LlmWorkflowAssignments => Set<LlmWorkflowAssignment>();
+
+    public DbSet<CoachAiJob> CoachAiJobs => Set<CoachAiJob>();
+
+    public DbSet<WeeklyCoachingBrief> WeeklyCoachingBriefs => Set<WeeklyCoachingBrief>();
+
+    public DbSet<CoachConversation> CoachConversations => Set<CoachConversation>();
+
+    public DbSet<CoachMessage> CoachMessages => Set<CoachMessage>();
+
+    public DbSet<CoachProposal> CoachProposals => Set<CoachProposal>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

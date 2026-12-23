@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { of } from 'rxjs';
+import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { TodayService } from '../../../core/services/today/today.service';
 import { SosRescueDialogComponent } from './sos-rescue-dialog.component';
@@ -47,6 +48,16 @@ describe('SosRescueDialogComponent', () => {
             getHabits: vi.fn().mockReturnValue(of([])),
             recordLog: vi.fn().mockReturnValue(of({})),
             notifyHabitsChanged: vi.fn(),
+          },
+        },
+        {
+          provide: CoachAiService,
+          useValue: {
+            getSosPepTalk: vi
+              .fn()
+              .mockReturnValue(
+                of({ message: 'Pause', actionSteps: ['Breathe'], usedFallback: true }),
+              ),
           },
         },
         { provide: MatDialog, useValue: { open: vi.fn() } },

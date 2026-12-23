@@ -65,6 +65,17 @@
       </button>
 
       <button
+        mat-stroked-button
+        type="button"
+        data-testid="schedule-advice-btn"
+        [disabled]="isLoadingAdvice()"
+        (click)="loadScheduleAdvice()"
+      >
+        <mat-icon>psychology</mat-icon>
+        <span>{{ isLoadingAdvice() ? 'Analyzing...' : 'AI Advice' }}</span>
+      </button>
+
+      <button
         mat-flat-button
         color="primary"
         type="button"
@@ -109,6 +120,58 @@
           Confirm &amp; Sync
         </button>
       </div>
+    }
+
+    @if (scheduleAdvice(); as advice) {
+      <mat-card class="advice-card" data-testid="schedule-advice-card">
+        <div class="advice-head">
+          <strong>{{ advice.summary }}</strong>
+          <button
+            mat-icon-button
+            type="button"
+            aria-label="Dismiss advice"
+            (click)="scheduleAdvice.set(null)"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        @if (advice.suggestions.length > 0) {
+          <ul class="advice-list">
+            @for (item of advice.suggestions; track item) {
+              <li>{{ item }}</li>
+            }
+          </ul>
+        }
+        @if (advice.proposals.length > 0) {
+          <div class="advice-proposals">
+            @for (p of advice.proposals; track p.id) {
+              <div class="advice-proposal-row">
+                <span
+                  >{{ p.title }} — <em>{{ p.rationale }}</em></span
+                >
+                @if (p.status === 'Pending') {
+                  <div class="proposal-btns">
+                    <button
+                      matButton="tonal"
+                      type="button"
+                      (click)="respondAdviceProposal(p.id, true)"
+                    >
+                      Apply
+                    </button>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      (click)="respondAdviceProposal(p.id, false)"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+      </mat-card>
     }
 
     @if (s.conflictCount > 0) {

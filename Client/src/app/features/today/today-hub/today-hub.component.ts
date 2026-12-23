@@ -28,6 +28,7 @@ import {
   UpsertHabitRequest,
 } from '../../../core/models/coach.models';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
+import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
@@ -73,6 +74,7 @@ export class TodayHubComponent implements OnInit {
   private readonly lifeAreasService = inject(LifeAreasService);
   private readonly routinesService = inject(RoutinesService);
   private readonly scheduleService = inject(ScheduleService);
+  private readonly coachAiService = inject(CoachAiService);
   private readonly realtimeService = inject(CoachRealtimeService);
   protected readonly offlineQueue = inject(OfflineCheckInQueueService);
   private readonly dialog = inject(MatDialog);
@@ -94,6 +96,7 @@ export class TodayHubComponent implements OnInit {
   protected eveningEnergyPulse = signal<number | null>(null);
   protected eveningMoodPulse = signal<number | null>(null);
   protected readonly isSavingRitual = signal<boolean>(false);
+  protected readonly isLoadingBriefing = signal<'Morning' | 'Evening' | null>(null);
 
   private lifeAreasCache: LifeAreaDto[] = [];
   private goalsCache: GoalDto[] = [];
@@ -304,6 +307,21 @@ export class TodayHubComponent implements OnInit {
     this.goalsService.toggleMilestone(item.milestoneId, !item.isCompleted).subscribe({
       next: () => this.loadToday(false),
       error: () => this.snackBar.open('Could not update milestone.', 'Close', { duration: 3000 }),
+    });
+  }
+
+  protected generateRitualBriefing(period: 'Morning' | 'Evening'): void {
+    const targetDate = this.plan()?.localDate;
+    this.isLoadingBriefing.set(period);
+    this.coachAiService.getRitualBriefing(period, targetDate).subscribe({
+      next: () => {
+        this.isLoadingBriefing.set(null);
+        this.loadToday(false);
+        this.snackBar.open(`${period} Coach briefing ready.`, 'Close', { duration: 2500 });
+      },
+      error: () => {
+        this.isLoadingBriefing.set(null);
+      },
     });
   }
 

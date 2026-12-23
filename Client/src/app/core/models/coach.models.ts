@@ -617,3 +617,266 @@ export interface ResolveConflictRequest {
   customStartUtc?: string | null;
   customEndUtc?: string | null;
 }
+
+export type LlmProvider = 'Ollama' | 'OpenAiCompatible';
+
+export type CoachLlmWorkflow = 'Fast' | 'Reasoning';
+
+export type CoachAiJobType =
+  | 'GoalArchitect'
+  | 'WeeklyBrief'
+  | 'ScheduleAdvice'
+  | 'MorningBriefing'
+  | 'EveningBriefing'
+  | 'SosPepTalk'
+  | 'ChatReply';
+
+export type CoachAiJobStatus =
+  'Queued' | 'WaitingForLlmHost' | 'Processing' | 'Succeeded' | 'Failed' | 'Cancelled';
+
+export type CoachProposalType =
+  | 'UpdateHabitTarget'
+  | 'AdjustHabitWindow'
+  | 'SetMinimumViable'
+  | 'CreateHabit'
+  | 'RescheduleBlock'
+  | 'RampTargetUp'
+  | 'RampTargetDown';
+
+export type CoachProposalStatus = 'Pending' | 'Accepted' | 'Dismissed';
+
+export interface LlmConnectionDto {
+  id: string;
+  name: string;
+  provider: LlmProvider;
+  baseUrl: string;
+  hasApiKey: boolean;
+  isEnabled: boolean;
+  ollamaKeepAlive: string;
+  ollamaCpuOnly: boolean;
+  maxConcurrentRequests: number;
+  requestsPerMinute: number | null;
+  dailyRequestQuota: number | null;
+  lastTestStatus: string | null;
+  lastTestedAt: string | null;
+  createdAt: string;
+}
+
+export interface UpsertLlmConnectionRequest {
+  name: string;
+  provider: LlmProvider;
+  baseUrl: string;
+  apiKey?: string | null;
+  clearApiKey?: boolean;
+  isEnabled?: boolean;
+  ollamaKeepAlive?: string | null;
+  ollamaCpuOnly?: boolean;
+  maxConcurrentRequests?: number;
+  requestsPerMinute?: number | null;
+  dailyRequestQuota?: number | null;
+}
+
+export interface LlmModelConfigurationDto {
+  id: string;
+  llmConnectionId: string;
+  connectionName: string;
+  modelName: string;
+  displayName: string;
+  isEnabled: boolean;
+  maxConcurrentRequests: number | null;
+  requestsPerMinute: number | null;
+  dailyRequestQuota: number | null;
+}
+
+export interface UpsertLlmModelConfigurationRequest {
+  llmConnectionId: string;
+  modelName: string;
+  displayName?: string | null;
+  isEnabled?: boolean;
+  maxConcurrentRequests?: number | null;
+  requestsPerMinute?: number | null;
+  dailyRequestQuota?: number | null;
+}
+
+export interface LlmModelProfileDto {
+  id: string;
+  modelConfigurationId: string;
+  modelName: string;
+  connectionName: string;
+  name: string;
+  enableThinking: boolean;
+  temperature: number | null;
+  topP: number | null;
+  topK: number | null;
+  contextWindowTokens: number;
+  requestTimeoutSeconds: number;
+}
+
+export interface UpsertLlmModelProfileRequest {
+  modelConfigurationId: string;
+  name: string;
+  enableThinking?: boolean;
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  contextWindowTokens?: number;
+  requestTimeoutSeconds?: number;
+}
+
+export interface LlmWorkflowAssignmentsDto {
+  fastProfileId: string | null;
+  reasoningProfileId: string | null;
+}
+
+export interface UpdateLlmWorkflowAssignmentsRequest {
+  fastProfileId: string | null;
+  reasoningProfileId: string | null;
+}
+
+export interface LlmSettingsOverviewDto {
+  connections: LlmConnectionDto[];
+  models: LlmModelConfigurationDto[];
+  profiles: LlmModelProfileDto[];
+  workflows: LlmWorkflowAssignmentsDto;
+}
+
+export interface LlmConnectionTestResultDto {
+  isReachable: boolean;
+  provider: LlmProvider;
+  normalizedBaseUrl: string;
+  latencyMs: number;
+  models: string[];
+  errorMessage: string | null;
+}
+
+export interface CoachAiStatusDto {
+  userAiEnabled: boolean;
+  fastWorkflowConfigured: boolean;
+  reasoningWorkflowConfigured: boolean;
+  personaPreset: CoachPersonaPreset;
+  personalContextNote: string | null;
+}
+
+export interface GoalArchitectRequest {
+  prompt: string;
+  lifeAreaId?: string | null;
+}
+
+export interface GoalArchitectDraftMilestoneDto {
+  title: string;
+  targetOffsetDays: number;
+}
+
+export interface GoalArchitectDraftHabitDto {
+  title: string;
+  kind: HabitKind;
+  cadenceType: HabitCadenceType;
+  timesPerWeekTarget: number | null;
+  targetValue: number | null;
+  targetUnit: string | null;
+  minimumViableTitle: string | null;
+  cueText: string | null;
+  ifThenPlan: string | null;
+  whyStatement: string | null;
+  estimatedMinutes: number;
+}
+
+export interface GoalArchitectDraftDto {
+  goalTitle: string;
+  description: string;
+  whyStatement: string;
+  suggestedTargetDate: string | null;
+  lifeAreaId: string | null;
+  milestones: GoalArchitectDraftMilestoneDto[];
+  habits: GoalArchitectDraftHabitDto[];
+  usedFallback: boolean;
+  notice: string | null;
+}
+
+export interface CoachProposalDto {
+  id: string;
+  type: CoachProposalType;
+  status: CoachProposalStatus;
+  title: string;
+  rationale: string;
+  payloadJson: string;
+  sourceBriefId: string | null;
+  sourceMessageId: string | null;
+  createdAt: string;
+  respondedAt: string | null;
+}
+
+export interface RespondToProposalResultDto {
+  proposal: CoachProposalDto;
+  mutationApplied: boolean;
+  summary: string;
+}
+
+export interface WeeklyCoachingBriefDto {
+  id: string;
+  weekStartDate: string;
+  weekEndDate: string;
+  summaryMarkdown: string;
+  highlights: string[];
+  frictionInsights: string[];
+  usedFallback: boolean;
+  createdAt: string;
+  proposals: CoachProposalDto[];
+}
+
+export interface CoachAiJobDto {
+  id: string;
+  jobType: CoachAiJobType;
+  status: CoachAiJobStatus;
+  workflow: CoachLlmWorkflow;
+  attemptCount: number;
+  nextRetryAt: string | null;
+  lastError: string | null;
+  resultEntityId: string | null;
+  resultJson: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface CoachConversationDto {
+  id: string;
+  title: string;
+  createdAt: string;
+  modifiedAt: string;
+  messageCount: number;
+}
+
+export interface CoachMessageDto {
+  id: string;
+  conversationId: string;
+  role: 'user' | 'assistant' | string;
+  content: string;
+  usedFallback: boolean;
+  createdAt: string;
+  proposals: CoachProposalDto[];
+}
+
+export interface SendCoachMessageResponseDto {
+  userMessage: CoachMessageDto;
+  assistantMessage: CoachMessageDto;
+}
+
+export interface ScheduleAdviceResponseDto {
+  summary: string;
+  suggestions: string[];
+  usedFallback: boolean;
+  proposals: CoachProposalDto[];
+}
+
+export interface SosPepTalkResponseDto {
+  message: string;
+  actionSteps: string[];
+  usedFallback: boolean;
+}
+
+export interface RitualBriefingResponseDto {
+  period: string;
+  briefing: string;
+  focusPrompts: string[];
+  usedFallback: boolean;
+}

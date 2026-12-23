@@ -1,0 +1,138 @@
+.architect-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.prompt-card,
+.review-card {
+  padding: 1.15rem 1.25rem;
+  border-radius: 1rem;
+  background: var(--mat-sys-surface-container-low);
+  border: 1px solid var(--mat-sys-outline-variant);
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+
+  h2,
+  h3,
+  h4 {
+    margin: 0;
+  }
+}
+
+.subtitle,
+.notice-sub {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.prompt-grid {
+  display: grid;
+  grid-template-columns: 1fr 220px;
+  gap: 0.75rem;
+}
+
+.prompt-actions,
+.save-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+}
+
+.wait-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.75rem;
+  background: var(--app-warning-container);
+  color: var(--app-on-warning-container);
+  font-size: 0.86rem;
+}
+
+.review-head,
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.goal-fields,
+.habit-draft-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.span-2 {
+  grid-column: span 2;
+}
+
+.section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.edit-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.flex-1 {
+  flex: 1;
+  min-width: 180px;
+}
+
+.days-field {
+  width: 130px;
+}
+
+.habit-draft-card {
+  padding: 0.85rem;
+  border-radius: 0.85rem;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.habit-draft-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.kind-chip {
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: var(--mat-sys-surface-container-highest);
+}
+
+@media (max-width: 720px) {
+  .prompt-grid,
+  .goal-fields,
+  .habit-draft-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .span-2 {
+    grid-column: auto;
+  }
+
+  .days-field {
+    width: 100%;
+  }
+}

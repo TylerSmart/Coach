@@ -7,6 +7,7 @@ import { of, Subject } from 'rxjs';
 import { DayScheduleDto } from '../../../core/models/coach.models';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
+import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { RoutinesService } from '../../../core/services/routines/routines.service';
 import { ScheduleService } from '../../../core/services/schedule/schedule.service';
@@ -80,6 +81,10 @@ describe('SchedulePlannerComponent', () => {
         provideRouter([]),
         { provide: ScheduleService, useValue: mockScheduleService },
         { provide: CalendarService, useValue: { syncNow: vi.fn().mockReturnValue(of({})) } },
+        {
+          provide: CoachAiService,
+          useValue: { getScheduleAdvice: vi.fn(), respondToProposal: vi.fn() },
+        },
         { provide: HabitsService, useValue: { getHabits: vi.fn().mockReturnValue(of([])) } },
         { provide: RoutinesService, useValue: { getAll: vi.fn().mockReturnValue(of([])) } },
         {

@@ -1,4 +1,5 @@
 using App.Core.Account;
+using App.Core.Ai;
 using App.Core.Authentication;
 using App.Core.Coach;
 using App.Core.Notifications;
@@ -70,6 +71,8 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<ITodayService, TodayService>();
         services.AddScoped<ICalendarIntegrationService, CalendarIntegrationService>();
         services.AddScoped<IScheduleService, ScheduleService>();
+        services.AddScoped<ILlmSettingsService, LlmSettingsService>();
+        services.AddScoped<ICoachAiService, CoachAiService>();
 
         if (
             string.Equals(

@@ -293,6 +293,12 @@
 .ritual-actions {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+
+  button {
+    white-space: nowrap;
+  }
 }
 
 .milestones-list {
@@ -371,6 +377,26 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   justify-content: center;
+}
+
+.ai-briefing-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--mat-sys-surface-container);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--mat-sys-on-surface);
+
+  mat-icon {
+    font-size: 1.1rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    color: var(--mat-sys-primary);
+    flex-shrink: 0;
+  }
 }
 
 @media (max-width: 900px) {

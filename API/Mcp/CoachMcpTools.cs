@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Security.Claims;
+using App.Core.Ai;
 using App.Core.Coach;
 using App.Core.Exceptions;
 using App.Core.Interfaces;
@@ -15,6 +16,7 @@ public sealed class CoachMcpTools(
     IHabitService habitService,
     IGoalService goalService,
     IScheduleService scheduleService,
+    ICoachAiService coachAiService,
     IUserContext userContext
 )
 {
@@ -487,6 +489,55 @@ public sealed class CoachMcpTools(
                     ),
                     cancellationToken
                 )
+        );
+
+    [McpServerTool(Name = "get_weekly_brief", ReadOnly = true)]
+    [Description("Get the user's most recent Weekly Coaching Brief and attached proposals.")]
+    public Task<CallToolResult> GetWeeklyBriefAsync(
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                (object?)
+                    await coachAiService.GetLatestWeeklyBriefAsync(CurrentUserId, cancellationToken)
+                ?? new { message = "No weekly coaching brief has been generated yet." }
+        );
+
+    [McpServerTool(Name = "list_coach_proposals", ReadOnly = true)]
+    [Description(
+        "List Coach proposals (optionally filtered by Pending, Accepted, or Dismissed status)."
+    )]
+    public Task<CallToolResult> ListCoachProposalsAsync(
+        [Description("Optional status filter: Pending, Accepted, or Dismissed")]
+            CoachProposalStatus? status = null,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await coachAiService.ListProposalsAsync(CurrentUserId, status, cancellationToken)
+        );
+
+    [McpServerTool(Name = "respond_to_coach_proposal")]
+    [Description("Accept (apply) or dismiss a pending CoachProposal by proposalId.")]
+    public Task<CallToolResult> RespondToCoachProposalAsync(
+        [Description("Proposal ID")] Guid proposalId,
+        [Description("True to accept and apply the change, false to dismiss")] bool accept,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await coachAiService.RespondToProposalAsync(
+                    CurrentUserId,
+                    proposalId,
+                    accept,
+                    cancellationToken
+                ) ?? throw new NotFoundException($"Proposal '{proposalId}' was not found.")
         );
 
     private static DateOnly? ParseOptionalDate(string? raw, string fieldName)

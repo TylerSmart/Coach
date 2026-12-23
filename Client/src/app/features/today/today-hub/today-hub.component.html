@@ -194,7 +194,25 @@
             </div>
           </div>
 
+          @if (p.checkIn.aiMorningBriefing) {
+            <div class="ai-briefing-callout" data-testid="morning-ai-briefing">
+              <mat-icon aria-hidden="true">auto_awesome</mat-icon>
+              <span>{{ p.checkIn.aiMorningBriefing }}</span>
+            </div>
+          }
+
           <div class="ritual-actions">
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="isLoadingBriefing() === 'Morning'"
+              (click)="generateRitualBriefing('Morning')"
+            >
+              <mat-icon>auto_awesome</mat-icon>
+              <span>{{
+                isLoadingBriefing() === 'Morning' ? 'Drafting...' : 'Coach Briefing'
+              }}</span>
+            </button>
             <button
               matButton="tonal"
               type="button"
@@ -339,7 +357,25 @@
             </div>
           </div>
 
+          @if (p.checkIn.aiEveningBriefing) {
+            <div class="ai-briefing-callout" data-testid="evening-ai-briefing">
+              <mat-icon aria-hidden="true">auto_awesome</mat-icon>
+              <span>{{ p.checkIn.aiEveningBriefing }}</span>
+            </div>
+          }
+
           <div class="ritual-actions">
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="isLoadingBriefing() === 'Evening'"
+              (click)="generateRitualBriefing('Evening')"
+            >
+              <mat-icon>auto_awesome</mat-icon>
+              <span>{{
+                isLoadingBriefing() === 'Evening' ? 'Drafting...' : 'Coach Briefing'
+              }}</span>
+            </button>
             <button
               matButton="tonal"
               type="button"
