@@ -21,6 +21,13 @@ describe('TodayHubComponent', () => {
   let fixture: ComponentFixture<TodayHubComponent>;
   let component: TodayHubComponent;
   let getHeatmapSpy: ReturnType<typeof vi.fn>;
+  let mockScheduleService: {
+    scheduleChanged$: Subject<void>;
+    getSchedule: ReturnType<typeof vi.fn>;
+    resolveConflict: ReturnType<typeof vi.fn>;
+    restoreIgnoredConflicts: ReturnType<typeof vi.fn>;
+    notifyScheduleChanged: ReturnType<typeof vi.fn>;
+  };
 
   const samplePlan: TodayPlanDto = {
     localDate: '2026-12-22',
@@ -80,6 +87,25 @@ describe('TodayHubComponent', () => {
       }),
     );
 
+    mockScheduleService = {
+      scheduleChanged$: new Subject<void>(),
+      getSchedule: vi.fn().mockReturnValue(
+        of({
+          startDate: '2026-12-22',
+          endDate: '2026-12-22',
+          timeZoneId: 'America/Denver',
+          externalEvents: [],
+          blocks: [],
+          unplacedItems: [],
+          conflictCount: 0,
+          proposedCount: 0,
+        }),
+      ),
+      resolveConflict: vi.fn().mockReturnValue(of({})),
+      restoreIgnoredConflicts: vi.fn().mockReturnValue(of({})),
+      notifyScheduleChanged: vi.fn(),
+    };
+
     await TestBed.configureTestingModule({
       imports: [TodayHubComponent],
       providers: [
@@ -121,22 +147,7 @@ describe('TodayHubComponent', () => {
         { provide: RoutinesService, useValue: { getAll: vi.fn().mockReturnValue(of([])) } },
         {
           provide: ScheduleService,
-          useValue: {
-            scheduleChanged$: new Subject<void>(),
-            getSchedule: vi.fn().mockReturnValue(
-              of({
-                startDate: '2026-12-22',
-                endDate: '2026-12-22',
-                timeZoneId: 'America/Denver',
-                externalEvents: [],
-                blocks: [],
-                unplacedItems: [],
-                conflictCount: 0,
-                proposedCount: 0,
-              }),
-            ),
-            resolveConflict: vi.fn(),
-          },
+          useValue: mockScheduleService,
         },
         {
           provide: CoachAiService,
@@ -160,7 +171,10 @@ describe('TodayHubComponent', () => {
           provide: MatDialog,
           useValue: { open: vi.fn().mockReturnValue({ afterClosed: () => of(null) }) },
         },
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        {
+          provide: MatSnackBar,
+          useValue: { open: vi.fn().mockReturnValue({ onAction: () => new Subject<void>() }) },
+        },
       ],
     }).compileComponents();
 
@@ -204,5 +218,77 @@ describe('TodayHubComponent', () => {
     component['onTodayHeatmapScopeChange']('habit:hab-3');
     component['onTodayHeatmapYearChange'](2025);
     expect(getHeatmapSpy).toHaveBeenLastCalledWith(365, 'hab-3', null, 2025);
+  });
+
+  it('ignores block conflict from Today timeline and displays Overlap allowed chip', () => {
+    component['todaySchedule'].set({
+      startDate: '2026-12-22',
+      endDate: '2026-12-22',
+      timeZoneId: 'America/Denver',
+      externalEvents: [],
+      blocks: [
+        {
+          id: 'b-today-1',
+          habitId: 'h-1',
+          habitTitle: 'Reading',
+          routineStackId: null,
+          routineStackName: null,
+          goalMilestoneId: null,
+          goalMilestoneTitle: null,
+          title: 'Reading',
+          notes: null,
+          localDate: '2026-12-22',
+          startUtc: '2026-12-22T20:00:00Z',
+          endUtc: '2026-12-22T20:30:00Z',
+          durationMinutes: 30,
+          bufferMinutes: 5,
+          status: 'ConflictDetected',
+          hasConflict: true,
+          conflictReason: 'Overlaps with "Personal Errand"',
+          externalGoogleEventId: null,
+          isMinimumViable: false,
+          aiRationale: null,
+          hasIgnoredConflicts: false,
+        },
+      ],
+      unplacedItems: [],
+      conflictCount: 1,
+      proposedCount: 0,
+    });
+    fixture.detectChanges();
+
+    const ignoreBtn = fixture.nativeElement.querySelector(
+      '[data-testid="today-ignore-conflict-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(ignoreBtn).toBeTruthy();
+    ignoreBtn!.click();
+
+    expect(mockScheduleService.resolveConflict).toHaveBeenCalledWith('b-today-1', {
+      action: 'IgnoreConflict',
+    });
+
+    component['todaySchedule'].update((curr) =>
+      curr
+        ? {
+            ...curr,
+            conflictCount: 0,
+            blocks: [
+              {
+                ...curr.blocks[0],
+                status: 'Confirmed',
+                hasConflict: false,
+                conflictReason: null,
+                hasIgnoredConflicts: true,
+              },
+            ],
+          }
+        : null,
+    );
+    fixture.detectChanges();
+
+    const chip = fixture.nativeElement.querySelector(
+      '[data-testid="today-overlap-allowed-chip"]',
+    ) as HTMLElement | null;
+    expect(chip?.textContent).toContain('Overlap allowed');
   });
 });

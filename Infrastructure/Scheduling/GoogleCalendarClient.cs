@@ -198,6 +198,7 @@ public sealed class GoogleCalendarClient(
         string calendarId,
         DateTimeOffset timeMinUtc,
         DateTimeOffset timeMaxUtc,
+        TimeZoneInfo? userTimeZone = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -224,10 +225,11 @@ public sealed class GoogleCalendarClient(
             return [];
         }
 
+        var effectiveTimeZone = userTimeZone ?? TimeZoneInfo.Utc;
         var results = new List<GoogleExternalEventItem>();
         foreach (var item in payload.Items)
         {
-            var mapped = MapGoogleEventItem(item, calendarId);
+            var mapped = MapGoogleEventItem(item, calendarId, effectiveTimeZone);
             if (mapped is not null)
             {
                 results.Add(mapped);
@@ -241,6 +243,7 @@ public sealed class GoogleCalendarClient(
         string accessToken,
         string coachCalendarId,
         string externalEventId,
+        TimeZoneInfo? userTimeZone = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -261,7 +264,9 @@ public sealed class GoogleCalendarClient(
             JsonOptions,
             cancellationToken
         );
-        return item is null ? null : MapGoogleEventItem(item, coachCalendarId);
+        return item is null
+            ? null
+            : MapGoogleEventItem(item, coachCalendarId, userTimeZone ?? TimeZoneInfo.Utc);
     }
 
     public async Task<string> UpsertCoachEventAsync(
@@ -463,6 +468,7 @@ public sealed class GoogleCalendarClient(
     private static bool TryParseEventBounds(
         GoogleEventDateTime? start,
         GoogleEventDateTime? end,
+        TimeZoneInfo userTimeZone,
         out DateTimeOffset startUtc,
         out DateTimeOffset endUtc,
         out bool isAllDay
@@ -493,7 +499,11 @@ public sealed class GoogleCalendarClient(
             }
 
             isAllDay = true;
-            startUtc = new DateTimeOffset(startDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            startUtc = DeterministicScheduler.LocalToUtc(
+                startDate,
+                TimeOnly.MinValue,
+                userTimeZone
+            );
             if (
                 !string.IsNullOrWhiteSpace(end?.Date)
                 && DateOnly.TryParseExact(
@@ -506,11 +516,19 @@ public sealed class GoogleCalendarClient(
                 && endDate > startDate
             )
             {
-                endUtc = new DateTimeOffset(endDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+                endUtc = DeterministicScheduler.LocalToUtc(
+                    endDate,
+                    TimeOnly.MinValue,
+                    userTimeZone
+                );
             }
             else
             {
-                endUtc = startUtc.AddDays(1);
+                endUtc = DeterministicScheduler.LocalToUtc(
+                    startDate.AddDays(1),
+                    TimeOnly.MinValue,
+                    userTimeZone
+                );
             }
 
             return true;
@@ -553,7 +571,8 @@ public sealed class GoogleCalendarClient(
 
     private static GoogleExternalEventItem? MapGoogleEventItem(
         GoogleEventItem item,
-        string calendarId
+        string calendarId,
+        TimeZoneInfo userTimeZone
     )
     {
         if (string.Equals(item.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
@@ -565,6 +584,7 @@ public sealed class GoogleCalendarClient(
             !TryParseEventBounds(
                 item.Start,
                 item.End,
+                userTimeZone,
                 out var startUtc,
                 out var endUtc,
                 out var isAllDay

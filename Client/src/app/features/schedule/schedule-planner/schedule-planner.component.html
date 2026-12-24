@@ -216,8 +216,8 @@
         <mat-icon aria-hidden="true">warning_amber</mat-icon>
         <span>
           <strong>{{ s.conflictCount }} block conflict(s) detected.</strong>
-          Use 1-click rescue to move to the next open slot, shrink to Minimum Viable, or plan a
-          skip.
+          Use 1-click rescue to move to the next open slot, shrink to Minimum Viable, plan a skip,
+          or ignore the conflict for that block.
         </span>
       </div>
     }
@@ -285,10 +285,7 @@
             </div>
           } @else {
             <div class="timeline-list">
-              @for (
-                entry of day.entries;
-                track entry.kind + (entry.external?.id ?? entry.block?.id)
-              ) {
+              @for (entry of day.entries; track entry.trackKey) {
                 @if (entry.kind === 'external' && entry.external; as ev) {
                   <div class="timeline-item is-external" [class.is-free]="ev.busyState === 'Free'">
                     <div class="time-col">
@@ -348,6 +345,26 @@
                         @if (block.isMinimumViable) {
                           <span class="min-chip">Min Viable</span>
                         }
+                        @if (
+                          block.hasIgnoredConflicts &&
+                          !block.hasConflict &&
+                          block.status !== 'Completed' &&
+                          block.status !== 'Skipped'
+                        ) {
+                          <span class="ignored-conflict-chip" data-testid="overlap-allowed-chip">
+                            Overlap allowed
+                            <button
+                              type="button"
+                              class="chip-reset-btn"
+                              data-testid="restore-conflict-check-btn"
+                              aria-label="Restore conflict warnings for this block"
+                              [disabled]="isWorking()"
+                              (click)="restoreIgnoredConflicts(block)"
+                            >
+                              <mat-icon aria-hidden="true">close</mat-icon>
+                            </button>
+                          </span>
+                        }
                       </div>
 
                       @if (block.conflictReason) {
@@ -384,6 +401,16 @@
                           >
                             <mat-icon>pause_circle</mat-icon>
                             <span>Planned Skip</span>
+                          </button>
+                          <button
+                            mat-stroked-button
+                            type="button"
+                            data-testid="ignore-conflict-btn"
+                            [disabled]="isWorking()"
+                            (click)="resolveConflict(block, 'IgnoreConflict')"
+                          >
+                            <mat-icon>visibility_off</mat-icon>
+                            <span>Ignore</span>
                           </button>
                         </div>
                       }

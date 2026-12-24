@@ -136,6 +136,24 @@ public sealed class ScheduleController(IScheduleService scheduleService) : Coach
             return updated is null ? NotFound() : Ok(updated);
         });
 
+    [HttpPost("conflicts/{blockId:guid}/restore")]
+    [ProducesResponseType(typeof(ScheduledBlockDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public Task<IActionResult> RestoreIgnoredConflicts(
+        Guid blockId,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteDomainAsync(async () =>
+        {
+            var updated = await scheduleService.RestoreIgnoredConflictsAsync(
+                CurrentUserId,
+                blockId,
+                cancellationToken
+            );
+            return updated is null ? NotFound() : Ok(updated);
+        });
+
     [HttpPost("blocks/{blockId:guid}/complete")]
     [ProducesResponseType(typeof(ScheduledBlockDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

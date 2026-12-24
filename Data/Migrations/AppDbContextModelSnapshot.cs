@@ -1751,6 +1751,10 @@ namespace App.Data.Migrations
                     b.Property<bool>("HasConflict")
                         .HasColumnType("bit");
 
+                    b.Property<string>("IgnoredConflictEventKeysJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<bool>("IsMinimumViable")
                         .HasColumnType("bit");
 

@@ -2368,6 +2368,268 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         Assert.AreEqual(GoogleCalendarEventReminder.Popup(45), repairUpsert.Input.Reminder);
     }
 
+    [TestMethod]
+    public async Task IgnoreConflict_PersistsAcrossResync_CatchesNewOverlaps_SupportsRestore_AndWorksOverMcp()
+    {
+        var auth = await RegisterAndAuthorizeAsync(_client, "ignoreconf@example.com", "ignoreuser");
+
+        var createIcsResp = await _client.PostAsJsonAsync(
+            "/api/calendar/ics",
+            new CreateIcsSubscriptionRequest(
+                "Personal Feed",
+                "https://calendar.example.com/private/personal.ics"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createIcsResp.StatusCode);
+
+        var today = await GetUserTodayAsync(_client);
+        var eventStart = new DateTimeOffset(
+            today.AddDays(1).Year,
+            today.AddDays(1).Month,
+            today.AddDays(1).Day,
+            14,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+        var eventEnd = eventStart.AddHours(1);
+
+        _factory.FakeIcsClient.NextIcsPayload = $"""
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:personal-errand-1
+            SUMMARY:Existing Personal Errand
+            DTSTART:{eventStart:yyyyMMddTHHmmssZ}
+            DTEND:{eventEnd:yyyyMMddTHHmmssZ}
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        var habitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(Title: "Afternoon Reading", EstimatedMinutes: 30)
+        );
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var block = await CreateBlockAsync(
+            _client,
+            "Afternoon Reading",
+            eventStart.AddMinutes(10),
+            eventStart.AddMinutes(40),
+            habit.Id
+        );
+
+        var sync1Resp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, sync1Resp.StatusCode);
+        var sync1 = (await sync1Resp.Content.ReadFromJsonAsync<CalendarSyncResultDto>())!;
+        Assert.AreEqual(1, sync1.ConflictsDetected);
+
+        // Ignore the conflict on this block
+        var ignoreResp = await _client.PostAsJsonAsync(
+            $"/api/schedule/conflicts/{block.Id}/resolve",
+            new ResolveConflictRequest(ConflictResolutionAction.IgnoreConflict)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, ignoreResp.StatusCode);
+        var ignoredBlock = (await ignoreResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+        Assert.IsFalse(ignoredBlock.HasConflict);
+        Assert.IsTrue(ignoredBlock.HasIgnoredConflicts);
+        Assert.AreEqual(ScheduledBlockStatus.Confirmed, ignoredBlock.Status);
+        Assert.IsNull(ignoredBlock.ConflictReason);
+
+        var conflictsAfterIgnore = await _client.GetFromJsonAsync<List<ScheduledBlockDto>>(
+            "/api/schedule/conflicts"
+        );
+        Assert.IsNotNull(conflictsAfterIgnore);
+        Assert.IsEmpty(conflictsAfterIgnore);
+
+        // Re-sync with the SAME overlapping event -> stays ignored
+        var sync2Resp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, sync2Resp.StatusCode);
+        var sync2 = (await sync2Resp.Content.ReadFromJsonAsync<CalendarSyncResultDto>())!;
+        Assert.AreEqual(0, sync2.ConflictsDetected);
+
+        var scheduleAfterSync2 = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today.AddDays(1):yyyy-MM-dd}&days=1"
+            )
+        )!;
+        var blockAfterSync2 = scheduleAfterSync2.Blocks.Single(b => b.Id == block.Id);
+        Assert.IsFalse(blockAfterSync2.HasConflict);
+        Assert.IsTrue(blockAfterSync2.HasIgnoredConflicts);
+
+        // Adding a NEW overlapping event flags a new conflict despite event 1 being ignored
+        _factory.FakeIcsClient.NextIcsPayload = $"""
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:personal-errand-1
+            SUMMARY:Existing Personal Errand
+            DTSTART:{eventStart:yyyyMMddTHHmmssZ}
+            DTEND:{eventEnd:yyyyMMddTHHmmssZ}
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:surprise-dentist-2
+            SUMMARY:Surprise Dentist Visit
+            DTSTART:{eventStart:yyyyMMddTHHmmssZ}
+            DTEND:{eventEnd:yyyyMMddTHHmmssZ}
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        var sync3Resp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, sync3Resp.StatusCode);
+        var sync3 = (await sync3Resp.Content.ReadFromJsonAsync<CalendarSyncResultDto>())!;
+        Assert.AreEqual(1, sync3.ConflictsDetected);
+
+        var conflictsAfterNew = await _client.GetFromJsonAsync<List<ScheduledBlockDto>>(
+            "/api/schedule/conflicts"
+        );
+        Assert.HasCount(1, conflictsAfterNew!);
+        StringAssert.Contains(conflictsAfterNew![0].ConflictReason!, "Surprise Dentist Visit");
+
+        // Resolve via MCP tool using IgnoreConflict
+        var patResp = await _client.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreatePersonalAccessTokenRequest("Ignore Conflict MCP")
+        );
+        var pat = (await patResp.Content.ReadFromJsonAsync<CreatedPersonalAccessTokenDto>())!;
+        var mcpHttp = _factory.CreateClient();
+        var transport = new HttpClientTransport(
+            new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(mcpHttp.BaseAddress!, "/api/mcp"),
+                TransportMode = HttpTransportMode.StreamableHttp,
+                AdditionalHeaders = new Dictionary<string, string>
+                {
+                    ["Authorization"] = $"Bearer {pat.PlaintextToken}",
+                },
+            },
+            httpClient: mcpHttp,
+            ownsHttpClient: false
+        );
+        await using var mcpClient = await McpClient.CreateAsync(transport);
+        var mcpResolve = await mcpClient.CallToolAsync(
+            "resolve_schedule_conflict",
+            new Dictionary<string, object?>
+            {
+                ["blockId"] = block.Id.ToString(),
+                ["action"] = nameof(ConflictResolutionAction.IgnoreConflict),
+            }
+        );
+        Assert.AreNotEqual(true, mcpResolve.IsError);
+        StringAssert.Contains(
+            ((TextContentBlock)mcpResolve.Content[0]).Text,
+            "\"hasConflict\":false"
+        );
+
+        // Cross-user restore check -> 403 Forbidden
+        using var otherClient = _factory.CreateClient();
+        await RegisterAndAuthorizeAsync(otherClient, "otherrestore@example.com", "otherrestore");
+        var forbiddenRestore = await otherClient.PostAsync(
+            $"/api/schedule/conflicts/{block.Id}/restore",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.Forbidden, forbiddenRestore.StatusCode);
+
+        // Owner restore clears ignored list and restores conflict detection
+        var restoreResp = await _client.PostAsync(
+            $"/api/schedule/conflicts/{block.Id}/restore",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.OK, restoreResp.StatusCode);
+        var restored = (await restoreResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+        Assert.IsFalse(restored.HasIgnoredConflicts);
+        Assert.IsTrue(restored.HasConflict);
+        Assert.AreEqual(ScheduledBlockStatus.ConflictDetected, restored.Status);
+    }
+
+    [TestMethod]
+    public async Task GoogleAllDayEvents_AnchorToUserLocalTimeZone_AndDoNotBleedIntoPreviousDay()
+    {
+        await RegisterAndAuthorizeAsync(_client, "alldaytz@example.com", "alldaytzuser");
+
+        var prefsResp = await _client.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(TimeZoneId: "America/Denver")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefsResp.StatusCode);
+
+        var startResp = await _client.PostAsJsonAsync("/api/calendar/google/start", new { });
+        var startDto = (await startResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>())!;
+        var state = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(startDto.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var cbResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=mock-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, cbResp.StatusCode);
+
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var today = await GetUserTodayAsync(_client);
+        var tomorrow = today.AddDays(1);
+        var endExclusive = tomorrow.AddDays(7);
+
+        // Schedule an evening habit block today (7:00 PM - 7:30 PM local)
+        var habitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(Title: "Evening Review", EstimatedMinutes: 30)
+        );
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+        await CreateBlockAsync(
+            _client,
+            "Evening Review",
+            DeterministicScheduler.LocalToUtc(today, new TimeOnly(19, 0), denverTz),
+            DeterministicScheduler.LocalToUtc(today, new TimeOnly(19, 30), denverTz),
+            habit.Id
+        );
+
+        // Configure tomorrow-through-next-week all-day event anchored to user's America/Denver midnight
+        _factory.FakeGoogleClient.EventsByCalendarId["primary"] =
+        [
+            new GoogleExternalEventItem(
+                "google-allday-trip",
+                "primary",
+                "Winter Break Trip",
+                DeterministicScheduler.LocalToUtc(tomorrow, TimeOnly.MinValue, denverTz),
+                DeterministicScheduler.LocalToUtc(endExclusive, TimeOnly.MinValue, denverTz),
+                IsAllDay: true,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+
+        var syncResp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, syncResp.StatusCode);
+        var syncResult = (await syncResp.Content.ReadFromJsonAsync<CalendarSyncResultDto>())!;
+
+        Assert.AreEqual(denverTz.Id, _factory.FakeGoogleClient.LastListEventsTimeZone?.Id);
+        Assert.AreEqual(0, syncResult.ConflictsDetected);
+
+        var todaySchedule = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.IsEmpty(todaySchedule.ExternalEvents);
+        Assert.AreEqual(0, todaySchedule.ConflictCount);
+
+        var weekFromTomorrow = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={tomorrow:yyyy-MM-dd}&days=7"
+            )
+        )!;
+        Assert.HasCount(1, weekFromTomorrow.ExternalEvents);
+        Assert.AreEqual("Winter Break Trip", weekFromTomorrow.ExternalEvents[0].Title);
+        Assert.IsTrue(weekFromTomorrow.ExternalEvents[0].IsAllDay);
+
+        var dayAfterEnd = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={endExclusive:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.IsEmpty(dayAfterEnd.ExternalEvents);
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,
@@ -2467,6 +2729,8 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
 
         public HashSet<string> DeletedCoachEventIds { get; } = new(StringComparer.Ordinal);
 
+        public TimeZoneInfo? LastListEventsTimeZone { get; private set; }
+
         public string BuildAuthorizationUrl(string redirectUri, string stateToken) =>
             $"https://accounts.google.com/o/oauth2/v2/auth?client_id=test&redirect_uri={Uri.EscapeDataString(redirectUri)}&state={Uri.EscapeDataString(stateToken)}";
 
@@ -2524,16 +2788,21 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
             string calendarId,
             DateTimeOffset timeMinUtc,
             DateTimeOffset timeMaxUtc,
+            TimeZoneInfo? userTimeZone = null,
             CancellationToken cancellationToken = default
-        ) =>
-            Task.FromResult<IReadOnlyList<GoogleExternalEventItem>>(
+        )
+        {
+            LastListEventsTimeZone = userTimeZone;
+            return Task.FromResult<IReadOnlyList<GoogleExternalEventItem>>(
                 EventsByCalendarId.TryGetValue(calendarId, out var events) ? events : []
             );
+        }
 
         public Task<GoogleExternalEventItem?> GetCoachEventAsync(
             string accessToken,
             string coachCalendarId,
             string externalEventId,
+            TimeZoneInfo? userTimeZone = null,
             CancellationToken cancellationToken = default
         )
         {

@@ -512,10 +512,31 @@ export class TodayHubComponent implements OnInit {
     this.scheduleService.resolveConflict(block.id, { action }).subscribe({
       next: () => {
         this.loadTodaySchedule(this.plan()?.localDate);
+        this.scheduleService.notifyScheduleChanged();
+        if (action === 'IgnoreConflict') {
+          const snackRef = this.snackBar.open('Conflict ignored for this block.', 'Undo', {
+            duration: 4500,
+          });
+          snackRef?.onAction?.().subscribe(() => this.restoreTodayIgnoredConflicts(block));
+          return;
+        }
         this.snackBar.open('Schedule conflict updated.', 'Close', { duration: 2500 });
       },
       error: () => {
         this.snackBar.open('Could not resolve conflict.', 'Close', { duration: 3000 });
+      },
+    });
+  }
+
+  protected restoreTodayIgnoredConflicts(block: ScheduledBlockDto): void {
+    this.scheduleService.restoreIgnoredConflicts(block.id).subscribe({
+      next: () => {
+        this.loadTodaySchedule(this.plan()?.localDate);
+        this.scheduleService.notifyScheduleChanged();
+        this.snackBar.open('Conflict checks restored for this block.', 'Close', { duration: 2500 });
+      },
+      error: () => {
+        this.snackBar.open('Could not restore conflict checks.', 'Close', { duration: 3000 });
       },
     });
   }

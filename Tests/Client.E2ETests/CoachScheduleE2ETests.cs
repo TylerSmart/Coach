@@ -1,3 +1,12 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+using App.Core.Authentication;
+using App.Core.Coach;
+using App.Core.Scheduling;
 using Microsoft.Playwright;
 
 namespace App.Client.E2ETests;
@@ -100,5 +109,247 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
         await Page.Locator("button[role='menuitem']", new() { HasText = "Light" }).ClickAsync();
         await Page.WaitForTimeoutAsync(150);
         await CaptureVisualQaAsync("06-schedule-mobile-360-light");
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task IgnoreConflictAndMultiDayAllDayEvents_WorkEndToEndAndRenderCleanly()
+    {
+        await using var isolatedServer = await PlaywrightServerFixture.StartAsync([
+            "--GoogleCalendar:AllowPrivateNetworkIcs=true",
+        ]);
+        var baseUrl = isolatedServer.ServerUrl;
+
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var nowDenver = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, denverTz);
+        var today = DateOnly.FromDateTime(nowDenver.DateTime);
+        var tomorrow = today.AddDays(1);
+        var endExclusive = tomorrow.AddDays(3);
+
+        var busyStartUtc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(14, 0), denverTz);
+        var busyEndUtc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(15, 0), denverTz);
+
+        var icsPayload = string.Join(
+            "\r\n",
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//Coach E2E//EN",
+                "BEGIN:VEVENT",
+                "UID:e2e-personal-errand-1",
+                "SUMMARY:Existing Personal Errand",
+                $"DTSTART:{busyStartUtc:yyyyMMddTHHmmssZ}",
+                $"DTEND:{busyEndUtc:yyyyMMddTHHmmssZ}",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:e2e-tomorrow-trip-1",
+                "SUMMARY:Tomorrow Multi-Day Trip",
+                $"DTSTART;VALUE=DATE:{tomorrow:yyyyMMdd}",
+                $"DTEND;VALUE=DATE:{endExclusive:yyyyMMdd}",
+                "END:VEVENT",
+                "END:VCALENDAR",
+                "",
+            ]
+        );
+
+        using var icsServerCts = new CancellationTokenSource();
+        using var icsListener = new TcpListener(IPAddress.Loopback, 0);
+        icsListener.Start();
+        var icsPort = ((IPEndPoint)icsListener.LocalEndpoint).Port;
+        var icsTask = ServeIcsLoopAsync(icsListener, () => icsPayload, icsServerCts.Token);
+
+        await using var denverContext = await Browser.NewContextAsync(
+            new BrowserNewContextOptions
+            {
+                TimezoneId = "America/Denver",
+                ViewportSize = new ViewportSize { Width = 1280, Height = 800 },
+            }
+        );
+        denverContext.SetDefaultTimeout(IsInteractiveDebugSession ? 0 : DefaultActionTimeoutMs);
+        denverContext.SetDefaultNavigationTimeout(
+            IsInteractiveDebugSession ? 0 : DefaultNavigationTimeoutMs
+        );
+
+        try
+        {
+            var page = await denverContext.NewPageAsync();
+            var username = $"sched_{Guid.NewGuid():N}"[..12];
+            var email = $"sched_{Guid.NewGuid():N}@example.com";
+            const string password = "AppSecret123!";
+
+            await page.GotoAsync($"{baseUrl}/login");
+            await page.Locator(".mat-mdc-tab", new() { HasText = "Create Account" }).ClickAsync();
+
+            var registerForm = page.Locator("form[aria-label='Create account form']");
+            await registerForm.Locator("input[formcontrolname='username']").FillAsync(username);
+            await registerForm.Locator("input[formcontrolname='email']").FillAsync(email);
+            await registerForm.Locator("input[formcontrolname='password']").FillAsync(password);
+            await registerForm
+                .Locator("input[formcontrolname='confirmPassword']")
+                .FillAsync(password);
+            await registerForm.Locator("button[type='submit']").ClickAsync();
+            await Expect(page).ToHaveURLAsync(new Regex(".*/today.*"), new() { Timeout = 15000 });
+
+            using var apiClient = new HttpClient { BaseAddress = new Uri(baseUrl) };
+            var loginResp = await apiClient.PostAsJsonAsync(
+                "/api/auth/login",
+                new LoginRequest(email, password)
+            );
+            loginResp.EnsureSuccessStatusCode();
+            var auth = (await loginResp.Content.ReadFromJsonAsync<AuthResponse>())!;
+            apiClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                auth.Token
+            );
+
+            var prefsResp = await apiClient.PutAsJsonAsync(
+                "/api/preferences",
+                new UpdateCoachPreferencesRequest(TimeZoneId: "America/Denver")
+            );
+            prefsResp.EnsureSuccessStatusCode();
+
+            var habitResp = await apiClient.PostAsJsonAsync(
+                "/api/habits",
+                new UpsertHabitRequest(Title: "Afternoon Mobility", EstimatedMinutes: 45)
+            );
+            habitResp.EnsureSuccessStatusCode();
+            var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+            var blockResp = await apiClient.PostAsJsonAsync(
+                "/api/schedule/blocks",
+                new CreateOrUpdateBlockRequest(
+                    "Afternoon Mobility",
+                    busyStartUtc,
+                    busyStartUtc.AddMinutes(45),
+                    HabitId: habit.Id
+                )
+            );
+            blockResp.EnsureSuccessStatusCode();
+
+            var icsCreateResp = await apiClient.PostAsJsonAsync(
+                "/api/calendar/ics",
+                new CreateIcsSubscriptionRequest(
+                    "Personal E2E Feed",
+                    $"http://127.0.0.1:{icsPort}/calendar.ics"
+                )
+            );
+            icsCreateResp.EnsureSuccessStatusCode();
+
+            await page.GotoAsync($"{baseUrl}/schedule");
+            await Expect(page.Locator("h1")).ToContainTextAsync("Schedule");
+
+            // Trigger calendar sync in Day view
+            await page.RunAndWaitForResponseAsync(
+                async () => await page.GetByTestId("sync-calendars-btn").ClickAsync(),
+                r => r.Url.Contains("/api/calendar/sync") && r.Status == 200
+            );
+
+            await Expect(page.GetByTestId("schedule-conflict-banner")).ToBeVisibleAsync();
+            await Expect(page.GetByTestId("ignore-conflict-btn")).ToBeVisibleAsync();
+            await Expect(page.Locator(".day-card").First)
+                .ToContainTextAsync("Existing Personal Errand");
+            await Expect(page.Locator(".day-card").First)
+                .Not.ToContainTextAsync("Tomorrow Multi-Day Trip");
+
+            // Switch to 7-Day view and verify tomorrow's 3-day all-day event spans only tomorrow..+2
+            await page.Locator("button.view-pill", new() { HasText = "7 Days" }).ClickAsync();
+            var dayCards = page.Locator(".day-card");
+            await Expect(dayCards).ToHaveCountAsync(7);
+            await Expect(dayCards.Nth(0)).Not.ToContainTextAsync("Tomorrow Multi-Day Trip");
+            await Expect(dayCards.Nth(1)).ToContainTextAsync("Tomorrow Multi-Day Trip");
+            await Expect(dayCards.Nth(2)).ToContainTextAsync("Tomorrow Multi-Day Trip");
+            await Expect(dayCards.Nth(3)).ToContainTextAsync("Tomorrow Multi-Day Trip");
+            await Expect(dayCards.Nth(4)).Not.ToContainTextAsync("Tomorrow Multi-Day Trip");
+
+            // Ignore conflict -> banner disappears and Overlap allowed chip appears
+            await page.GetByTestId("ignore-conflict-btn").ClickAsync();
+            await Expect(page.GetByTestId("schedule-conflict-banner")).ToHaveCountAsync(0);
+            await Expect(page.GetByTestId("overlap-allowed-chip")).ToBeVisibleAsync();
+
+            // Re-sync -> conflict remains ignored
+            await page.RunAndWaitForResponseAsync(
+                async () => await page.GetByTestId("sync-calendars-btn").ClickAsync(),
+                r => r.Url.Contains("/api/calendar/sync") && r.Status == 200
+            );
+            await Expect(
+                    page.Locator(
+                        ".mat-mdc-snack-bar-container",
+                        new() { HasText = "0 conflict(s) detected." }
+                    )
+                )
+                .ToBeVisibleAsync();
+            await Expect(page.GetByTestId("schedule-conflict-banner")).ToHaveCountAsync(0);
+            await Expect(page.GetByTestId("overlap-allowed-chip")).ToBeVisibleAsync();
+
+            // Restore conflict checks -> conflict banner returns
+            await page.GetByTestId("restore-conflict-check-btn").ClickAsync();
+            await Expect(page.GetByTestId("schedule-conflict-banner")).ToBeVisibleAsync();
+            await Expect(page.GetByTestId("ignore-conflict-btn")).ToBeVisibleAsync();
+
+            // Verify 360px mobile viewport renders without horizontal overflow
+            await page.SetViewportSizeAsync(360, 800);
+            await page.WaitForTimeoutAsync(200);
+            var mobileOverflow = await page.EvaluateAsync<bool>(
+                "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+            );
+            Assert.IsFalse(mobileOverflow, "Schedule planner overflowed horizontally at 360x800.");
+        }
+        finally
+        {
+            await icsServerCts.CancelAsync();
+            icsListener.Stop();
+            try
+            {
+                await icsTask;
+            }
+            catch
+            {
+                // Expected on listener shutdown
+            }
+        }
+    }
+
+    private static async Task ServeIcsLoopAsync(
+        TcpListener listener,
+        Func<string> getPayload,
+        CancellationToken cancellationToken
+    )
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await listener.AcceptTcpClientAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+
+            _ = Task.Run(
+                async () =>
+                {
+                    using (client)
+                    {
+                        await using var stream = client.GetStream();
+                        var buf = new byte[4096];
+                        _ = await stream.ReadAsync(buf, cancellationToken);
+                        var bodyBytes = Encoding.UTF8.GetBytes(getPayload());
+                        var headers =
+                            $"HTTP/1.1 200 OK\r\nContent-Type: text/calendar; charset=utf-8\r\nContent-Length: {bodyBytes.Length}\r\nConnection: close\r\n\r\n";
+                        var headerBytes = Encoding.ASCII.GetBytes(headers);
+                        await stream.WriteAsync(headerBytes, cancellationToken);
+                        await stream.WriteAsync(bodyBytes, cancellationToken);
+                        await stream.FlushAsync(cancellationToken);
+                    }
+                },
+                CancellationToken.None
+            );
+        }
     }
 }

@@ -267,4 +267,77 @@ public sealed class GoogleCalendarClientTests
             Assert.IsFalse(reminders.TryGetProperty("overrides", out _));
         }
     }
+
+    [TestMethod]
+    public async Task ListEventsAsync_AnchorsAllDayEventsToUserTimeZoneMidnight_AcrossWestEastAndDst()
+    {
+        const string json = """
+            {
+              "items": [
+                {
+                  "id": "allday-trip",
+                  "summary": "Holiday Trip",
+                  "status": "confirmed",
+                  "start": { "date": "2026-12-25" },
+                  "end": { "date": "2027-01-01" }
+                },
+                {
+                  "id": "allday-dst",
+                  "summary": "Spring Forward Day",
+                  "status": "confirmed",
+                  "start": { "date": "2026-03-08" },
+                  "end": { "date": "2026-03-09" }
+                }
+              ]
+            }
+            """;
+
+        using var handler = new StubHttpHandler(json);
+        using var http = new HttpClient(handler);
+        var client = new GoogleCalendarClient(http, Options.Create(new GoogleCalendarOptions()));
+
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var denverEvents = await client.ListEventsAsync(
+            "access-token",
+            "primary",
+            new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2027, 1, 5, 0, 0, 0, TimeSpan.Zero),
+            denverTz
+        );
+
+        Assert.HasCount(2, denverEvents);
+        var denverTrip = denverEvents[0];
+        Assert.IsTrue(denverTrip.IsAllDay);
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 25, 7, 0, 0, TimeSpan.Zero),
+            denverTrip.StartUtc
+        );
+        Assert.AreEqual(new DateTimeOffset(2027, 1, 1, 7, 0, 0, TimeSpan.Zero), denverTrip.EndUtc);
+
+        var denverDst = denverEvents[1];
+        Assert.IsTrue(denverDst.IsAllDay);
+        Assert.AreEqual(new DateTimeOffset(2026, 3, 8, 7, 0, 0, TimeSpan.Zero), denverDst.StartUtc);
+        Assert.AreEqual(new DateTimeOffset(2026, 3, 9, 6, 0, 0, TimeSpan.Zero), denverDst.EndUtc);
+
+        var tokyoTz = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tokyo");
+        var tokyoEvents = await client.ListEventsAsync(
+            "access-token",
+            "primary",
+            new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2027, 1, 5, 0, 0, 0, TimeSpan.Zero),
+            tokyoTz
+        );
+
+        Assert.HasCount(2, tokyoEvents);
+        var tokyoTrip = tokyoEvents[0];
+        Assert.IsTrue(tokyoTrip.IsAllDay);
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 24, 15, 0, 0, TimeSpan.Zero),
+            tokyoTrip.StartUtc
+        );
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 31, 15, 0, 0, TimeSpan.Zero),
+            tokyoTrip.EndUtc
+        );
+    }
 }

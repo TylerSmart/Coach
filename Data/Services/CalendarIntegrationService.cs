@@ -581,6 +581,7 @@ public sealed class CalendarIntegrationService(
                         calId,
                         rangeStartUtc,
                         rangeEndUtc,
+                        userTz,
                         cancellationToken
                     );
                     var label = calendarMap.TryGetValue(calId, out var calInfo)
@@ -726,6 +727,7 @@ public sealed class CalendarIntegrationService(
                                 accessToken,
                                 conn.CoachCalendarId,
                                 missingBlock.ExternalGoogleEventId!,
+                                userTz,
                                 cancellationToken
                             );
 

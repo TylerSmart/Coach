@@ -314,7 +314,19 @@
                   <div class="mini-block" [class.has-conflict]="b.hasConflict">
                     <div class="mini-block-head">
                       <span class="mini-time">{{ formatBlockTime(b.startUtc, b.endUtc) }}</span>
-                      <span class="mini-status">{{ b.status }}</span>
+                      <div class="mini-badges">
+                        @if (
+                          b.hasIgnoredConflicts &&
+                          !b.hasConflict &&
+                          b.status !== 'Completed' &&
+                          b.status !== 'Skipped'
+                        ) {
+                          <span class="mini-ignored-chip" data-testid="today-overlap-allowed-chip">
+                            Overlap allowed
+                          </span>
+                        }
+                        <span class="mini-status">{{ b.status }}</span>
+                      </div>
                     </div>
                     <strong class="mini-title">{{ b.title }}</strong>
                     @if (b.hasConflict) {
@@ -340,6 +352,14 @@
                           (click)="resolveTodayConflict(b, 'MarkPlannedSkip')"
                         >
                           Skip
+                        </button>
+                        <button
+                          mat-button
+                          type="button"
+                          data-testid="today-ignore-conflict-btn"
+                          (click)="resolveTodayConflict(b, 'IgnoreConflict')"
+                        >
+                          Ignore
                         </button>
                       </div>
                     }

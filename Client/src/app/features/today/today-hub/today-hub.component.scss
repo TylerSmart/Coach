@@ -244,6 +244,22 @@
   color: var(--mat-sys-on-secondary-container);
 }
 
+.mini-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.mini-ignored-chip {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 9999px;
+  background: var(--mat-sys-surface-container-highest);
+  color: var(--mat-sys-on-surface-variant);
+}
+
 .mini-title {
   font-size: 0.86rem;
 }

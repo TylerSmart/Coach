@@ -106,4 +106,92 @@ public sealed class CoachNudgeEvaluatorTests
         Assert.IsTrue(due.Any(d => d.Title.Contains("Active Reading", StringComparison.Ordinal)));
         Assert.IsFalse(due.Any(d => d.Title.Contains("Muted", StringComparison.Ordinal)));
     }
+
+    [TestMethod]
+    public void DetermineDueNudges_SuppressesAtRiskAndNeverMissTwice_WhenHabitHasUpcomingScheduledBlockToday()
+    {
+        var userId = Guid.NewGuid();
+        var today = new DateOnly(2026, 12, 24);
+        var prefs = CreatePrefs("22:30", "06:30", enableMorning: false, enableEvening: false);
+
+        // At 7:05 PM, both habits are scheduled at 9:45 PM later tonight -> zero nudges
+        var scheduledOnly = new List<HabitNudgeCandidate>
+        {
+            new(
+                Guid.NewGuid(),
+                "Evening Stretch",
+                IsMutedForPush: false,
+                IsScheduledToday: true,
+                HasLoggedToday: false,
+                IsNeverMissTwiceActive: false,
+                HasUpcomingScheduledBlockToday: true
+            ),
+            new(
+                Guid.NewGuid(),
+                "Evening Reading",
+                IsMutedForPush: false,
+                IsScheduledToday: true,
+                HasLoggedToday: false,
+                IsNeverMissTwiceActive: true,
+                HasUpcomingScheduledBlockToday: true
+            ),
+        };
+
+        var suppressedAll = CoachNudgeEvaluator.DetermineDueNudges(
+            userId,
+            today,
+            new TimeOnly(19, 5),
+            prefs,
+            hasMorningCheckInToday: true,
+            hasEveningCheckInToday: true,
+            scheduledOnly
+        );
+        Assert.IsEmpty(suppressedAll);
+
+        // If an unscheduled habit exists alongside the 9:45 PM habit, only the unscheduled one triggers
+        var mixed = new List<HabitNudgeCandidate>
+        {
+            scheduledOnly[0],
+            new(
+                Guid.NewGuid(),
+                "Hydrate 8 Cups",
+                IsMutedForPush: false,
+                IsScheduledToday: true,
+                HasLoggedToday: false,
+                IsNeverMissTwiceActive: false,
+                HasUpcomingScheduledBlockToday: false
+            ),
+        };
+
+        var mixedDue = CoachNudgeEvaluator.DetermineDueNudges(
+            userId,
+            today,
+            new TimeOnly(19, 5),
+            prefs,
+            hasMorningCheckInToday: true,
+            hasEveningCheckInToday: true,
+            mixed
+        );
+        Assert.HasCount(1, mixedDue);
+        Assert.AreEqual("At-Risk Habits Today", mixedDue[0].Title);
+        StringAssert.Contains(mixedDue[0].Body, "Hydrate 8 Cups");
+        Assert.IsFalse(mixedDue[0].Body.Contains("Evening Stretch", StringComparison.Ordinal));
+
+        // Once the scheduled block has ended unlogged (HasUpcomingScheduledBlockToday == false), nudges trigger again
+        var endedWithoutLog = scheduledOnly
+            .Select(h => h with { HasUpcomingScheduledBlockToday = false })
+            .ToList();
+        var afterEndDue = CoachNudgeEvaluator.DetermineDueNudges(
+            userId,
+            today,
+            new TimeOnly(22, 18),
+            prefs,
+            hasMorningCheckInToday: true,
+            hasEveningCheckInToday: true,
+            endedWithoutLog
+        );
+        Assert.HasCount(1, afterEndDue);
+        StringAssert.Contains(afterEndDue[0].Title, "Evening Reading");
+        StringAssert.Contains(afterEndDue[0].Title, "Never Miss Twice");
+    }
 }

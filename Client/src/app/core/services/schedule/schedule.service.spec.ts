@@ -47,6 +47,38 @@ describe('ScheduleService', () => {
     rescueReq.flush({ id: 'b-1', status: 'Confirmed', hasConflict: false });
     await expect(rescuePromise).resolves.toMatchObject({ hasConflict: false });
 
+    const ignorePromise = firstValueFrom(
+      service.resolveConflict('b-1', { action: 'IgnoreConflict' }),
+    );
+    const ignoreReq = httpMock.expectOne('/api/schedule/conflicts/b-1/resolve');
+    expect(ignoreReq.request.method).toBe('POST');
+    expect(ignoreReq.request.body).toEqual({ action: 'IgnoreConflict' });
+    ignoreReq.flush({
+      id: 'b-1',
+      status: 'Confirmed',
+      hasConflict: false,
+      hasIgnoredConflicts: true,
+    });
+    await expect(ignorePromise).resolves.toMatchObject({
+      hasConflict: false,
+      hasIgnoredConflicts: true,
+    });
+
+    const restorePromise = firstValueFrom(service.restoreIgnoredConflicts('b-1'));
+    const restoreReq = httpMock.expectOne('/api/schedule/conflicts/b-1/restore');
+    expect(restoreReq.request.method).toBe('POST');
+    expect(restoreReq.request.body).toEqual({});
+    restoreReq.flush({
+      id: 'b-1',
+      status: 'ConflictDetected',
+      hasConflict: true,
+      hasIgnoredConflicts: false,
+    });
+    await expect(restorePromise).resolves.toMatchObject({
+      hasConflict: true,
+      hasIgnoredConflicts: false,
+    });
+
     const completePromise = firstValueFrom(
       service.completeBlock('b-1', { asMinimumViable: false }),
     );

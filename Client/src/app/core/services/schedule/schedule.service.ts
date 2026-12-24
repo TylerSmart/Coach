@@ -62,6 +62,10 @@ export class ScheduleService {
     );
   }
 
+  restoreIgnoredConflicts(blockId: string): Observable<ScheduledBlockDto> {
+    return this.http.post<ScheduledBlockDto>(apiUrl(`/schedule/conflicts/${blockId}/restore`), {});
+  }
+
   completeBlock(
     blockId: string,
     request: CompleteScheduledBlockRequest = {},

@@ -116,7 +116,10 @@ public interface IAnalyticsService
         CancellationToken cancellationToken = default
     );
 
-    Task<int> RunScheduledNudgeAndRampPassAsync(CancellationToken cancellationToken = default);
+    Task<int> RunScheduledNudgeAndRampPassAsync(
+        DateTimeOffset? utcNow = null,
+        CancellationToken cancellationToken = default
+    );
 
     Task<string> ExportJsonAsync(Guid userId, CancellationToken cancellationToken = default);
 

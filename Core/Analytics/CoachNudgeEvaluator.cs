@@ -10,7 +10,8 @@ public sealed record HabitNudgeCandidate(
     bool IsMutedForPush,
     bool IsScheduledToday,
     bool HasLoggedToday,
-    bool IsNeverMissTwiceActive
+    bool IsNeverMissTwiceActive,
+    bool HasUpcomingScheduledBlockToday = false
 );
 
 public sealed record DueCoachNudge(
@@ -125,7 +126,12 @@ public static class CoachNudgeEvaluator
         if (prefs.EnableAtRiskNudgePush && localTime >= new TimeOnly(17, 0))
         {
             var eligibleAtRisk = habits
-                .Where(h => !h.IsMutedForPush && h.IsScheduledToday && !h.HasLoggedToday)
+                .Where(h =>
+                    !h.IsMutedForPush
+                    && h.IsScheduledToday
+                    && !h.HasLoggedToday
+                    && !h.HasUpcomingScheduledBlockToday
+                )
                 .ToList();
 
             var neverMissTwiceItems = eligibleAtRisk.Where(h => h.IsNeverMissTwiceActive).ToList();

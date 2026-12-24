@@ -474,11 +474,13 @@ public sealed class CoachMcpTools(
 
     [McpServerTool(Name = "resolve_schedule_conflict")]
     [Description(
-        "Resolve a conflicted scheduled block by moving it to the next open slot, switching to Minimum Viable, or marking Planned Skip."
+        "Resolve a conflicted scheduled block by moving it to the next open slot, switching to Minimum Viable, marking Planned Skip, or ignoring the overlapping event(s) for this block."
     )]
     public Task<CallToolResult> ResolveScheduleConflictAsync(
         [Description("Scheduled block ID")] Guid blockId,
-        [Description("Action: MoveToNextOpenSlot, SwitchToMinimumViable, or MarkPlannedSkip")]
+        [Description(
+            "Action: MoveToNextOpenSlot, SwitchToMinimumViable, MarkPlannedSkip, or IgnoreConflict"
+        )]
             ConflictResolutionAction action,
         [Description("Optional custom start UTC ISO-8601 when using MoveToNextOpenSlot")]
             DateTimeOffset? customStartUtc = null,

@@ -34,7 +34,7 @@ public sealed class CoachNudgeBackgroundWorker(
             {
                 using var scope = scopeFactory.CreateScope();
                 var analytics = scope.ServiceProvider.GetRequiredService<IAnalyticsService>();
-                await analytics.RunScheduledNudgeAndRampPassAsync(stoppingToken);
+                await analytics.RunScheduledNudgeAndRampPassAsync(cancellationToken: stoppingToken);
             }
             catch (OperationCanceledException)
             {

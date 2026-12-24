@@ -514,7 +514,7 @@ export type ScheduledBlockStatus =
   'Proposed' | 'Confirmed' | 'Synced' | 'Completed' | 'Skipped' | 'ConflictDetected';
 
 export type ConflictResolutionAction =
-  'MoveToNextOpenSlot' | 'SwitchToMinimumViable' | 'MarkPlannedSkip';
+  'MoveToNextOpenSlot' | 'SwitchToMinimumViable' | 'MarkPlannedSkip' | 'IgnoreConflict';
 
 export type RescheduleBlockScope = 'Auto' | 'LaterToday' | 'LaterThisWeek';
 
@@ -637,6 +637,7 @@ export interface ScheduledBlockDto {
   isMinimumViable: boolean;
   aiRationale: string | null;
   habitCadenceType?: HabitCadenceType | null;
+  hasIgnoredConflicts?: boolean;
 }
 
 export interface UnplacedScheduleItemDto {

@@ -32,6 +32,8 @@ public sealed class ScheduledBlock : IAuditable
 
     public string? ConflictReason { get; set; }
 
+    public string? IgnoredConflictEventKeysJson { get; set; }
+
     public string? ExternalGoogleEventId { get; set; }
 
     public bool IsMinimumViable { get; set; }

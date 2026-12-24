@@ -23,6 +23,7 @@ describe('SchedulePlannerComponent', () => {
     proposeSchedule: ReturnType<typeof vi.fn>;
     confirmBlocks: ReturnType<typeof vi.fn>;
     resolveConflict: ReturnType<typeof vi.fn>;
+    restoreIgnoredConflicts: ReturnType<typeof vi.fn>;
     completeBlock: ReturnType<typeof vi.fn>;
     rescheduleBlock: ReturnType<typeof vi.fn>;
     notifyScheduleChanged: ReturnType<typeof vi.fn>;
@@ -74,7 +75,22 @@ describe('SchedulePlannerComponent', () => {
           blocks: [{ ...sampleSchedule.blocks[0], status: 'Confirmed' }],
         }),
       ),
-      resolveConflict: vi.fn(),
+      resolveConflict: vi.fn().mockReturnValue(
+        of({
+          ...sampleSchedule.blocks[0],
+          status: 'Confirmed',
+          hasConflict: false,
+          hasIgnoredConflicts: true,
+        }),
+      ),
+      restoreIgnoredConflicts: vi.fn().mockReturnValue(
+        of({
+          ...sampleSchedule.blocks[0],
+          status: 'ConflictDetected',
+          hasConflict: true,
+          hasIgnoredConflicts: false,
+        }),
+      ),
       completeBlock: vi.fn().mockReturnValue(
         of({
           ...sampleSchedule.blocks[0],
@@ -146,7 +162,10 @@ describe('SchedulePlannerComponent', () => {
           provide: MatDialog,
           useValue: { open: vi.fn().mockReturnValue({ afterClosed: () => of(null) }) },
         },
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        {
+          provide: MatSnackBar,
+          useValue: { open: vi.fn().mockReturnValue({ onAction: () => new Subject<void>() }) },
+        },
       ],
     }).compileComponents();
 
@@ -398,5 +417,138 @@ describe('SchedulePlannerComponent', () => {
     expect(mockScheduleService.completeBlock).toHaveBeenCalledWith('b-daily', {
       asMinimumViable: false,
     });
+  });
+
+  it('places multi-day all-day events across spanned local dates in America/Denver and Asia/Tokyo without bleeding onto prior day', () => {
+    const denverTrip = {
+      id: 'ext-trip-1',
+      sourceType: 'Google',
+      sourceLabel: 'Personal',
+      externalCalendarId: 'primary',
+      title: 'Winter Break Trip',
+      startUtc: '2026-12-25T07:00:00Z',
+      endUtc: '2026-12-28T07:00:00Z',
+      isAllDay: true,
+      busyState: 'Busy' as const,
+      isCoachOwned: false,
+    };
+
+    component['startDate'].set('2026-12-24');
+    component['viewDays'].set(1);
+    component['schedule'].set({
+      startDate: '2026-12-24',
+      endDate: '2026-12-24',
+      timeZoneId: 'America/Denver',
+      externalEvents: [denverTrip],
+      blocks: [],
+      unplacedItems: [],
+      conflictCount: 0,
+      proposedCount: 0,
+    });
+    fixture.detectChanges();
+
+    expect(component['groupedDays']()[0].entries.length).toBe(0);
+
+    component['viewDays'].set(7);
+    component['schedule'].set({
+      startDate: '2026-12-24',
+      endDate: '2026-12-30',
+      timeZoneId: 'America/Denver',
+      externalEvents: [denverTrip],
+      blocks: [],
+      unplacedItems: [],
+      conflictCount: 0,
+      proposedCount: 0,
+    });
+    fixture.detectChanges();
+
+    const denverGroups = component['groupedDays']();
+    expect(denverGroups.find((g) => g.localDate === '2026-12-24')?.entries.length).toBe(0);
+    expect(denverGroups.find((g) => g.localDate === '2026-12-25')?.entries.length).toBe(1);
+    expect(denverGroups.find((g) => g.localDate === '2026-12-26')?.entries.length).toBe(1);
+    expect(denverGroups.find((g) => g.localDate === '2026-12-27')?.entries.length).toBe(1);
+    expect(denverGroups.find((g) => g.localDate === '2026-12-28')?.entries.length).toBe(0);
+
+    // Asia/Tokyo (UTC+9): Dec 25 local midnight is 2026-12-24T15:00:00Z -> must land on Dec 25, not Dec 24!
+    component['schedule'].set({
+      startDate: '2026-12-24',
+      endDate: '2026-12-30',
+      timeZoneId: 'Asia/Tokyo',
+      externalEvents: [
+        {
+          ...denverTrip,
+          id: 'ext-tokyo-1',
+          startUtc: '2026-12-24T15:00:00Z',
+          endUtc: '2026-12-25T15:00:00Z',
+        },
+      ],
+      blocks: [],
+      unplacedItems: [],
+      conflictCount: 0,
+      proposedCount: 0,
+    });
+    fixture.detectChanges();
+
+    const tokyoGroups = component['groupedDays']();
+    expect(tokyoGroups.find((g) => g.localDate === '2026-12-24')?.entries.length).toBe(0);
+    expect(tokyoGroups.find((g) => g.localDate === '2026-12-25')?.entries.length).toBe(1);
+    expect(tokyoGroups.find((g) => g.localDate === '2026-12-26')?.entries.length).toBe(0);
+  });
+
+  it('ignores a block conflict on click, renders Overlap allowed chip, and restores conflict warnings', () => {
+    component['schedule'].set({
+      ...sampleSchedule,
+      proposedCount: 0,
+      conflictCount: 1,
+      blocks: [
+        {
+          ...sampleSchedule.blocks[0],
+          status: 'ConflictDetected',
+          hasConflict: true,
+          conflictReason: 'Overlaps with "Personal Errand"',
+          hasIgnoredConflicts: false,
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const ignoreBtn = fixture.nativeElement.querySelector(
+      '[data-testid="ignore-conflict-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(ignoreBtn).toBeTruthy();
+    ignoreBtn!.click();
+
+    expect(mockScheduleService.resolveConflict).toHaveBeenCalledWith('b-1', {
+      action: 'IgnoreConflict',
+    });
+
+    component['schedule'].set({
+      ...sampleSchedule,
+      proposedCount: 0,
+      conflictCount: 0,
+      blocks: [
+        {
+          ...sampleSchedule.blocks[0],
+          status: 'Confirmed',
+          hasConflict: false,
+          conflictReason: null,
+          hasIgnoredConflicts: true,
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const chip = fixture.nativeElement.querySelector(
+      '[data-testid="overlap-allowed-chip"]',
+    ) as HTMLElement | null;
+    expect(chip?.textContent).toContain('Overlap allowed');
+
+    const restoreBtn = fixture.nativeElement.querySelector(
+      '[data-testid="restore-conflict-check-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(restoreBtn).toBeTruthy();
+    restoreBtn!.click();
+
+    expect(mockScheduleService.restoreIgnoredConflicts).toHaveBeenCalledWith('b-1');
   });
 });

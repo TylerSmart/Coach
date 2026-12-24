@@ -33,6 +33,7 @@ public enum ConflictResolutionAction
     MoveToNextOpenSlot = 0,
     SwitchToMinimumViable = 1,
     MarkPlannedSkip = 2,
+    IgnoreConflict = 3,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

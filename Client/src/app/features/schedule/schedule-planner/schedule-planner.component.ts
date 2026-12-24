@@ -44,6 +44,7 @@ import {
 } from '../block-edit-dialog/block-edit-dialog.component';
 
 interface TimelineEntry {
+  trackKey: string;
   kind: 'external' | 'block';
   sortMs: number;
   external?: ExternalCalendarEventDto;
@@ -165,16 +166,27 @@ export class SchedulePlannerComponent implements OnInit {
       if (ev.isCoachOwned) {
         continue;
       }
-      const evDate = ev.isAllDay
-        ? ev.startUtc.slice(0, 10)
-        : this.toDateOnlyInTimeZone(new Date(ev.startUtc), tz);
-      const targetList = byDate.get(evDate) ?? byDate.get(dates[0]);
-      if (targetList) {
-        targetList.push({
-          kind: 'external',
-          sortMs: new Date(ev.startUtc).getTime(),
-          external: ev,
-        });
+      const startDateObj = new Date(ev.startUtc);
+      const endDateObj = new Date(ev.endUtc);
+      const startMs = startDateObj.getTime();
+      const endMs = endDateObj.getTime();
+      if (!Number.isFinite(startMs)) {
+        continue;
+      }
+
+      const evStartDate = this.toDateOnlyInTimeZone(startDateObj, tz);
+      const effectiveEndMs = Number.isFinite(endMs) && endMs > startMs ? endMs - 1 : startMs;
+      const evEndDate = this.toDateOnlyInTimeZone(new Date(effectiveEndMs), tz);
+
+      for (const d of dates) {
+        if (d >= evStartDate && d <= evEndDate) {
+          byDate.get(d)?.push({
+            trackKey: `${d}:external:${ev.id}`,
+            kind: 'external',
+            sortMs: ev.isAllDay ? Number.MIN_SAFE_INTEGER : startMs,
+            external: ev,
+          });
+        }
       }
     }
 
@@ -182,6 +194,7 @@ export class SchedulePlannerComponent implements OnInit {
       const list = byDate.get(block.localDate) ?? byDate.get(dates[0]);
       if (list) {
         list.push({
+          trackKey: `${block.localDate}:block:${block.id}`,
           kind: 'block',
           sortMs: new Date(block.startUtc).getTime(),
           block,
@@ -530,6 +543,13 @@ export class SchedulePlannerComponent implements OnInit {
         this.isWorking.set(false);
         this.loadSchedule(false);
         this.scheduleService.notifyScheduleChanged();
+        if (action === 'IgnoreConflict') {
+          const snackRef = this.snackBar.open('Conflict ignored for this block.', 'Undo', {
+            duration: 4500,
+          });
+          snackRef?.onAction?.().subscribe(() => this.restoreIgnoredConflicts(block));
+          return;
+        }
         const message =
           action === 'MoveToNextOpenSlot'
             ? 'Moved to next open slot.'
@@ -541,6 +561,24 @@ export class SchedulePlannerComponent implements OnInit {
       error: (err) => {
         this.isWorking.set(false);
         this.snackBar.open(err?.error?.detail || 'Could not resolve conflict.', 'Close', {
+          duration: 3500,
+        });
+      },
+    });
+  }
+
+  protected restoreIgnoredConflicts(block: ScheduledBlockDto): void {
+    this.isWorking.set(true);
+    this.scheduleService.restoreIgnoredConflicts(block.id).subscribe({
+      next: () => {
+        this.isWorking.set(false);
+        this.loadSchedule(false);
+        this.scheduleService.notifyScheduleChanged();
+        this.snackBar.open('Conflict checks restored for this block.', 'Close', { duration: 3000 });
+      },
+      error: (err) => {
+        this.isWorking.set(false);
+        this.snackBar.open(err?.error?.detail || 'Could not restore conflict checks.', 'Close', {
           duration: 3500,
         });
       },

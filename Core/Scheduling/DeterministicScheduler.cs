@@ -7,7 +7,8 @@ public sealed record ScheduleBusyInterval(
     DateTimeOffset EndUtc,
     string SourceTitle,
     int BufferMinutes = 0,
-    string? CalendarSourceKey = null
+    string? CalendarSourceKey = null,
+    string? EventInstanceKey = null
 );
 
 public sealed record ScheduleTimeWindow(TimeOnly StartLocal, TimeOnly? EndLocal);

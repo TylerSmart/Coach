@@ -24,7 +24,8 @@ public sealed record ScheduledBlockDto(
     string? ExternalGoogleEventId,
     bool IsMinimumViable,
     string? AiRationale,
-    HabitCadenceType? HabitCadenceType = null
+    HabitCadenceType? HabitCadenceType = null,
+    bool HasIgnoredConflicts = false
 );
 
 public sealed record UnplacedScheduleItemDto(
@@ -156,6 +157,12 @@ public interface IScheduleService
         Guid userId,
         Guid blockId,
         ResolveConflictRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<ScheduledBlockDto?> RestoreIgnoredConflictsAsync(
+        Guid userId,
+        Guid blockId,
         CancellationToken cancellationToken = default
     );
 

@@ -9,6 +9,7 @@ using App.Core.Analytics;
 using App.Core.Authentication;
 using App.Core.Coach;
 using App.Core.Notifications;
+using App.Core.Scheduling;
 using App.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -320,6 +321,192 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
         StringAssert.Contains(
             ((TextContentBlock)analyticsToolRes.Content[0]).Text,
             "totalCompletions"
+        );
+    }
+
+    [TestMethod]
+    public async Task RunScheduledNudgeAndRampPassAsync_SuppressesAtRiskNudges_WhenHabitOrRoutineHasUpcomingBlockToday()
+    {
+        await RegisterAndAuthorizeAsync(_client, "nudgeblock@example.com", "nudgeblockuser");
+
+        var prefsResp = await _client.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(
+                TimeZoneId: "America/Denver",
+                ActiveDayStartLocal: "06:30",
+                ActiveDayEndLocal: "22:30",
+                QuietHoursStartLocal: "22:30",
+                QuietHoursEndLocal: "06:30",
+                EveningRitualTimeLocal: "20:30",
+                EnableMorningPush: false,
+                EnableEveningPush: false,
+                EnableAtRiskNudgePush: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefsResp.StatusCode);
+
+        var todayPlan = (await _client.GetFromJsonAsync<TodayPlanDto>("/api/today"))!;
+        var today = todayPlan.LocalDate;
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+
+        var standaloneResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Late Night Mobility",
+                CadenceType: HabitCadenceType.Daily,
+                StartDate: today
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, standaloneResp.StatusCode);
+        var standaloneHabit = (await standaloneResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var routineResp = await _client.PostAsJsonAsync(
+            "/api/routines",
+            new UpsertRoutineStackRequest(Name: "Wind Down Stack", ScheduleAsSingleBlock: true)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, routineResp.StatusCode);
+        var routine = (await routineResp.Content.ReadFromJsonAsync<RoutineStackDto>())!;
+
+        var routineHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Evening Journal NMT",
+                CadenceType: HabitCadenceType.Daily,
+                StartDate: today.AddDays(-2),
+                RoutineStackId: routine.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, routineHabitResp.StatusCode);
+        var routineHabit = (await routineHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        // Yesterday miss activates Never-Miss-Twice on routineHabit
+        var missResp = await _client.PostAsJsonAsync(
+            $"/api/habits/{routineHabit.Id}/logs",
+            new RecordHabitLogRequest(LocalDate: today.AddDays(-1), Status: HabitLogStatus.Missed)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, missResp.StatusCode);
+
+        // Schedule both for 9:45 PM – 10:15 PM local today
+        var blockStartUtc = DeterministicScheduler.LocalToUtc(
+            today,
+            new TimeOnly(21, 45),
+            denverTz
+        );
+        var blockEndUtc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(22, 15), denverTz);
+
+        var standaloneBlockResp = await _client.PostAsJsonAsync(
+            "/api/schedule/blocks",
+            new CreateOrUpdateBlockRequest(
+                "Late Night Mobility",
+                blockStartUtc,
+                blockEndUtc,
+                HabitId: standaloneHabit.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, standaloneBlockResp.StatusCode);
+
+        var routineBlockResp = await _client.PostAsJsonAsync(
+            "/api/schedule/blocks",
+            new CreateOrUpdateBlockRequest(
+                "Wind Down Stack",
+                blockStartUtc,
+                blockEndUtc,
+                RoutineStackId: routine.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, routineBlockResp.StatusCode);
+
+        // At 7:05 PM local, both habits have upcoming blocks later tonight -> zero nudges sent
+        var evening705Utc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(19, 5), denverTz);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var analytics = scope.ServiceProvider.GetRequiredService<IAnalyticsService>();
+            var sent = await analytics.RunScheduledNudgeAndRampPassAsync(evening705Utc);
+            Assert.AreEqual(0, sent);
+        }
+
+        var feedBefore = (
+            await _client.GetFromJsonAsync<NotificationFeedDto>("/api/notifications")
+        )!;
+        var taskBefore = feedBefore
+            .Items.Where(n => n.Type == NotificationType.TaskActivity)
+            .ToList();
+        Assert.IsEmpty(taskBefore);
+
+        // Add an unscheduled habit AND a habit whose block already ended at 6:30 PM
+        var unscheduledResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Afternoon Hydrate",
+                CadenceType: HabitCadenceType.Daily,
+                StartDate: today
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, unscheduledResp.StatusCode);
+
+        var pastResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Earlier Walk",
+                CadenceType: HabitCadenceType.Daily,
+                StartDate: today
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, pastResp.StatusCode);
+        var pastHabit = (await pastResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var pastBlockResp = await _client.PostAsJsonAsync(
+            "/api/schedule/blocks",
+            new CreateOrUpdateBlockRequest(
+                "Earlier Walk",
+                DeterministicScheduler.LocalToUtc(today, new TimeOnly(18, 0), denverTz),
+                DeterministicScheduler.LocalToUtc(today, new TimeOnly(18, 30), denverTz),
+                HabitId: pastHabit.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, pastBlockResp.StatusCode);
+
+        // At 7:05 PM local, At-Risk nudge fires for the unscheduled/ended habits ONLY
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var analytics = scope.ServiceProvider.GetRequiredService<IAnalyticsService>();
+            var sent = await analytics.RunScheduledNudgeAndRampPassAsync(evening705Utc);
+            Assert.AreEqual(1, sent);
+        }
+
+        var feedAfter = (
+            await _client.GetFromJsonAsync<NotificationFeedDto>("/api/notifications")
+        )!;
+        var taskAfter = feedAfter
+            .Items.Where(n => n.Type == NotificationType.TaskActivity)
+            .ToList();
+        Assert.HasCount(1, taskAfter);
+        Assert.AreEqual("At-Risk Habits Today", taskAfter[0].Title);
+        StringAssert.Contains(taskAfter[0].Body, "2 due habit(s) left");
+        Assert.IsFalse(taskAfter[0].Body.Contains("Late Night Mobility", StringComparison.Ordinal));
+        Assert.IsFalse(taskAfter[0].Body.Contains("Evening Journal NMT", StringComparison.Ordinal));
+
+        // Once the 9:45-10:15 PM block ends without a log, Never-Miss-Twice fires at 10:18 PM
+        var afterBlockUtc = DeterministicScheduler.LocalToUtc(
+            today,
+            new TimeOnly(22, 18),
+            denverTz
+        );
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var analytics = scope.ServiceProvider.GetRequiredService<IAnalyticsService>();
+            var sent = await analytics.RunScheduledNudgeAndRampPassAsync(afterBlockUtc);
+            Assert.AreEqual(1, sent);
+        }
+
+        var feedLate = (await _client.GetFromJsonAsync<NotificationFeedDto>("/api/notifications"))!;
+        var taskLate = feedLate.Items.Where(n => n.Type == NotificationType.TaskActivity).ToList();
+        Assert.HasCount(2, taskLate);
+        Assert.IsTrue(
+            taskLate.Any(n =>
+                n.Title.Contains("Evening Journal NMT", StringComparison.Ordinal)
+                && n.Title.Contains("Never Miss Twice", StringComparison.Ordinal)
+            )
         );
     }
 

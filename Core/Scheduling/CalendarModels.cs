@@ -18,6 +18,26 @@ public static class CalendarSourceKey
         : string.Equals(sourceType, "Ics", StringComparison.OrdinalIgnoreCase)
             ? $"ics:{externalCalendarId.Trim()}"
         : ForGoogle(externalCalendarId);
+
+    public static string ForEventInstance(
+        string sourceType,
+        string externalCalendarId,
+        Guid? icsSubscriptionId,
+        string? externalEventId,
+        string? fallbackTitle = null,
+        DateTimeOffset? fallbackStartUtc = null
+    )
+    {
+        var sourceKey = ForEvent(sourceType, externalCalendarId, icsSubscriptionId);
+        if (!string.IsNullOrWhiteSpace(externalEventId))
+        {
+            return $"{sourceKey}::{externalEventId.Trim()}";
+        }
+
+        var safeTitle = string.IsNullOrWhiteSpace(fallbackTitle) ? "Busy" : fallbackTitle.Trim();
+        var startStamp = fallbackStartUtc?.ToUnixTimeSeconds() ?? 0;
+        return $"{sourceKey}::fallback:{safeTitle}::{startStamp}";
+    }
 }
 
 public sealed record GoogleCalendarListItemDto(
@@ -199,6 +219,7 @@ public interface IGoogleCalendarClient
         string calendarId,
         DateTimeOffset timeMinUtc,
         DateTimeOffset timeMaxUtc,
+        TimeZoneInfo? userTimeZone = null,
         CancellationToken cancellationToken = default
     );
 
@@ -210,6 +231,7 @@ public interface IGoogleCalendarClient
         string accessToken,
         string coachCalendarId,
         string externalEventId,
+        TimeZoneInfo? userTimeZone = null,
         CancellationToken cancellationToken = default
     );
 

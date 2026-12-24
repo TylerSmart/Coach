@@ -4,6 +4,7 @@ using App.Core.Ai;
 using App.Core.Analytics;
 using App.Core.Coach;
 using App.Core.Notifications;
+using App.Core.Scheduling;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -692,6 +693,7 @@ public sealed class AnalyticsService(
     }
 
     public async Task<int> RunScheduledNudgeAndRampPassAsync(
+        DateTimeOffset? utcNow = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -701,7 +703,7 @@ public sealed class AnalyticsService(
             .ToListAsync(cancellationToken);
 
         var nudgesSent = 0;
-        var nowUtc = DateTimeOffset.UtcNow;
+        var nowUtc = utcNow ?? DateTimeOffset.UtcNow;
 
         foreach (var userId in userIds)
         {
@@ -730,6 +732,28 @@ public sealed class AnalyticsService(
                 cancellationToken: cancellationToken
             );
 
+            var upcomingTodayBlocks = await dbContext
+                .ScheduledBlocks.AsNoTracking()
+                .Where(b =>
+                    b.UserId == userId
+                    && b.LocalDate == localDate
+                    && b.Status != ScheduledBlockStatus.Skipped
+                    && b.Status != ScheduledBlockStatus.Completed
+                    && b.EndUtc > nowUtc
+                )
+                .Select(b => new { b.HabitId, b.RoutineStackId })
+                .ToListAsync(cancellationToken);
+
+            var upcomingHabitIds = upcomingTodayBlocks
+                .Where(b => b.HabitId.HasValue)
+                .Select(b => b.HabitId!.Value)
+                .ToHashSet();
+
+            var upcomingRoutineStackIds = upcomingTodayBlocks
+                .Where(b => b.RoutineStackId.HasValue)
+                .Select(b => b.RoutineStackId!.Value)
+                .ToHashSet();
+
             var candidates = habits
                 .Select(h => new HabitNudgeCandidate(
                     HabitId: h.Id,
@@ -737,7 +761,12 @@ public sealed class AnalyticsService(
                     IsMutedForPush: h.IsMutedForPush,
                     IsScheduledToday: h.Adherence.IsScheduledToday,
                     HasLoggedToday: h.Adherence.TodayLog is not null,
-                    IsNeverMissTwiceActive: h.Adherence.IsNeverMissTwiceActive
+                    IsNeverMissTwiceActive: h.Adherence.IsNeverMissTwiceActive,
+                    HasUpcomingScheduledBlockToday: upcomingHabitIds.Contains(h.Id)
+                        || (
+                            h.RoutineStackId.HasValue
+                            && upcomingRoutineStackIds.Contains(h.RoutineStackId.Value)
+                        )
                 ))
                 .ToList();
 

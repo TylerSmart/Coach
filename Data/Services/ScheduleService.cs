@@ -1694,6 +1694,7 @@ public sealed class ScheduleService(
                 entity.Status = ScheduledBlockStatus.Skipped;
                 entity.HasConflict = false;
                 entity.ConflictReason = null;
+                entity.IgnoredConflictEventKeysJson = null;
                 entity.ExternalGoogleEventId = null;
 
                 if (entity.HabitId.HasValue)
@@ -1713,6 +1714,77 @@ public sealed class ScheduleService(
                 break;
             }
 
+            case ConflictResolutionAction.IgnoreConflict:
+            {
+                var scopeContext = await LoadCalendarScopeContextAsync(userId, cancellationToken);
+                var applicableKeys = await ResolveBlockApplicableKeysAsync(
+                    userId,
+                    entity,
+                    scopeContext,
+                    cancellationToken
+                );
+
+                var overlapping = await dbContext
+                    .ExternalCalendarEvents.AsNoTracking()
+                    .Where(e =>
+                        e.UserId == userId
+                        && e.StartUtc < entity.EndUtc
+                        && e.EndUtc > entity.StartUtc
+                        && e.BusyState != ExternalEventBusyState.Free
+                        && !e.IsCoachOwned
+                    )
+                    .Select(e => new
+                    {
+                        e.SourceType,
+                        e.ExternalCalendarId,
+                        e.IcsSubscriptionId,
+                        e.ExternalEventId,
+                        e.Title,
+                        e.StartUtc,
+                    })
+                    .ToListAsync(cancellationToken);
+
+                var mergedIgnored = DeserializeStringList(entity.IgnoredConflictEventKeysJson);
+                var seenIgnored = mergedIgnored.ToHashSet(StringComparer.Ordinal);
+
+                foreach (var ev in overlapping)
+                {
+                    var sourceKey = CalendarSourceKey.ForEvent(
+                        ev.SourceType,
+                        ev.ExternalCalendarId,
+                        ev.IcsSubscriptionId
+                    );
+                    if (!applicableKeys.Contains(sourceKey))
+                    {
+                        continue;
+                    }
+
+                    var instanceKey = CalendarSourceKey.ForEventInstance(
+                        ev.SourceType,
+                        ev.ExternalCalendarId,
+                        ev.IcsSubscriptionId,
+                        ev.ExternalEventId,
+                        ev.Title,
+                        ev.StartUtc
+                    );
+                    if (seenIgnored.Add(instanceKey))
+                    {
+                        mergedIgnored.Add(instanceKey);
+                    }
+                }
+
+                entity.IgnoredConflictEventKeysJson = SerializeCappedStringList(
+                    mergedIgnored,
+                    maxJsonLength: 2000
+                );
+                entity.HasConflict = false;
+                entity.ConflictReason = null;
+                entity.Status = string.IsNullOrWhiteSpace(entity.ExternalGoogleEventId)
+                    ? ScheduledBlockStatus.Confirmed
+                    : ScheduledBlockStatus.Synced;
+                break;
+            }
+
             default:
                 throw new DomainValidationException(
                     "Unsupported conflict resolution action.",
@@ -1726,6 +1798,41 @@ public sealed class ScheduleService(
             userId,
             CoachRealtimeEvents.ScheduleUpdated,
             new { entity.Id, Action = request.Action.ToString() },
+            cancellationToken
+        );
+
+        return await GetBlockDtoAsync(entity.Id, cancellationToken);
+    }
+
+    public async Task<ScheduledBlockDto?> RestoreIgnoredConflictsAsync(
+        Guid userId,
+        Guid blockId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var entity = await dbContext.ScheduledBlocks.FirstOrDefaultAsync(
+            b => b.Id == blockId,
+            cancellationToken
+        );
+        if (entity is null)
+        {
+            return null;
+        }
+
+        if (entity.UserId != userId)
+        {
+            throw new ForbiddenException(
+                "You do not have permission to restore conflicts for this block."
+            );
+        }
+
+        entity.IgnoredConflictEventKeysJson = null;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await RecalculateConflictsAsync(userId, notifyUser: false, cancellationToken);
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { entity.Id, Action = "RestoreIgnoredConflicts" },
             cancellationToken
         );
 
@@ -1787,6 +1894,7 @@ public sealed class ScheduleService(
                 e.SourceType,
                 e.ExternalCalendarId,
                 e.IcsSubscriptionId,
+                e.ExternalEventId,
                 e.StartUtc,
                 e.EndUtc,
                 e.Title,
@@ -1799,7 +1907,15 @@ public sealed class ScheduleService(
                 e.EndUtc,
                 e.Title,
                 0,
-                CalendarSourceKey.ForEvent(e.SourceType, e.ExternalCalendarId, e.IcsSubscriptionId)
+                CalendarSourceKey.ForEvent(e.SourceType, e.ExternalCalendarId, e.IcsSubscriptionId),
+                CalendarSourceKey.ForEventInstance(
+                    e.SourceType,
+                    e.ExternalCalendarId,
+                    e.IcsSubscriptionId,
+                    e.ExternalEventId,
+                    e.Title,
+                    e.StartUtc
+                )
             ))
             .ToList();
 
@@ -1813,9 +1929,12 @@ public sealed class ScheduleService(
                 scopeContext.DefaultSourceKeys,
                 routineHabitsById
             );
+            var ignoredKeys = DeserializeStringList(block.IgnoredConflictEventKeysJson)
+                .ToHashSet(StringComparer.Ordinal);
             var matchingExternalBusy = scopedExternalBusy
                 .Where(e =>
-                    e.CalendarSourceKey is null || applicableKeys.Contains(e.CalendarSourceKey)
+                    (e.CalendarSourceKey is null || applicableKeys.Contains(e.CalendarSourceKey))
+                    && (e.EventInstanceKey is null || !ignoredKeys.Contains(e.EventInstanceKey))
                 )
                 .ToList();
 
@@ -2876,6 +2995,24 @@ public sealed class ScheduleService(
         }
     }
 
+    private static string? SerializeCappedStringList(List<string> items, int maxJsonLength = 2000)
+    {
+        if (items.Count == 0)
+        {
+            return null;
+        }
+
+        var copy = items.ToList();
+        var json = JsonSerializer.Serialize(copy);
+        while (json.Length > maxJsonLength && copy.Count > 1)
+        {
+            copy.RemoveAt(0);
+            json = JsonSerializer.Serialize(copy);
+        }
+
+        return json.Length <= maxJsonLength ? json : null;
+    }
+
     private static ScheduledBlockDto MapBlockDto(ScheduledBlock b) =>
         new(
             b.Id,
@@ -2898,6 +3035,7 @@ public sealed class ScheduleService(
             b.ExternalGoogleEventId,
             b.IsMinimumViable,
             b.AiRationale,
-            b.Habit?.CadenceType
+            b.Habit?.CadenceType,
+            DeserializeStringList(b.IgnoredConflictEventKeysJson).Count > 0
         );
 }

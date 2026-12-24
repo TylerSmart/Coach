@@ -14,6 +14,7 @@ public sealed class ScheduledBlockConfiguration : IEntityTypeConfiguration<Sched
         builder.Property(b => b.Title).IsRequired().HasMaxLength(200);
         builder.Property(b => b.Notes).HasMaxLength(1000);
         builder.Property(b => b.ConflictReason).HasMaxLength(500);
+        builder.Property(b => b.IgnoredConflictEventKeysJson).HasMaxLength(2000);
         builder.Property(b => b.ExternalGoogleEventId).HasMaxLength(512);
         builder.Property(b => b.AiRationale).HasMaxLength(1000);
         builder.Property(b => b.CreatedBy).IsRequired().HasMaxLength(256);
