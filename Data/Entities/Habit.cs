@@ -67,6 +67,10 @@ public sealed class Habit : IAuditable
 
     public string? ConflictCalendarIdsJson { get; set; }
 
+    public CalendarReminderMode? CalendarReminderMode { get; set; }
+
+    public int? CalendarReminderMinutes { get; set; }
+
     public bool AutoScheduleEnabled { get; set; }
 
     public bool RampEnabled { get; set; }

@@ -93,6 +93,11 @@ public sealed class GoalService(
 
         await ValidateLifeAreaOwnershipAsync(userId, request.LifeAreaId, cancellationToken);
 
+        var reminderMinutes = CoachServiceHelpers.NormalizeCalendarReminderMinutes(
+            request.CalendarReminderMode,
+            request.CalendarReminderMinutes
+        );
+
         var entity = new Goal
         {
             Id = Guid.NewGuid(),
@@ -112,6 +117,8 @@ public sealed class GoalService(
                 request.CalendarConflictMode,
                 request.ConflictCalendarIds
             ),
+            CalendarReminderMode = request.CalendarReminderMode,
+            CalendarReminderMinutes = reminderMinutes,
         };
 
         dbContext.Goals.Add(entity);
@@ -159,6 +166,12 @@ public sealed class GoalService(
         await ValidateLifeAreaOwnershipAsync(userId, request.LifeAreaId, cancellationToken);
 
         var previousTitle = entity.Title;
+        var previousReminderMode = entity.CalendarReminderMode;
+        var previousReminderMinutes = entity.CalendarReminderMinutes;
+        var reminderMinutes = CoachServiceHelpers.NormalizeCalendarReminderMinutes(
+            request.CalendarReminderMode,
+            request.CalendarReminderMinutes
+        );
 
         entity.LifeAreaId = request.LifeAreaId;
         entity.Title = title;
@@ -175,6 +188,12 @@ public sealed class GoalService(
             request.CalendarConflictMode,
             request.ConflictCalendarIds
         );
+        entity.CalendarReminderMode = request.CalendarReminderMode;
+        entity.CalendarReminderMinutes = reminderMinutes;
+
+        var reminderChanged =
+            previousReminderMode != entity.CalendarReminderMode
+            || previousReminderMinutes != entity.CalendarReminderMinutes;
 
         var renamedBlocks = await PropagateGoalRenameToBlocksAsync(
             userId,
@@ -183,12 +202,33 @@ public sealed class GoalService(
             title,
             cancellationToken
         );
-        if (renamedBlocks.Count > 0)
+
+        var blocksToSync = new List<ScheduledBlock>(renamedBlocks);
+        if (reminderChanged)
         {
-            await calendarEventSyncer.SyncBlocksAsync(userId, renamedBlocks, cancellationToken);
+            var reminderBlocks = await GetActiveSyncedBlocksForGoalReminderAsync(
+                userId,
+                entity.Id,
+                cancellationToken
+            );
+            var existingIds = blocksToSync.Select(b => b.Id).ToHashSet();
+            foreach (var b in reminderBlocks)
+            {
+                if (existingIds.Add(b.Id))
+                {
+                    blocksToSync.Add(b);
+                }
+            }
         }
 
+        // Save first so BlockCalendarReminderLoader (AsNoTracking) observes the updated Goal reminder settings.
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (blocksToSync.Count > 0)
+        {
+            await calendarEventSyncer.SyncBlocksAsync(userId, blocksToSync, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
 
         await realtimeNotifier.NotifyUserAsync(
             userId,
@@ -197,12 +237,16 @@ public sealed class GoalService(
             cancellationToken
         );
 
-        if (renamedBlocks.Count > 0)
+        if (renamedBlocks.Count > 0 || reminderChanged)
         {
             await realtimeNotifier.NotifyUserAsync(
                 userId,
                 CoachRealtimeEvents.ScheduleUpdated,
-                new { Reason = "GoalRenamed", GoalId = entity.Id },
+                new
+                {
+                    Reason = renamedBlocks.Count > 0 ? "GoalRenamed" : "GoalReminderUpdated",
+                    GoalId = entity.Id,
+                },
                 cancellationToken
             );
         }
@@ -413,6 +457,48 @@ public sealed class GoalService(
         }
 
         return MapMilestoneDto(milestone);
+    }
+
+    private async Task<List<ScheduledBlock>> GetActiveSyncedBlocksForGoalReminderAsync(
+        Guid userId,
+        Guid goalId,
+        CancellationToken cancellationToken
+    )
+    {
+        var inheritingRoutineIds = await dbContext
+            .Habits.AsNoTracking()
+            .Where(h =>
+                h.UserId == userId
+                && !h.IsArchived
+                && h.GoalId == goalId
+                && h.CalendarReminderMode == null
+                && h.RoutineStackId != null
+            )
+            .Select(h => h.RoutineStackId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return await dbContext
+            .ScheduledBlocks.Where(b =>
+                b.UserId == userId
+                && b.ExternalGoogleEventId != null
+                && b.ExternalGoogleEventId != ""
+                && b.Status != ScheduledBlockStatus.Completed
+                && b.Status != ScheduledBlockStatus.Skipped
+                && (
+                    (b.GoalMilestoneId != null && b.GoalMilestone!.GoalId == goalId)
+                    || (
+                        b.HabitId != null
+                        && b.Habit!.GoalId == goalId
+                        && b.Habit.CalendarReminderMode == null
+                    )
+                    || (
+                        b.RoutineStackId != null
+                        && inheritingRoutineIds.Contains(b.RoutineStackId.Value)
+                    )
+                )
+            )
+            .ToListAsync(cancellationToken);
     }
 
     private async Task<List<ScheduledBlock>> PropagateGoalRenameToBlocksAsync(
@@ -765,7 +851,9 @@ public sealed class GoalService(
                     g.CreatedAt,
                     g.ModifiedAt,
                     g.CalendarConflictMode,
-                    DeserializeConflictCalendarIds(g.ConflictCalendarIdsJson)
+                    DeserializeConflictCalendarIds(g.ConflictCalendarIdsJson),
+                    g.CalendarReminderMode,
+                    g.CalendarReminderMinutes
                 );
             })
             .ToList();

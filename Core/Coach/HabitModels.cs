@@ -88,7 +88,9 @@ public sealed record HabitDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset ModifiedAt,
     GoalCalendarScopeMode? CalendarConflictMode = null,
-    IReadOnlyList<string>? ConflictCalendarIds = null
+    IReadOnlyList<string>? ConflictCalendarIds = null,
+    CalendarReminderMode? CalendarReminderMode = null,
+    int? CalendarReminderMinutes = null
 );
 
 public sealed record UpsertHabitRequest(
@@ -127,7 +129,9 @@ public sealed record UpsertHabitRequest(
     bool IsArchived = false,
     IReadOnlyList<HabitPreferredWindowDto>? PreferredWindows = null,
     GoalCalendarScopeMode? CalendarConflictMode = null,
-    IReadOnlyList<string>? ConflictCalendarIds = null
+    IReadOnlyList<string>? ConflictCalendarIds = null,
+    CalendarReminderMode? CalendarReminderMode = null,
+    [Range(0, 40320)] int? CalendarReminderMinutes = null
 );
 
 public sealed record RecordHabitLogRequest(

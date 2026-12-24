@@ -103,6 +103,14 @@ public sealed class CoachMcpTools(
             "Optional list of preferred local time windows in priority order (max 6), e.g. [{startLocal:'06:30',endLocal:'08:00'},{startLocal:'21:00',endLocal:'22:30'}]"
         )]
             IReadOnlyList<HabitPreferredWindowDto>? preferredWindows = null,
+        [Description(
+            "Google Calendar reminder override: Default, Custom, or None (omit/null to inherit from linked goal)"
+        )]
+            CalendarReminderMode? calendarReminderMode = null,
+        [Description(
+            "Minutes before event start for a Custom Google Calendar popup reminder (0-40320)"
+        )]
+            int? calendarReminderMinutes = null,
         ClaimsPrincipal? user = null,
         CancellationToken cancellationToken = default
     ) =>
@@ -117,6 +125,10 @@ public sealed class CoachMcpTools(
                         "Invalid title"
                     );
                 }
+
+                var resolvedHabitReminderMode =
+                    calendarReminderMode
+                    ?? (calendarReminderMinutes.HasValue ? CalendarReminderMode.Custom : null);
 
                 var req = new UpsertHabitRequest(
                     Title: title.Trim(),
@@ -136,7 +148,9 @@ public sealed class CoachMcpTools(
                     IfThenPlan: ifThenPlan,
                     WhyStatement: whyStatement,
                     EstimatedMinutes: estimatedMinutes,
-                    PreferredWindows: preferredWindows
+                    PreferredWindows: preferredWindows,
+                    CalendarReminderMode: resolvedHabitReminderMode,
+                    CalendarReminderMinutes: calendarReminderMinutes
                 );
 
                 if (habitId.HasValue)
@@ -337,6 +351,12 @@ public sealed class CoachMcpTools(
         [Description("Optional numeric target value")] decimal? targetValue = null,
         [Description("Optional target unit")] string? targetUnit = null,
         [Description("Optional current numeric value")] decimal? currentValue = null,
+        [Description("Google Calendar reminder mode for this goal: Default, Custom, or None")]
+            CalendarReminderMode calendarReminderMode = CalendarReminderMode.Default,
+        [Description(
+            "Minutes before event start for a Custom Google Calendar popup reminder (0-40320)"
+        )]
+            int? calendarReminderMinutes = null,
         ClaimsPrincipal? user = null,
         CancellationToken cancellationToken = default
     ) =>
@@ -352,6 +372,12 @@ public sealed class CoachMcpTools(
                     );
                 }
 
+                var resolvedGoalReminderMode =
+                    calendarReminderMode == CalendarReminderMode.Default
+                    && calendarReminderMinutes.HasValue
+                        ? CalendarReminderMode.Custom
+                        : calendarReminderMode;
+
                 var req = new UpsertGoalRequest(
                     Title: title.Trim(),
                     LifeAreaId: lifeAreaId,
@@ -361,7 +387,9 @@ public sealed class CoachMcpTools(
                     TargetDate: ParseOptionalDate(targetDate, nameof(targetDate)),
                     TargetValue: targetValue,
                     TargetUnit: targetUnit,
-                    CurrentValue: currentValue
+                    CurrentValue: currentValue,
+                    CalendarReminderMode: resolvedGoalReminderMode,
+                    CalendarReminderMinutes: calendarReminderMinutes
                 );
 
                 if (goalId.HasValue)

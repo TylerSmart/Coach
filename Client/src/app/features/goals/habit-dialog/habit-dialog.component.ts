@@ -47,6 +47,8 @@ import {
 } from '../../../core/api/iso-date';
 import {
   AvailableCalendarSourceDto,
+  CALENDAR_REMINDER_PRESETS,
+  CalendarReminderMode,
   COACH_WEEKDAY_OPTIONS,
   GoalCalendarScopeMode,
   GoalDto,
@@ -146,6 +148,11 @@ export const HABIT_FIELD_HELP = {
     body: 'Leave on Inherit to follow the linked goal (or your default calendars for standalone habits), or override this habit to add extra calendars (like a partner calendar) or check a custom calendar subset.',
     example: 'Default calendars + Spouse calendar for a shared evening habit',
   },
+  calendarReminder: {
+    title: 'Google Calendar reminder',
+    body: 'Set a popup notification lead time for this habit when synced to your dedicated "Coach" Google Calendar. Leave on Inherit to follow the linked goal (or your Google Calendar default if standalone), or override with a custom lead time (0 = at start) or no reminder.',
+    example: '15 minutes before start · 0 minutes (at start) · No reminder',
+  },
 } as const satisfies Record<string, HabitFieldHelpItem>;
 
 export type HabitHelpKey = keyof typeof HABIT_FIELD_HELP;
@@ -205,6 +212,7 @@ export class HabitDialogComponent implements OnInit {
   protected readonly totalSteps = 4;
 
   protected readonly helpContent = HABIT_FIELD_HELP;
+  protected readonly reminderPresets = CALENDAR_REMINDER_PRESETS;
   protected readonly showAllHelp = signal<boolean>(false);
   protected readonly expandedHelpKeys = signal<ReadonlySet<HabitHelpKey>>(new Set());
   protected readonly maxPreferredWindows = 6;
@@ -281,12 +289,74 @@ export class HabitDialogComponent implements OnInit {
         ? [...this.data.habit.conflictCalendarIds]
         : ([] as string[]),
     ],
+    calendarReminderMode: [
+      this.data.habit?.calendarReminderMode ?? ('Inherit' as 'Inherit' | CalendarReminderMode),
+    ],
+    calendarReminderMinutes: [this.data.habit?.calendarReminderMinutes ?? (null as number | null)],
   });
 
   protected readonly calendarConflictModeValue = toSignal(
     this.form.controls.calendarConflictMode.valueChanges,
     { initialValue: this.form.controls.calendarConflictMode.value },
   );
+  protected readonly calendarReminderModeValue = toSignal(
+    this.form.controls.calendarReminderMode.valueChanges,
+    { initialValue: this.form.controls.calendarReminderMode.value },
+  );
+  protected readonly calendarReminderMinutesValue = toSignal(
+    this.form.controls.calendarReminderMinutes.valueChanges,
+    { initialValue: this.form.controls.calendarReminderMinutes.value },
+  );
+
+  constructor() {
+    this.syncReminderMinutesValidators(this.form.controls.calendarReminderMode.value, false);
+    this.form.controls.calendarReminderMode.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((mode) => this.syncReminderMinutesValidators(mode, true));
+  }
+
+  protected selectReminderPreset(minutes: number): void {
+    this.form.controls.calendarReminderMinutes.setValue(minutes);
+    this.form.controls.calendarReminderMinutes.markAsDirty();
+    this.form.controls.calendarReminderMinutes.markAsTouched();
+  }
+
+  protected formatGoalReminderSummary(goal: GoalDto): string {
+    if (goal.calendarReminderMode === 'Custom') {
+      const mins = goal.calendarReminderMinutes;
+      if (mins === 0) {
+        return 'at start';
+      }
+      if (mins !== null && mins !== undefined) {
+        return `${mins} min before`;
+      }
+    }
+    if (goal.calendarReminderMode === 'None') {
+      return 'no reminder';
+    }
+    return 'calendar default';
+  }
+
+  private syncReminderMinutesValidators(
+    mode: 'Inherit' | CalendarReminderMode,
+    setDefault: boolean,
+  ): void {
+    const ctrl = this.form.controls.calendarReminderMinutes;
+    if (mode === 'Custom') {
+      ctrl.setValidators([
+        Validators.required,
+        Validators.min(0),
+        Validators.max(40320),
+        Validators.pattern(/^\d+$/),
+      ]);
+      if (setDefault && (ctrl.value === null || ctrl.value === undefined)) {
+        ctrl.setValue(10);
+      }
+    } else {
+      ctrl.clearValidators();
+    }
+    ctrl.updateValueAndValidity({ emitEvent: false });
+  }
   private readonly conflictCalendarIdsValue = toSignal(
     this.form.controls.conflictCalendarIds.valueChanges,
     { initialValue: this.form.controls.conflictCalendarIds.value },
@@ -539,6 +609,13 @@ export class HabitDialogComponent implements OnInit {
         v.calendarConflictMode === 'CustomOnly'
           ? [...v.conflictCalendarIds]
           : [],
+      calendarReminderMode: v.calendarReminderMode === 'Inherit' ? null : v.calendarReminderMode,
+      calendarReminderMinutes:
+        v.calendarReminderMode === 'Custom' &&
+        v.calendarReminderMinutes !== null &&
+        v.calendarReminderMinutes !== undefined
+          ? Number(v.calendarReminderMinutes)
+          : null,
     };
 
     this.isSaving.set(true);
@@ -592,7 +669,8 @@ export class HabitDialogComponent implements OnInit {
       controls.bufferMinutes.invalid ||
       controls.rampStepDelta.invalid ||
       controls.rampIntervalWeeks.invalid ||
-      controls.rampMaxTarget.invalid
+      controls.rampMaxTarget.invalid ||
+      controls.calendarReminderMinutes.invalid
     ) {
       return 3;
     }

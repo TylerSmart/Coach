@@ -344,7 +344,9 @@ internal static class CoachServiceHelpers
             habit.CreatedAt,
             habit.ModifiedAt,
             habit.CalendarConflictMode,
-            DeserializeConflictCalendarIds(habit.ConflictCalendarIdsJson)
+            DeserializeConflictCalendarIds(habit.ConflictCalendarIdsJson),
+            habit.CalendarReminderMode,
+            habit.CalendarReminderMinutes
         );
     }
 
@@ -365,6 +367,28 @@ internal static class CoachServiceHelpers
             .ToList();
 
         return cleaned.Count == 0 ? null : JsonSerializer.Serialize(cleaned);
+    }
+
+    internal static int? NormalizeCalendarReminderMinutes(CalendarReminderMode? mode, int? minutes)
+    {
+        if (mode != CalendarReminderMode.Custom)
+        {
+            return null;
+        }
+
+        if (
+            !minutes.HasValue
+            || minutes.Value < CalendarReminderResolver.MinReminderMinutes
+            || minutes.Value > CalendarReminderResolver.MaxReminderMinutes
+        )
+        {
+            throw new DomainValidationException(
+                $"Calendar reminder minutes must be between {CalendarReminderResolver.MinReminderMinutes} and {CalendarReminderResolver.MaxReminderMinutes} when using a custom reminder.",
+                "Invalid calendar reminder"
+            );
+        }
+
+        return minutes.Value;
     }
 
     internal static IReadOnlyList<string> DeserializeConflictCalendarIds(string? json)

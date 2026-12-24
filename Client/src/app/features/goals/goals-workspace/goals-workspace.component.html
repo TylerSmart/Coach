@@ -124,6 +124,25 @@
                           {{ goal.conflictCalendarIds?.length ?? 0 }} custom cal(s)
                         </span>
                       }
+                      @if (
+                        formatCalendarReminderBadge(
+                          goal.calendarReminderMode,
+                          goal.calendarReminderMinutes
+                        );
+                        as reminderBadge
+                      ) {
+                        <span
+                          class="pill-chip"
+                          [attr.data-testid]="'goal-reminder-badge-' + goal.id"
+                        >
+                          <mat-icon aria-hidden="true">{{
+                            goal.calendarReminderMode === 'None'
+                              ? 'notifications_off'
+                              : 'notifications_active'
+                          }}</mat-icon>
+                          {{ reminderBadge }}
+                        </span>
+                      }
                     </div>
                     <div class="card-btns">
                       <button
@@ -277,6 +296,25 @@
                       >
                         <mat-icon aria-hidden="true">calendar_month</mat-icon>
                         Default cal only
+                      </span>
+                    }
+                    @if (
+                      formatCalendarReminderBadge(
+                        habit.calendarReminderMode,
+                        habit.calendarReminderMinutes
+                      );
+                      as reminderBadge
+                    ) {
+                      <span
+                        class="pill-chip"
+                        [attr.data-testid]="'habit-reminder-badge-' + habit.id"
+                      >
+                        <mat-icon aria-hidden="true">{{
+                          habit.calendarReminderMode === 'None'
+                            ? 'notifications_off'
+                            : 'notifications_active'
+                        }}</mat-icon>
+                        {{ reminderBadge }}
                       </span>
                     }
                   </div>

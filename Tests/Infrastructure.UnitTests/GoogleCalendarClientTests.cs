@@ -151,4 +151,120 @@ public sealed class GoogleCalendarClientTests
         var gone = await client.GetCoachEventAsync("access-token", "coach-cal-1", "evt-gone");
         Assert.IsNull(gone);
     }
+
+    [TestMethod]
+    public async Task UpsertCoachEventAsync_SerializesRemindersCorrectly()
+    {
+        var capturedBodies = new List<string>();
+        using var handler = new SequenceHttpHandler(req =>
+        {
+            var body = req.Content?.ReadAsStringAsync().GetAwaiter().GetResult() ?? string.Empty;
+            capturedBodies.Add(body);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{ "id": "gevt-reminder-1" }""",
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+            };
+        });
+
+        using var http = new HttpClient(handler);
+        var client = new GoogleCalendarClient(http, Options.Create(new GoogleCalendarOptions()));
+        var start = new DateTimeOffset(2026, 12, 23, 18, 0, 0, TimeSpan.Zero);
+        var end = start.AddMinutes(30);
+
+        await client.UpsertCoachEventAsync(
+            "access-token",
+            "coach-cal-1",
+            new GoogleCalendarEventInput(
+                null,
+                "Custom 15m",
+                "desc",
+                start,
+                end,
+                GoogleCalendarEventReminder.Popup(15)
+            )
+        );
+        await client.UpsertCoachEventAsync(
+            "access-token",
+            "coach-cal-1",
+            new GoogleCalendarEventInput(
+                "gevt-reminder-1",
+                "At start",
+                "desc",
+                start,
+                end,
+                GoogleCalendarEventReminder.Popup(0)
+            )
+        );
+        await client.UpsertCoachEventAsync(
+            "access-token",
+            "coach-cal-1",
+            new GoogleCalendarEventInput(
+                "gevt-reminder-1",
+                "Disabled",
+                "desc",
+                start,
+                end,
+                GoogleCalendarEventReminder.Disabled
+            )
+        );
+        await client.UpsertCoachEventAsync(
+            "access-token",
+            "coach-cal-1",
+            new GoogleCalendarEventInput(
+                "gevt-reminder-1",
+                "Calendar default",
+                "desc",
+                start,
+                end,
+                GoogleCalendarEventReminder.CalendarDefault
+            )
+        );
+        await client.UpsertCoachEventAsync(
+            "access-token",
+            "coach-cal-1",
+            new GoogleCalendarEventInput("gevt-reminder-1", "Null fallback", "desc", start, end)
+        );
+
+        Assert.HasCount(5, capturedBodies);
+
+        using (var doc = System.Text.Json.JsonDocument.Parse(capturedBodies[0]))
+        {
+            var reminders = doc.RootElement.GetProperty("reminders");
+            Assert.IsFalse(reminders.GetProperty("useDefault").GetBoolean());
+            var overrides = reminders.GetProperty("overrides");
+            Assert.AreEqual(1, overrides.GetArrayLength());
+            Assert.AreEqual("popup", overrides[0].GetProperty("method").GetString());
+            Assert.AreEqual(15, overrides[0].GetProperty("minutes").GetInt32());
+        }
+
+        using (var doc = System.Text.Json.JsonDocument.Parse(capturedBodies[1]))
+        {
+            var reminders = doc.RootElement.GetProperty("reminders");
+            Assert.IsFalse(reminders.GetProperty("useDefault").GetBoolean());
+            var overrides = reminders.GetProperty("overrides");
+            Assert.AreEqual(1, overrides.GetArrayLength());
+            Assert.AreEqual("popup", overrides[0].GetProperty("method").GetString());
+            Assert.AreEqual(0, overrides[0].GetProperty("minutes").GetInt32());
+        }
+
+        using (var doc = System.Text.Json.JsonDocument.Parse(capturedBodies[2]))
+        {
+            var reminders = doc.RootElement.GetProperty("reminders");
+            Assert.IsFalse(reminders.GetProperty("useDefault").GetBoolean());
+            var overrides = reminders.GetProperty("overrides");
+            Assert.AreEqual(0, overrides.GetArrayLength());
+        }
+
+        foreach (var body in capturedBodies.Skip(3))
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            var reminders = doc.RootElement.GetProperty("reminders");
+            Assert.IsTrue(reminders.GetProperty("useDefault").GetBoolean());
+            Assert.IsFalse(reminders.TryGetProperty("overrides", out _));
+        }
+    }
 }

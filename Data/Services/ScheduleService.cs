@@ -651,11 +651,27 @@ public sealed class ScheduleService(
             }
         }
 
+        Dictionary<Guid, GoogleCalendarEventReminder>? remindersByBlockId = null;
+        if (accessToken is not null && googleConn?.CoachCalendarId is not null)
+        {
+            remindersByBlockId = await BlockCalendarReminderLoader.ResolveForBlocksAsync(
+                dbContext,
+                userId,
+                blocks,
+                cancellationToken
+            );
+        }
+
         foreach (var block in blocks)
         {
             block.Status = ScheduledBlockStatus.Confirmed;
             if (accessToken is not null && googleConn?.CoachCalendarId is not null)
             {
+                var reminder =
+                    remindersByBlockId?.GetValueOrDefault(
+                        block.Id,
+                        GoogleCalendarEventReminder.CalendarDefault
+                    ) ?? GoogleCalendarEventReminder.CalendarDefault;
                 var googleEventId = await googleClient.UpsertCoachEventAsync(
                     accessToken,
                     googleConn.CoachCalendarId,
@@ -664,7 +680,8 @@ public sealed class ScheduleService(
                         block.Title,
                         block.Notes ?? "Scheduled by Coach",
                         block.StartUtc,
-                        block.EndUtc
+                        block.EndUtc,
+                        reminder
                     ),
                     cancellationToken
                 );
@@ -2486,6 +2503,16 @@ public sealed class ScheduleService(
         }
 
         var token = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+        var remindersByBlockId = await BlockCalendarReminderLoader.ResolveForBlocksAsync(
+            dbContext,
+            userId,
+            [block],
+            cancellationToken
+        );
+        var reminder = remindersByBlockId.GetValueOrDefault(
+            block.Id,
+            GoogleCalendarEventReminder.CalendarDefault
+        );
         var eventId = await googleClient.UpsertCoachEventAsync(
             token,
             conn.CoachCalendarId,
@@ -2494,7 +2521,8 @@ public sealed class ScheduleService(
                 block.Title,
                 block.Notes ?? "Scheduled by Coach",
                 block.StartUtc,
-                block.EndUtc
+                block.EndUtc,
+                reminder
             ),
             cancellationToken
         );

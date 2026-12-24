@@ -496,6 +496,14 @@ namespace App.Data.Migrations
                         .HasColumnType("int")
                         .HasDefaultValue(0);
 
+                    b.Property<int?>("CalendarReminderMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CalendarReminderMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("ConflictCalendarIdsJson")
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
@@ -640,6 +648,12 @@ namespace App.Data.Migrations
                         .HasColumnType("int");
 
                     b.Property<int?>("CalendarConflictMode")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("CalendarReminderMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("CalendarReminderMode")
                         .HasColumnType("int");
 
                     b.Property<string>("ConflictCalendarIdsJson")

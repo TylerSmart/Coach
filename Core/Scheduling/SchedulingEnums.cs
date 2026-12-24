@@ -44,6 +44,14 @@ public enum GoalCalendarScopeMode
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum CalendarReminderMode
+{
+    Default = 0,
+    Custom = 1,
+    None = 2,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum RescheduleBlockScope
 {
     Auto = 0,

@@ -145,4 +145,44 @@ describe('GoalDialogComponent', () => {
     fixture.detectChanges();
     expect(mockDialogRef.close).toHaveBeenCalledWith(savedGoal);
   });
+
+  it('defaults Custom calendar reminder to 10, supports presets including 0, clears on None, and validates minutes', () => {
+    component['form'].controls.title.setValue('Read 12 books');
+    component['form'].controls.calendarReminderMode.setValue('Custom');
+    expect(component['form'].controls.calendarReminderMinutes.value).toBe(10);
+
+    component['selectReminderPreset'](0);
+    component['submit']();
+    expect(mockGoalsService.createGoal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        calendarReminderMode: 'Custom',
+        calendarReminderMinutes: 0,
+      }),
+    );
+
+    mockGoalsService.createGoal.mockClear();
+    component['selectReminderPreset'](15);
+    component['submit']();
+    expect(mockGoalsService.createGoal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        calendarReminderMode: 'Custom',
+        calendarReminderMinutes: 15,
+      }),
+    );
+
+    mockGoalsService.createGoal.mockClear();
+    component['form'].controls.calendarReminderMinutes.setValue(null);
+    component['submit']();
+    expect(mockGoalsService.createGoal).not.toHaveBeenCalled();
+    expect(component['activeStepIndex']()).toBe(3);
+
+    component['form'].controls.calendarReminderMode.setValue('None');
+    component['submit']();
+    expect(mockGoalsService.createGoal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        calendarReminderMode: 'None',
+        calendarReminderMinutes: null,
+      }),
+    );
+  });
 });

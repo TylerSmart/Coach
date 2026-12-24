@@ -383,4 +383,103 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await mobileGoalDialog.Locator("button.close-btn").ClickAsync();
         await Expect(mobileGoalDialog).Not.ToBeVisibleAsync();
     }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task GoalAndHabitCalendarReminders_ConfigurePersistAndRenderOnMobile()
+    {
+        await Page.SetViewportSizeAsync(1280, 800);
+        await RegisterAndLoginAsync();
+
+        await Page.Locator("nav.desktop-nav a[routerlink='/goals']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Goals, Habits & Routines");
+
+        // 1. Create a Goal with a custom 15m Google Calendar reminder
+        await Page.GetByTestId("create-goal-btn").ClickAsync();
+        var goalDialog = Page.Locator("app-goal-dialog");
+        await Expect(goalDialog).ToBeVisibleAsync();
+        await goalDialog.Locator("input[formcontrolname='title']").FillAsync("Marathon Prep");
+        await goalDialog.Locator(".mat-step-header", new() { HasText = "Calendars" }).ClickAsync();
+        await goalDialog.GetByTestId("goal-calendar-reminder-mode-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Custom reminder" }).ClickAsync();
+        await goalDialog.GetByTestId("goal-reminder-preset-15").ClickAsync();
+        await Expect(goalDialog.GetByTestId("goal-calendar-reminder-minutes-input"))
+            .ToHaveValueAsync("15");
+        await goalDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(goalDialog).Not.ToBeVisibleAsync();
+
+        var goalCard = Page.Locator("mat-card.goal-card", new() { HasText = "Marathon Prep" });
+        await Expect(goalCard).ToContainTextAsync("Cal: 15m before");
+
+        // Re-open Edit Goal to verify persistence
+        await goalCard.Locator("button[aria-label='Edit goal']").ClickAsync();
+        await Expect(goalDialog).ToBeVisibleAsync();
+        await goalDialog.Locator(".mat-step-header", new() { HasText = "Calendars" }).ClickAsync();
+        await Expect(goalDialog.GetByTestId("goal-calendar-reminder-minutes-input"))
+            .ToHaveValueAsync("15");
+        await goalDialog.Locator("button.close-btn").ClickAsync();
+        await Expect(goalDialog).Not.ToBeVisibleAsync();
+
+        // 2. Create a linked Habit, verify Inherit shows Goal's 15 min before, override with 0 min (At start)
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        var habitDialog = Page.Locator("app-habit-dialog");
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Long Tempo Run");
+        await habitDialog
+            .Locator("mat-select[formcontrolname='goalId']")
+            .ClickAsync(new() { Force = true });
+        await Page.Locator("mat-option", new() { HasText = "Marathon Prep" }).ClickAsync();
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Schedule" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-calendar-reminder-mode-select").ClickAsync();
+        await Expect(Page.Locator("mat-option", new() { HasText = "15 min before" }))
+            .ToBeVisibleAsync();
+        await Page.Locator("mat-option", new() { HasText = "Custom reminder" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-reminder-preset-0").ClickAsync();
+        await Expect(habitDialog.GetByTestId("habit-calendar-reminder-minutes-input"))
+            .ToHaveValueAsync("0");
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        await Page.Locator(".mat-mdc-tab", new() { HasText = "Habits" }).ClickAsync();
+        var habitCard = Page.Locator("mat-card.item-card", new() { HasText = "Long Tempo Run" });
+        await Expect(habitCard).ToContainTextAsync("Cal: at start");
+
+        // Edit habit to No reminder
+        await habitCard.Locator("button[aria-label='Edit habit']").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Schedule" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-calendar-reminder-mode-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "No reminder" }).ClickAsync();
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+        await Expect(habitCard).ToContainTextAsync("No cal reminder");
+
+        // 3. Verify 360px mobile viewport layout on Step 4 of Goal and Habit dialogs
+        await Page.SetViewportSizeAsync(360, 800);
+        await Page.GetByTestId("create-goal-btn").ClickAsync();
+        await Expect(goalDialog).ToBeVisibleAsync();
+        await goalDialog.Locator(".mat-step-header", new() { HasText = "Calendars" }).ClickAsync();
+        await goalDialog.GetByTestId("goal-calendar-reminder-mode-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Custom reminder" }).ClickAsync();
+        await Page.WaitForTimeoutAsync(150);
+        var goalOverflow = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(goalOverflow, "Goal dialog overflowed horizontally at 360px.");
+        await goalDialog.Locator("button.close-btn").ClickAsync();
+        await Expect(goalDialog).Not.ToBeVisibleAsync();
+
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Schedule" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-calendar-reminder-mode-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Custom reminder" }).ClickAsync();
+        await Page.WaitForTimeoutAsync(150);
+        var habitOverflow = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(habitOverflow, "Habit dialog overflowed horizontally at 360px.");
+        await habitDialog.Locator("button.close-btn").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+    }
 }

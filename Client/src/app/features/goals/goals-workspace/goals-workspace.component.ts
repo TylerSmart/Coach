@@ -15,6 +15,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { catchError, of } from 'rxjs';
 import {
   AvailableCalendarSourceDto,
+  CalendarReminderMode,
   GoalDto,
   GoalMilestoneDto,
   HabitDto,
@@ -356,6 +357,28 @@ export class GoalsWorkspaceComponent implements OnInit {
 
   protected deleteVacationPass(pass: VacationPassDto): void {
     this.habitsService.deleteVacationPass(pass.id).subscribe(() => this.loadAll());
+  }
+
+  protected formatCalendarReminderBadge(
+    mode?: CalendarReminderMode | null,
+    minutes?: number | null,
+  ): string | null {
+    if (mode === 'None') {
+      return 'No cal reminder';
+    }
+    if (mode === 'Custom' && minutes !== null && minutes !== undefined) {
+      if (minutes === 0) {
+        return 'Cal: at start';
+      }
+      if (minutes % 1440 === 0) {
+        return `Cal: ${minutes / 1440}d before`;
+      }
+      if (minutes % 60 === 0) {
+        return `Cal: ${minutes / 60}h before`;
+      }
+      return `Cal: ${minutes}m before`;
+    }
+    return null;
   }
 
   protected formatHabitWindows(habit: HabitDto): string | null {

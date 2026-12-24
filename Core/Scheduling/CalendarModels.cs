@@ -131,12 +131,30 @@ public sealed record GoogleTokenSet(
     string? AccountEmail
 );
 
+public sealed record GoogleCalendarEventReminder(bool UseDefault, int? PopupMinutesBefore = null)
+{
+    public static GoogleCalendarEventReminder CalendarDefault { get; } = new(true, null);
+
+    public static GoogleCalendarEventReminder Disabled { get; } = new(false, null);
+
+    public static GoogleCalendarEventReminder Popup(int minutesBefore) =>
+        new(
+            false,
+            Math.Clamp(
+                minutesBefore,
+                CalendarReminderResolver.MinReminderMinutes,
+                CalendarReminderResolver.MaxReminderMinutes
+            )
+        );
+}
+
 public sealed record GoogleCalendarEventInput(
     string? ExistingEventId,
     string Summary,
     string? Description,
     DateTimeOffset StartUtc,
-    DateTimeOffset EndUtc
+    DateTimeOffset EndUtc,
+    GoogleCalendarEventReminder? Reminder = null
 );
 
 public sealed record GoogleExternalEventItem(

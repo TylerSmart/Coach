@@ -158,9 +158,19 @@ public sealed class HabitService(
 
         var previousTitle = entity.Title;
         var previousMinViableTitle = entity.MinimumViableTitle;
+        var previousReminderMode = entity.CalendarReminderMode;
+        var previousReminderMinutes = entity.CalendarReminderMinutes;
+        var previousGoalId = entity.GoalId;
+        var previousRoutineStackId = entity.RoutineStackId;
 
         await ValidateUpsertAsync(userId, habitId, request, cancellationToken);
         ApplyRequest(entity, request, defaultStartDate: entity.StartDate);
+
+        var routineChanged = previousRoutineStackId != entity.RoutineStackId;
+        var reminderChanged =
+            previousReminderMode != entity.CalendarReminderMode
+            || previousReminderMinutes != entity.CalendarReminderMinutes
+            || (entity.CalendarReminderMode is null && previousGoalId != entity.GoalId);
 
         var renamedBlocks = await PropagateHabitRenameToBlocksAsync(
             userId,
@@ -169,12 +179,55 @@ public sealed class HabitService(
             previousMinViableTitle,
             cancellationToken
         );
-        if (renamedBlocks.Count > 0)
+
+        var blocksToSync = new List<ScheduledBlock>(renamedBlocks);
+        if (reminderChanged || routineChanged)
         {
-            await calendarEventSyncer.SyncBlocksAsync(userId, renamedBlocks, cancellationToken);
+            var routineIdsToSync = new HashSet<Guid>();
+            if (entity.RoutineStackId.HasValue)
+            {
+                routineIdsToSync.Add(entity.RoutineStackId.Value);
+            }
+            if (routineChanged && previousRoutineStackId.HasValue)
+            {
+                routineIdsToSync.Add(previousRoutineStackId.Value);
+            }
+
+            var syncedReminderBlocks = await dbContext
+                .ScheduledBlocks.Where(b =>
+                    b.UserId == userId
+                    && b.ExternalGoogleEventId != null
+                    && b.ExternalGoogleEventId != ""
+                    && b.Status != ScheduledBlockStatus.Completed
+                    && b.Status != ScheduledBlockStatus.Skipped
+                    && (
+                        (reminderChanged && b.HabitId == entity.Id)
+                        || (
+                            b.RoutineStackId != null
+                            && routineIdsToSync.Contains(b.RoutineStackId.Value)
+                        )
+                    )
+                )
+                .ToListAsync(cancellationToken);
+
+            var existingIds = blocksToSync.Select(b => b.Id).ToHashSet();
+            foreach (var b in syncedReminderBlocks)
+            {
+                if (existingIds.Add(b.Id))
+                {
+                    blocksToSync.Add(b);
+                }
+            }
         }
 
+        // Save first so BlockCalendarReminderLoader (AsNoTracking) observes the updated Habit settings.
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (blocksToSync.Count > 0)
+        {
+            await calendarEventSyncer.SyncBlocksAsync(userId, blocksToSync, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
 
         await realtimeNotifier.NotifyUserAsync(
             userId,
@@ -183,12 +236,16 @@ public sealed class HabitService(
             cancellationToken
         );
 
-        if (renamedBlocks.Count > 0)
+        if (renamedBlocks.Count > 0 || reminderChanged)
         {
             await realtimeNotifier.NotifyUserAsync(
                 userId,
                 CoachRealtimeEvents.ScheduleUpdated,
-                new { Reason = "HabitRenamed", HabitId = entity.Id },
+                new
+                {
+                    Reason = renamedBlocks.Count > 0 ? "HabitRenamed" : "HabitReminderUpdated",
+                    HabitId = entity.Id,
+                },
                 cancellationToken
             );
         }
@@ -812,6 +869,11 @@ public sealed class HabitService(
             request.PreferredWindowEndLocal
         );
 
+        CoachServiceHelpers.NormalizeCalendarReminderMinutes(
+            request.CalendarReminderMode,
+            request.CalendarReminderMinutes
+        );
+
         if (request.GoalId.HasValue)
         {
             var goal =
@@ -988,6 +1050,11 @@ public sealed class HabitService(
         entity.ConflictCalendarIdsJson = CoachServiceHelpers.SerializeConflictCalendarIds(
             request.CalendarConflictMode,
             request.ConflictCalendarIds
+        );
+        entity.CalendarReminderMode = request.CalendarReminderMode;
+        entity.CalendarReminderMinutes = CoachServiceHelpers.NormalizeCalendarReminderMinutes(
+            request.CalendarReminderMode,
+            request.CalendarReminderMinutes
         );
         entity.AutoScheduleEnabled = request.AutoScheduleEnabled;
         entity.RampEnabled = request.RampEnabled;

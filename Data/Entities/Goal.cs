@@ -33,6 +33,10 @@ public sealed class Goal : IAuditable
 
     public string? ConflictCalendarIdsJson { get; set; }
 
+    public CalendarReminderMode CalendarReminderMode { get; set; } = CalendarReminderMode.Default;
+
+    public int? CalendarReminderMinutes { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";

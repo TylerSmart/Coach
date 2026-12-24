@@ -31,6 +31,8 @@ import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
 import { fromDateOnly, toDateOnlyOrNull } from '../../../core/api/iso-date';
 import {
   AvailableCalendarSourceDto,
+  CALENDAR_REMINDER_PRESETS,
+  CalendarReminderMode,
   GoalCalendarScopeMode,
   GoalDto,
   GoalStatus,
@@ -80,6 +82,11 @@ export const GOAL_FIELD_HELP = {
     title: 'Calendar conflict scoping',
     body: 'Choose whether habits and milestones under this goal check only your default calendars, add extra goal-specific calendars (like a partner calendar), or use a custom calendar subset.',
     example: 'Default calendars + Spouse calendar for Rock Climbing',
+  },
+  calendarReminder: {
+    title: 'Google Calendar reminder',
+    body: 'Set a popup notification lead time for milestones and inheriting habits synced to your dedicated "Coach" Google Calendar. Choose Calendar default to use your Google Calendar settings, Custom for a specific number of minutes before start (0 = at start), or No reminder.',
+    example: '15 minutes before start · 0 minutes (at start) · No reminder',
   },
 } as const satisfies Record<string, GoalFieldHelpItem>;
 
@@ -136,6 +143,7 @@ export class GoalDialogComponent {
   protected readonly totalSteps = 4;
 
   protected readonly calendarSources = this.data.calendarSources ?? [];
+  protected readonly reminderPresets = CALENDAR_REMINDER_PRESETS;
   protected readonly helpContent = GOAL_FIELD_HELP;
   protected readonly showAllHelp = signal<boolean>(false);
   protected readonly expandedHelpKeys = signal<ReadonlySet<GoalHelpKey>>(new Set());
@@ -160,12 +168,55 @@ export class GoalDialogComponent {
         ? [...this.data.goal.conflictCalendarIds]
         : ([] as string[]),
     ],
+    calendarReminderMode: [
+      this.data.goal?.calendarReminderMode ?? ('Default' as CalendarReminderMode),
+    ],
+    calendarReminderMinutes: [this.data.goal?.calendarReminderMinutes ?? (null as number | null)],
   });
 
   protected readonly calendarConflictModeValue = toSignal(
     this.form.controls.calendarConflictMode.valueChanges,
     { initialValue: this.form.controls.calendarConflictMode.value },
   );
+  protected readonly calendarReminderModeValue = toSignal(
+    this.form.controls.calendarReminderMode.valueChanges,
+    { initialValue: this.form.controls.calendarReminderMode.value },
+  );
+  protected readonly calendarReminderMinutesValue = toSignal(
+    this.form.controls.calendarReminderMinutes.valueChanges,
+    { initialValue: this.form.controls.calendarReminderMinutes.value },
+  );
+
+  constructor() {
+    this.syncReminderMinutesValidators(this.form.controls.calendarReminderMode.value, false);
+    this.form.controls.calendarReminderMode.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((mode) => this.syncReminderMinutesValidators(mode, true));
+  }
+
+  protected selectReminderPreset(minutes: number): void {
+    this.form.controls.calendarReminderMinutes.setValue(minutes);
+    this.form.controls.calendarReminderMinutes.markAsDirty();
+    this.form.controls.calendarReminderMinutes.markAsTouched();
+  }
+
+  private syncReminderMinutesValidators(mode: CalendarReminderMode, setDefault: boolean): void {
+    const ctrl = this.form.controls.calendarReminderMinutes;
+    if (mode === 'Custom') {
+      ctrl.setValidators([
+        Validators.required,
+        Validators.min(0),
+        Validators.max(40320),
+        Validators.pattern(/^\d+$/),
+      ]);
+      if (setDefault && (ctrl.value === null || ctrl.value === undefined)) {
+        ctrl.setValue(10);
+      }
+    } else {
+      ctrl.clearValidators();
+    }
+    ctrl.updateValueAndValidity({ emitEvent: false });
+  }
 
   protected readonly additionalSelectableSources = computed<AvailableCalendarSourceDto[]>(() => {
     const selectedKeys = new Set(this.form.controls.conflictCalendarIds.value);
@@ -277,7 +328,9 @@ export class GoalDialogComponent {
         ? 0
         : this.form.controls.targetValue.invalid || this.form.controls.currentValue.invalid
           ? 1
-          : 0;
+          : this.form.controls.calendarReminderMinutes.invalid
+            ? 3
+            : 0;
       const s = this.stepper();
       if (s) {
         s.selectedIndex = stepIndex;
@@ -299,6 +352,13 @@ export class GoalDialogComponent {
       description: v.description.trim() || null,
       calendarConflictMode: v.calendarConflictMode,
       conflictCalendarIds: v.calendarConflictMode === 'Default' ? [] : [...v.conflictCalendarIds],
+      calendarReminderMode: v.calendarReminderMode,
+      calendarReminderMinutes:
+        v.calendarReminderMode === 'Custom' &&
+        v.calendarReminderMinutes !== null &&
+        v.calendarReminderMinutes !== undefined
+          ? Number(v.calendarReminderMinutes)
+          : null,
     };
 
     this.isSaving.set(true);

@@ -7,6 +7,17 @@ export type GoalStatus = 'Active' | 'Paused' | 'Completed' | 'Archived';
 
 export type GoalCalendarScopeMode = 'Default' | 'DefaultPlusAdditional' | 'CustomOnly';
 
+export type CalendarReminderMode = 'Default' | 'Custom' | 'None';
+
+export const CALENDAR_REMINDER_PRESETS: readonly { minutes: number; label: string }[] = [
+  { minutes: 0, label: 'At start' },
+  { minutes: 5, label: '5m' },
+  { minutes: 10, label: '10m' },
+  { minutes: 15, label: '15m' },
+  { minutes: 30, label: '30m' },
+  { minutes: 60, label: '1h' },
+];
+
 export type HabitKind = 'Build' | 'QuitAvoid' | 'Quantitative';
 
 export type HabitCadenceType = 'Daily' | 'SpecificWeekdays' | 'TimesPerWeek' | 'EveryNDays';
@@ -165,6 +176,8 @@ export interface GoalDto {
   modifiedAt: string;
   calendarConflictMode?: GoalCalendarScopeMode;
   conflictCalendarIds?: string[];
+  calendarReminderMode?: CalendarReminderMode;
+  calendarReminderMinutes?: number | null;
 }
 
 export interface UpsertGoalRequest {
@@ -180,6 +193,8 @@ export interface UpsertGoalRequest {
   sortOrder?: number;
   calendarConflictMode?: GoalCalendarScopeMode;
   conflictCalendarIds?: string[] | null;
+  calendarReminderMode?: CalendarReminderMode;
+  calendarReminderMinutes?: number | null;
 }
 
 export interface RoutineStackHabitItemDto {
@@ -304,6 +319,8 @@ export interface HabitDto {
   modifiedAt: string;
   calendarConflictMode?: GoalCalendarScopeMode | null;
   conflictCalendarIds?: string[] | null;
+  calendarReminderMode?: CalendarReminderMode | null;
+  calendarReminderMinutes?: number | null;
 }
 
 export interface UpsertHabitRequest {
@@ -343,6 +360,8 @@ export interface UpsertHabitRequest {
   isArchived?: boolean;
   calendarConflictMode?: GoalCalendarScopeMode | null;
   conflictCalendarIds?: string[] | null;
+  calendarReminderMode?: CalendarReminderMode | null;
+  calendarReminderMinutes?: number | null;
 }
 
 export interface RecordHabitLogRequest {

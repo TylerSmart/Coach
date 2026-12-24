@@ -249,4 +249,69 @@ describe('HabitDialogComponent', () => {
     );
     expect(mockDialogRef.close).toHaveBeenCalledWith(savedHabit);
   });
+
+  it('formats linked goal reminder summary, supports 0 and custom minutes, None override, and validation', () => {
+    expect(
+      component['formatGoalReminderSummary']({
+        calendarReminderMode: 'Custom',
+        calendarReminderMinutes: 0,
+      } as never),
+    ).toBe('at start');
+    expect(
+      component['formatGoalReminderSummary']({
+        calendarReminderMode: 'Custom',
+        calendarReminderMinutes: 25,
+      } as never),
+    ).toBe('25 min before');
+    expect(
+      component['formatGoalReminderSummary']({
+        calendarReminderMode: 'None',
+        calendarReminderMinutes: null,
+      } as never),
+    ).toBe('no reminder');
+    expect(
+      component['formatGoalReminderSummary']({
+        calendarReminderMode: 'Default',
+        calendarReminderMinutes: null,
+      } as never),
+    ).toBe('calendar default');
+
+    component['form'].controls.title.setValue('Stretch');
+    expect(component['form'].controls.calendarReminderMode.value).toBe('Inherit');
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        calendarReminderMode: null,
+        calendarReminderMinutes: null,
+      }),
+    );
+
+    mockHabitsService.createHabit.mockClear();
+    component['form'].controls.calendarReminderMode.setValue('Custom');
+    expect(component['form'].controls.calendarReminderMinutes.value).toBe(10);
+
+    component['selectReminderPreset'](0);
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        calendarReminderMode: 'Custom',
+        calendarReminderMinutes: 0,
+      }),
+    );
+
+    mockHabitsService.createHabit.mockClear();
+    component['form'].controls.calendarReminderMinutes.setValue(40321);
+    component['submit']();
+    expect(mockHabitsService.createHabit).not.toHaveBeenCalled();
+    expect(component['activeStepIndex']()).toBe(3);
+
+    component['form'].controls.calendarReminderMode.setValue('None');
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        calendarReminderMode: 'None',
+        calendarReminderMinutes: null,
+      }),
+    );
+  });
 });

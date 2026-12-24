@@ -822,7 +822,92 @@
 
             <div class="field-group section-box">
               <div class="field-label-row">
-                <span class="field-group-label">Reminders{{ isEdit ? ' & archive' : '' }}</span>
+                <span class="field-group-label">Google Calendar reminder</span>
+                <button
+                  type="button"
+                  class="help-toggle-btn"
+                  [class.expanded]="isHelpVisible('calendarReminder')"
+                  [attr.aria-expanded]="isHelpVisible('calendarReminder')"
+                  aria-label="Explain Google Calendar reminder"
+                  data-testid="help-btn-calendarReminder"
+                  (click)="toggleHelp('calendarReminder')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('calendarReminder')) {
+                <div class="help-callout" role="note" data-testid="help-box-calendarReminder">
+                  <p class="help-body">{{ helpContent.calendarReminder.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.calendarReminder.example }}</p>
+                </div>
+              }
+
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Event notification</mat-label>
+                <mat-select
+                  formControlName="calendarReminderMode"
+                  data-testid="habit-calendar-reminder-mode-select"
+                >
+                  <mat-option value="Inherit">
+                    @if (linkedGoal(); as g) {
+                      Inherit from goal ({{ g.title }} &middot; {{ formatGoalReminderSummary(g) }})
+                    } @else {
+                      Calendar default (inherit)
+                    }
+                  </mat-option>
+                  <mat-option value="Default">Use Google Calendar default</mat-option>
+                  <mat-option value="Custom">Custom reminder (minutes before)</mat-option>
+                  <mat-option value="None">No reminder</mat-option>
+                </mat-select>
+              </mat-form-field>
+
+              @if (calendarReminderModeValue() === 'Custom') {
+                <div class="reminder-presets" role="group" aria-label="Quick reminder lead times">
+                  @for (preset of reminderPresets; track preset.minutes) {
+                    <button
+                      type="button"
+                      class="preset-pill"
+                      [class.active]="calendarReminderMinutesValue() === preset.minutes"
+                      [attr.aria-pressed]="calendarReminderMinutesValue() === preset.minutes"
+                      [attr.data-testid]="'habit-reminder-preset-' + preset.minutes"
+                      (click)="selectReminderPreset(preset.minutes)"
+                    >
+                      {{ preset.label }}
+                    </button>
+                  }
+                </div>
+
+                <mat-form-field appearance="outline" class="full-width">
+                  <mat-label>Minutes before event start</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="0"
+                    max="40320"
+                    step="1"
+                    formControlName="calendarReminderMinutes"
+                    data-testid="habit-calendar-reminder-minutes-input"
+                  />
+                  <mat-hint>0 = at event start, up to 40,320 min (4 weeks)</mat-hint>
+                  @if (form.controls.calendarReminderMinutes.hasError('required')) {
+                    <mat-error>Enter reminder minutes</mat-error>
+                  } @else if (
+                    form.controls.calendarReminderMinutes.hasError('min') ||
+                    form.controls.calendarReminderMinutes.hasError('max')
+                  ) {
+                    <mat-error>Must be between 0 and 40,320 minutes</mat-error>
+                  } @else if (form.controls.calendarReminderMinutes.hasError('pattern')) {
+                    <mat-error>Must be a whole number of minutes</mat-error>
+                  }
+                </mat-form-field>
+              }
+            </div>
+
+            <div class="field-group section-box">
+              <div class="field-label-row">
+                <span class="field-group-label"
+                  >Push reminders{{ isEdit ? ' & archive' : '' }}</span
+                >
                 <button
                   type="button"
                   class="help-toggle-btn"

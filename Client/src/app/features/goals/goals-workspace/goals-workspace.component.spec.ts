@@ -57,4 +57,14 @@ describe('GoalsWorkspaceComponent', () => {
     expect(component).toBeTruthy();
     expect(fixture.nativeElement.textContent).toContain('Goals');
   });
+
+  it('formats calendar reminder badges cleanly', () => {
+    expect(component['formatCalendarReminderBadge']('Custom', 0)).toBe('Cal: at start');
+    expect(component['formatCalendarReminderBadge']('Custom', 15)).toBe('Cal: 15m before');
+    expect(component['formatCalendarReminderBadge']('Custom', 60)).toBe('Cal: 1h before');
+    expect(component['formatCalendarReminderBadge']('Custom', 1440)).toBe('Cal: 1d before');
+    expect(component['formatCalendarReminderBadge']('None', null)).toBe('No cal reminder');
+    expect(component['formatCalendarReminderBadge']('Default', null)).toBeNull();
+    expect(component['formatCalendarReminderBadge'](null, null)).toBeNull();
+  });
 });

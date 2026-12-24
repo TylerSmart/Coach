@@ -643,6 +643,17 @@ public sealed class CalendarIntegrationService(
                             {
                                 try
                                 {
+                                    var remindersByBlockId =
+                                        await BlockCalendarReminderLoader.ResolveForBlocksAsync(
+                                            dbContext,
+                                            userId,
+                                            [knownBlock],
+                                            cancellationToken
+                                        );
+                                    var reminder = remindersByBlockId.GetValueOrDefault(
+                                        knownBlock.Id,
+                                        GoogleCalendarEventReminder.CalendarDefault
+                                    );
                                     eventId = await googleClient.UpsertCoachEventAsync(
                                         accessToken,
                                         conn.CoachCalendarId,
@@ -651,7 +662,8 @@ public sealed class CalendarIntegrationService(
                                             knownBlock.Title,
                                             knownBlock.Notes ?? "Scheduled by Coach",
                                             knownBlock.StartUtc,
-                                            knownBlock.EndUtc
+                                            knownBlock.EndUtc,
+                                            reminder
                                         ),
                                         cancellationToken
                                     );
@@ -741,6 +753,17 @@ public sealed class CalendarIntegrationService(
                                 )
                             )
                             {
+                                var remindersByBlockId =
+                                    await BlockCalendarReminderLoader.ResolveForBlocksAsync(
+                                        dbContext,
+                                        userId,
+                                        [missingBlock],
+                                        cancellationToken
+                                    );
+                                var reminder = remindersByBlockId.GetValueOrDefault(
+                                    missingBlock.Id,
+                                    GoogleCalendarEventReminder.CalendarDefault
+                                );
                                 var updatedEventId = await googleClient.UpsertCoachEventAsync(
                                     accessToken,
                                     conn.CoachCalendarId,
@@ -749,7 +772,8 @@ public sealed class CalendarIntegrationService(
                                         missingBlock.Title,
                                         missingBlock.Notes ?? "Scheduled by Coach",
                                         missingBlock.StartUtc,
-                                        missingBlock.EndUtc
+                                        missingBlock.EndUtc,
+                                        reminder
                                     ),
                                     cancellationToken
                                 );

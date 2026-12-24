@@ -64,10 +64,20 @@ public sealed class CoachCalendarEventSyncer(
         try
         {
             var accessToken = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+            var remindersByBlockId = await BlockCalendarReminderLoader.ResolveForBlocksAsync(
+                dbContext,
+                userId,
+                syncedBlocks,
+                cancellationToken
+            );
             foreach (var block in syncedBlocks)
             {
                 try
                 {
+                    var reminder = remindersByBlockId.GetValueOrDefault(
+                        block.Id,
+                        GoogleCalendarEventReminder.CalendarDefault
+                    );
                     var eventId = await googleClient.UpsertCoachEventAsync(
                         accessToken,
                         conn.CoachCalendarId,
@@ -76,7 +86,8 @@ public sealed class CoachCalendarEventSyncer(
                             block.Title,
                             block.Notes ?? "Scheduled by Coach",
                             block.StartUtc,
-                            block.EndUtc
+                            block.EndUtc,
+                            reminder
                         ),
                         cancellationToken
                     );

@@ -2026,6 +2026,348 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         Assert.AreEqual(ScheduledBlockStatus.Synced, clearedBlock1.Status);
     }
 
+    [TestMethod]
+    public async Task CalendarReminders_InheritOverrideAggregateResyncAndValidate()
+    {
+        var auth = await RegisterAndAuthorizeAsync(
+            _client,
+            "reminders@coach.test",
+            "remindersuser"
+        );
+
+        var startResp = await _client.PostAsJsonAsync("/api/calendar/google/start", new { });
+        Assert.AreEqual(HttpStatusCode.OK, startResp.StatusCode);
+        var startDto = await startResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>();
+        var state = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(startDto!.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var cbResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=rem-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, cbResp.StatusCode);
+
+        // Validation: Custom requires 0..40320 minutes
+        var invalidGoalResp = await _client.PostAsJsonAsync(
+            "/api/goals",
+            new UpsertGoalRequest(
+                Title: "Invalid Goal",
+                CalendarReminderMode: CalendarReminderMode.Custom,
+                CalendarReminderMinutes: null
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, invalidGoalResp.StatusCode);
+
+        var invalidHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Invalid Habit",
+                CalendarReminderMode: CalendarReminderMode.Custom,
+                CalendarReminderMinutes: -1
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, invalidHabitResp.StatusCode);
+
+        // Create Goal with Custom 20m reminder
+        var goalResp = await _client.PostAsJsonAsync(
+            "/api/goals",
+            new UpsertGoalRequest(
+                Title: "Run 10K",
+                CalendarReminderMode: CalendarReminderMode.Custom,
+                CalendarReminderMinutes: 20
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, goalResp.StatusCode);
+        var goal = (await goalResp.Content.ReadFromJsonAsync<GoalDto>())!;
+        Assert.AreEqual(CalendarReminderMode.Custom, goal.CalendarReminderMode);
+        Assert.AreEqual(20, goal.CalendarReminderMinutes);
+
+        var msResp = await _client.PostAsJsonAsync(
+            $"/api/goals/{goal.Id}/milestones",
+            new UpsertGoalMilestoneRequest(Title: "Register for race", EstimatedMinutes: 15)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, msResp.StatusCode);
+        var milestone = (await msResp.Content.ReadFromJsonAsync<GoalMilestoneDto>())!;
+
+        // Inheriting habit linked to Goal
+        var inheritHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(Title: "Easy Run", GoalId: goal.Id, EstimatedMinutes: 30)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, inheritHabitResp.StatusCode);
+        var inheritHabit = (await inheritHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        // Overriding habit linked to Goal (Custom 5m)
+        var overrideHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Mobility Drill",
+                GoalId: goal.Id,
+                EstimatedMinutes: 15,
+                CalendarReminderMode: CalendarReminderMode.Custom,
+                CalendarReminderMinutes: 5
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, overrideHabitResp.StatusCode);
+        var overrideHabit = (await overrideHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        // Linked habit explicitly disabled (None)
+        var noneHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Foam Roll",
+                GoalId: goal.Id,
+                EstimatedMinutes: 10,
+                CalendarReminderMode: CalendarReminderMode.None
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, noneHabitResp.StatusCode);
+        var noneHabit = (await noneHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        // Standalone habit with Custom 0m (at start)
+        var atStartHabitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Evening Journal",
+                EstimatedMinutes: 15,
+                CalendarReminderMode: CalendarReminderMode.Custom,
+                CalendarReminderMinutes: 0
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, atStartHabitResp.StatusCode);
+        var atStartHabit = (await atStartHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+        Assert.AreEqual(0, atStartHabit.CalendarReminderMinutes);
+
+        // RoutineStack containing inheriting habit (20m) and override habit (5m) -> picks 20m
+        var routineResp = await _client.PostAsJsonAsync(
+            "/api/routines",
+            new UpsertRoutineStackRequest(
+                Name: "Training Warmup",
+                OrderedHabitIds: [inheritHabit.Id, overrideHabit.Id]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, routineResp.StatusCode);
+        var routine = (await routineResp.Content.ReadFromJsonAsync<RoutineStackDto>())!;
+
+        var today = await GetUserTodayAsync(_client);
+        var dayStart = new DateTimeOffset(
+            today.Year,
+            today.Month,
+            today.Day,
+            9,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+
+        var msBlockResp = await _client.PostAsJsonAsync(
+            "/api/schedule/blocks",
+            new CreateOrUpdateBlockRequest(
+                "Run 10K: Register for race",
+                dayStart,
+                dayStart.AddMinutes(15),
+                GoalMilestoneId: milestone.Id
+            )
+        );
+        var msBlock = (await msBlockResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+        var inheritBlock = await CreateBlockAsync(
+            _client,
+            "Easy Run",
+            dayStart.AddHours(1),
+            dayStart.AddHours(1).AddMinutes(30),
+            inheritHabit.Id
+        );
+        var overrideBlock = await CreateBlockAsync(
+            _client,
+            "Mobility Drill",
+            dayStart.AddHours(2),
+            dayStart.AddHours(2).AddMinutes(15),
+            overrideHabit.Id
+        );
+        var noneBlock = await CreateBlockAsync(
+            _client,
+            "Foam Roll",
+            dayStart.AddHours(3),
+            dayStart.AddHours(3).AddMinutes(10),
+            noneHabit.Id
+        );
+        var atStartBlock = await CreateBlockAsync(
+            _client,
+            "Evening Journal",
+            dayStart.AddHours(4),
+            dayStart.AddHours(4).AddMinutes(15),
+            atStartHabit.Id
+        );
+        var routineBlockResp = await _client.PostAsJsonAsync(
+            "/api/schedule/blocks",
+            new CreateOrUpdateBlockRequest(
+                "Training Warmup",
+                dayStart.AddHours(5),
+                dayStart.AddHours(5).AddMinutes(45),
+                RoutineStackId: routine.Id
+            )
+        );
+        var routineBlock = (await routineBlockResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+
+        // Completed inheriting block should NOT be re-synced on Goal reminder edit
+        var completedInheritBlock = await CreateBlockAsync(
+            _client,
+            "Easy Run Done",
+            dayStart.AddHours(6),
+            dayStart.AddHours(6).AddMinutes(30),
+            inheritHabit.Id
+        );
+
+        _factory.FakeGoogleClient.UpsertedEvents.Clear();
+        var confirmResp = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest(
+                BlockIds:
+                [
+                    msBlock.Id,
+                    inheritBlock.Id,
+                    overrideBlock.Id,
+                    noneBlock.Id,
+                    atStartBlock.Id,
+                    routineBlock.Id,
+                    completedInheritBlock.Id,
+                ],
+                SyncToGoogleCalendar: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, confirmResp.StatusCode);
+        var confirmedSchedule = (await confirmResp.Content.ReadFromJsonAsync<DayScheduleDto>())!;
+
+        var msEvent = _factory.FakeGoogleClient.UpsertedEvents.Single(e =>
+            e.Input.Summary == "Run 10K: Register for race"
+        );
+        Assert.AreEqual(GoogleCalendarEventReminder.Popup(20), msEvent.Input.Reminder);
+
+        var inheritEvent = _factory.FakeGoogleClient.UpsertedEvents.Single(e =>
+            e.Input.Summary == "Easy Run"
+        );
+        Assert.AreEqual(GoogleCalendarEventReminder.Popup(20), inheritEvent.Input.Reminder);
+
+        var overrideEvent = _factory.FakeGoogleClient.UpsertedEvents.Single(e =>
+            e.Input.Summary == "Mobility Drill"
+        );
+        Assert.AreEqual(GoogleCalendarEventReminder.Popup(5), overrideEvent.Input.Reminder);
+
+        var noneEvent = _factory.FakeGoogleClient.UpsertedEvents.Single(e =>
+            e.Input.Summary == "Foam Roll"
+        );
+        Assert.AreEqual(GoogleCalendarEventReminder.Disabled, noneEvent.Input.Reminder);
+
+        var atStartEvent = _factory.FakeGoogleClient.UpsertedEvents.Single(e =>
+            e.Input.Summary == "Evening Journal"
+        );
+        Assert.AreEqual(GoogleCalendarEventReminder.Popup(0), atStartEvent.Input.Reminder);
+
+        var routineEvent = _factory.FakeGoogleClient.UpsertedEvents.Single(e =>
+            e.Input.Summary == "Training Warmup"
+        );
+        Assert.AreEqual(GoogleCalendarEventReminder.Popup(20), routineEvent.Input.Reminder);
+
+        var completedEventId = confirmedSchedule
+            .Blocks.Single(b => b.Id == completedInheritBlock.Id)
+            .ExternalGoogleEventId!;
+        var overrideEventId = confirmedSchedule
+            .Blocks.Single(b => b.Id == overrideBlock.Id)
+            .ExternalGoogleEventId!;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.ScheduledBlocks.FirstAsync(b =>
+                b.UserId == auth.Id && b.Id == completedInheritBlock.Id
+            );
+            entity.Status = ScheduledBlockStatus.Completed;
+            await db.SaveChangesAsync();
+        }
+
+        // Update Goal reminder from 20 -> 45: re-syncs milestone, inheriting habit, and routine; skips overridden & completed
+        _factory.FakeGoogleClient.UpsertedEvents.Clear();
+        var updateGoalResp = await _client.PutAsJsonAsync(
+            $"/api/goals/{goal.Id}",
+            new UpsertGoalRequest(
+                Title: "Run 10K",
+                CalendarReminderMode: CalendarReminderMode.Custom,
+                CalendarReminderMinutes: 45
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateGoalResp.StatusCode);
+
+        var goalResyncs = _factory.FakeGoogleClient.UpsertedEvents.ToList();
+        Assert.IsTrue(
+            goalResyncs.Any(e =>
+                e.Input.Summary == "Run 10K: Register for race"
+                && e.Input.Reminder == GoogleCalendarEventReminder.Popup(45)
+            )
+        );
+        Assert.IsTrue(
+            goalResyncs.Any(e =>
+                e.Input.Summary == "Easy Run"
+                && e.Input.Reminder == GoogleCalendarEventReminder.Popup(45)
+            )
+        );
+        Assert.IsTrue(
+            goalResyncs.Any(e =>
+                e.Input.Summary == "Training Warmup"
+                && e.Input.Reminder == GoogleCalendarEventReminder.Popup(45)
+            )
+        );
+        Assert.IsFalse(goalResyncs.Any(e => e.Input.ExistingEventId == overrideEventId));
+        Assert.IsFalse(goalResyncs.Any(e => e.Input.ExistingEventId == completedEventId));
+
+        // Update overriding habit from Custom(5) -> None (and verify stale minutes cleared)
+        _factory.FakeGoogleClient.UpsertedEvents.Clear();
+        var updateOverrideResp = await _client.PutAsJsonAsync(
+            $"/api/habits/{overrideHabit.Id}",
+            new UpsertHabitRequest(
+                Title: "Mobility Drill",
+                GoalId: goal.Id,
+                EstimatedMinutes: 15,
+                CalendarReminderMode: CalendarReminderMode.None,
+                CalendarReminderMinutes: 5
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateOverrideResp.StatusCode);
+        var updatedOverride = (await updateOverrideResp.Content.ReadFromJsonAsync<HabitDto>())!;
+        Assert.AreEqual(CalendarReminderMode.None, updatedOverride.CalendarReminderMode);
+        Assert.IsNull(updatedOverride.CalendarReminderMinutes);
+
+        var habitResync = _factory.FakeGoogleClient.UpsertedEvents.Single(e =>
+            e.Input.ExistingEventId == overrideEventId
+        );
+        Assert.AreEqual(GoogleCalendarEventReminder.Disabled, habitResync.Input.Reminder);
+
+        // Title repair during /api/calendar/sync preserves reminder
+        _factory.FakeGoogleClient.UpsertedEvents.Clear();
+        var msEventId = confirmedSchedule
+            .Blocks.Single(b => b.Id == msBlock.Id)
+            .ExternalGoogleEventId!;
+        _factory.FakeGoogleClient.EventsByCalendarId["coach-sub-cal-123"] =
+        [
+            new GoogleExternalEventItem(
+                msEventId,
+                "coach-sub-cal-123",
+                "Stale Milestone Title",
+                dayStart,
+                dayStart.AddMinutes(15),
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+        var syncResp = await _client.PostAsync("/api/calendar/sync", null);
+        Assert.AreEqual(HttpStatusCode.OK, syncResp.StatusCode);
+        var repairUpsert = _factory.FakeGoogleClient.UpsertedEvents.Single(e =>
+            e.Input.ExistingEventId == msEventId
+        );
+        Assert.AreEqual("Run 10K: Register for race", repairUpsert.Input.Summary);
+        Assert.AreEqual(GoogleCalendarEventReminder.Popup(45), repairUpsert.Input.Reminder);
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,

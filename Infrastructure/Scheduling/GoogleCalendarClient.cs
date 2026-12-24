@@ -273,6 +273,25 @@ public sealed class GoogleCalendarClient(
     {
         EnsureDedicatedCoachCalendarId(coachCalendarId);
 
+        var reminder = input.Reminder ?? GoogleCalendarEventReminder.CalendarDefault;
+        var remindersPayload =
+            reminder.UseDefault ? new GoogleEventRemindersPayload(true)
+            : reminder.PopupMinutesBefore.HasValue
+                ? new GoogleEventRemindersPayload(
+                    false,
+                    [
+                        new GoogleEventReminderOverridePayload(
+                            "popup",
+                            Math.Clamp(
+                                reminder.PopupMinutesBefore.Value,
+                                CalendarReminderResolver.MinReminderMinutes,
+                                CalendarReminderResolver.MaxReminderMinutes
+                            )
+                        ),
+                    ]
+                )
+            : new GoogleEventRemindersPayload(false, []);
+
         var body = new
         {
             summary = input.Summary,
@@ -287,6 +306,7 @@ public sealed class GoogleCalendarClient(
                 dateTime = input.EndUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
                 timeZone = "UTC",
             },
+            reminders = remindersPayload,
             extendedProperties = new { @private = new { coachManaged = "true" } },
         };
 
@@ -647,4 +667,12 @@ public sealed class GoogleCalendarClient(
         public string? Date { get; set; }
         public string? DateTime { get; set; }
     }
+
+    private sealed record GoogleEventRemindersPayload(
+        bool UseDefault,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            IReadOnlyList<GoogleEventReminderOverridePayload>? Overrides = null
+    );
+
+    private sealed record GoogleEventReminderOverridePayload(string Method, int Minutes);
 }

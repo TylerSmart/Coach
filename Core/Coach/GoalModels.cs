@@ -58,7 +58,9 @@ public sealed record GoalDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset ModifiedAt,
     GoalCalendarScopeMode CalendarConflictMode = GoalCalendarScopeMode.Default,
-    IReadOnlyList<string>? ConflictCalendarIds = null
+    IReadOnlyList<string>? ConflictCalendarIds = null,
+    CalendarReminderMode CalendarReminderMode = CalendarReminderMode.Default,
+    int? CalendarReminderMinutes = null
 );
 
 public sealed record UpsertGoalRequest(
@@ -73,7 +75,9 @@ public sealed record UpsertGoalRequest(
     [Range(0, 100000000)] decimal? CurrentValue = null,
     [Range(0, 1000)] int SortOrder = 0,
     GoalCalendarScopeMode CalendarConflictMode = GoalCalendarScopeMode.Default,
-    IReadOnlyList<string>? ConflictCalendarIds = null
+    IReadOnlyList<string>? ConflictCalendarIds = null,
+    CalendarReminderMode CalendarReminderMode = CalendarReminderMode.Default,
+    [Range(0, 40320)] int? CalendarReminderMinutes = null
 );
 
 public interface IGoalService

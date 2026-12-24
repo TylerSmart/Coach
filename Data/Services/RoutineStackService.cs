@@ -165,13 +165,16 @@ public sealed class RoutineStackService(
         entity.IsArchived = request.IsArchived;
         entity.SortOrder = request.SortOrder;
 
-        if (request.OrderedHabitIds is not null)
+        var membersChanged = request.OrderedHabitIds is not null;
+        if (membersChanged)
         {
-            await AssignHabitsAsync(userId, entity.Id, request.OrderedHabitIds, cancellationToken);
+            await AssignHabitsAsync(userId, entity.Id, request.OrderedHabitIds!, cancellationToken);
         }
 
+        var nameChanged = !string.Equals(previousName, name, StringComparison.Ordinal);
         List<ScheduledBlock> renamedBlocks = [];
-        if (!string.Equals(previousName, name, StringComparison.Ordinal))
+        List<ScheduledBlock> blocksToSync = [];
+        if (nameChanged || membersChanged)
         {
             var activeBlocks = await dbContext
                 .ScheduledBlocks.Where(b =>
@@ -184,20 +187,30 @@ public sealed class RoutineStackService(
 
             foreach (var block in activeBlocks)
             {
-                if (string.Equals(block.Title, previousName, StringComparison.Ordinal))
+                if (
+                    nameChanged
+                    && string.Equals(block.Title, previousName, StringComparison.Ordinal)
+                )
                 {
                     block.Title = name;
                     renamedBlocks.Add(block);
                 }
-            }
 
-            if (renamedBlocks.Count > 0)
-            {
-                await calendarEventSyncer.SyncBlocksAsync(userId, renamedBlocks, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(block.ExternalGoogleEventId))
+                {
+                    blocksToSync.Add(block);
+                }
             }
         }
 
+        // Save first so BlockCalendarReminderLoader (AsNoTracking) observes updated routine membership.
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (blocksToSync.Count > 0)
+        {
+            await calendarEventSyncer.SyncBlocksAsync(userId, blocksToSync, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
 
         await realtimeNotifier.NotifyUserAsync(
             userId,
