@@ -359,6 +359,21 @@ app.MapMcp("/api/mcp")
     .RequireRateLimiting(RateLimitPolicies.Mcp)
     .ExcludeFromDescription();
 
+app.MapMethods(
+        "/api/mcp",
+        [HttpMethods.Get, HttpMethods.Head, HttpMethods.Delete],
+        (HttpContext context) =>
+        {
+            context.Response.Headers.Allow = HttpMethods.Post;
+            return Results.StatusCode(StatusCodes.Status405MethodNotAllowed);
+        }
+    )
+    .RequireAuthorization(
+        App.API.Authentication.AuthenticationServiceCollectionExtensions.McpAuthorizationPolicy
+    )
+    .RequireRateLimiting(RateLimitPolicies.Mcp)
+    .ExcludeFromDescription();
+
 app.MapFallback("/api/{**unmatched}", () => Results.NotFound()).ExcludeFromDescription();
 
 if (serveSpa)

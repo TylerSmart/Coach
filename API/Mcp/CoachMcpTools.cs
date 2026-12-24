@@ -24,7 +24,13 @@ public sealed class CoachMcpTools(
 {
     private Guid CurrentUserId => Guid.Parse(userContext.UserId);
 
-    [McpServerTool(Name = "get_today_plan", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_today_plan",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Get today's Coach plan including daily check-in, summary counts, Never-Miss-Twice habits, routines, standalone habits, and due milestones."
     )]
@@ -47,7 +53,13 @@ public sealed class CoachMcpTools(
             }
         );
 
-    [McpServerTool(Name = "get_habits", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_habits",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("List habits belonging to the authenticated user with adherence stats.")]
     public Task<CallToolResult> GetHabitsAsync(
         [Description("Include archived habits (default false)")] bool includeArchived = false,
@@ -72,7 +84,13 @@ public sealed class CoachMcpTools(
                 )
         );
 
-    [McpServerTool(Name = "create_or_update_habit")]
+    [McpServerTool(
+        Name = "create_or_update_habit",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Create a new habit or update an existing habit when habitId is provided.")]
     public Task<CallToolResult> CreateOrUpdateHabitAsync(
         [Description("Habit title (max 200 chars)")] string title,
@@ -167,7 +185,13 @@ public sealed class CoachMcpTools(
             }
         );
 
-    [McpServerTool(Name = "log_habit")]
+    [McpServerTool(
+        Name = "log_habit",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description(
         "Log a habit completion, Minimum Viable rep, Planned Skip, or numeric increment for a date."
     )]
@@ -203,7 +227,13 @@ public sealed class CoachMcpTools(
                 )
         );
 
-    [McpServerTool(Name = "log_slip")]
+    [McpServerTool(
+        Name = "log_slip",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Record a habit slip or miss with friction reason tags and an optional note.")]
     public Task<CallToolResult> LogSlipAsync(
         [Description("Habit ID")] Guid habitId,
@@ -236,7 +266,13 @@ public sealed class CoachMcpTools(
                 )
         );
 
-    [McpServerTool(Name = "manage_vacation_pass")]
+    [McpServerTool(
+        Name = "manage_vacation_pass",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description(
         "List, create, or delete a Vacation / Rest Pass that pauses habits without breaking streaks."
     )]
@@ -317,7 +353,13 @@ public sealed class CoachMcpTools(
             }
         );
 
-    [McpServerTool(Name = "get_goals", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_goals",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("List the authenticated user's goals, milestones, and linked habit summaries.")]
     public Task<CallToolResult> GetGoalsAsync(
         [Description("Optional status filter: Active, Paused, Completed, Archived")]
@@ -338,7 +380,13 @@ public sealed class CoachMcpTools(
                 )
         );
 
-    [McpServerTool(Name = "create_or_update_goal")]
+    [McpServerTool(
+        Name = "create_or_update_goal",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Create a new goal or update an existing goal when goalId is provided.")]
     public Task<CallToolResult> CreateOrUpdateGoalAsync(
         [Description("Goal title (max 200 chars)")] string title,
@@ -406,7 +454,13 @@ public sealed class CoachMcpTools(
             }
         );
 
-    [McpServerTool(Name = "complete_milestone")]
+    [McpServerTool(
+        Name = "complete_milestone",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Complete or toggle a goal milestone by milestoneId.")]
     public Task<CallToolResult> CompleteMilestoneAsync(
         [Description("Goal milestone ID")] Guid milestoneId,
@@ -425,7 +479,13 @@ public sealed class CoachMcpTools(
                 ) ?? throw new NotFoundException($"Milestone '{milestoneId}' was not found.")
         );
 
-    [McpServerTool(Name = "record_daily_checkin")]
+    [McpServerTool(
+        Name = "record_daily_checkin",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Record morning intention, evening reflection, and optional energy/mood pulse (1-5)."
     )]
@@ -459,7 +519,13 @@ public sealed class CoachMcpTools(
                 )
         );
 
-    [McpServerTool(Name = "list_schedule_conflicts", ReadOnly = true)]
+    [McpServerTool(
+        Name = "list_schedule_conflicts",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "List scheduled Coach blocks that currently overlap external busy calendar events."
     )]
@@ -472,7 +538,13 @@ public sealed class CoachMcpTools(
             async () => await scheduleService.ListConflictsAsync(CurrentUserId, cancellationToken)
         );
 
-    [McpServerTool(Name = "resolve_schedule_conflict")]
+    [McpServerTool(
+        Name = "resolve_schedule_conflict",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description(
         "Resolve a conflicted scheduled block by moving it to the next open slot, switching to Minimum Viable, marking Planned Skip, or ignoring the overlapping event(s) for this block."
     )]
@@ -500,7 +572,13 @@ public sealed class CoachMcpTools(
                 ) ?? throw new NotFoundException($"Scheduled block '{blockId}' was not found.")
         );
 
-    [McpServerTool(Name = "propose_daily_schedule")]
+    [McpServerTool(
+        Name = "propose_daily_schedule",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description(
         "Generate a draft Propose & Confirm daily or multi-day schedule fitting habits, routines, and due milestones into free slots."
     )]
@@ -528,7 +606,13 @@ public sealed class CoachMcpTools(
                 )
         );
 
-    [McpServerTool(Name = "get_weekly_brief", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_weekly_brief",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Get the user's most recent Weekly Coaching Brief and attached proposals.")]
     public Task<CallToolResult> GetWeeklyBriefAsync(
         ClaimsPrincipal? user = null,
@@ -542,7 +626,13 @@ public sealed class CoachMcpTools(
                 ?? new { message = "No weekly coaching brief has been generated yet." }
         );
 
-    [McpServerTool(Name = "list_coach_proposals", ReadOnly = true)]
+    [McpServerTool(
+        Name = "list_coach_proposals",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "List Coach proposals (optionally filtered by Pending, Accepted, or Dismissed status)."
     )]
@@ -558,7 +648,13 @@ public sealed class CoachMcpTools(
                 await coachAiService.ListProposalsAsync(CurrentUserId, status, cancellationToken)
         );
 
-    [McpServerTool(Name = "respond_to_coach_proposal")]
+    [McpServerTool(
+        Name = "respond_to_coach_proposal",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Accept (apply) or dismiss a pending CoachProposal by proposalId.")]
     public Task<CallToolResult> RespondToCoachProposalAsync(
         [Description("Proposal ID")] Guid proposalId,
@@ -577,7 +673,13 @@ public sealed class CoachMcpTools(
                 ) ?? throw new NotFoundException($"Proposal '{proposalId}' was not found.")
         );
 
-    [McpServerTool(Name = "get_habit_analytics", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_habit_analytics",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Get habit adherence overview, consistency heatmap, Habit Strength trends, slip friction breakdown, energy correlation, and goal timelines."
     )]
