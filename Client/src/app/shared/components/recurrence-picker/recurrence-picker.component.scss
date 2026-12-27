@@ -1,0 +1,143 @@
+:host {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.recurrence-picker-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.full-field {
+  width: 100%;
+  min-width: 0;
+}
+
+.compact-num {
+  width: min(240px, 100%);
+}
+
+.custom-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.custom-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.repeat-every-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.row-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mat-sys-on-surface);
+  white-space: nowrap;
+}
+
+.interval-input-field {
+  width: 82px;
+  flex-shrink: 0;
+}
+
+.unit-select-field {
+  flex: 1 1 120px;
+  min-width: 110px;
+  max-width: 170px;
+}
+
+.weekday-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.weekday-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.weekday-pill {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+  color: var(--mat-sys-on-surface);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+
+  &:hover {
+    background: var(--mat-sys-surface-container-high);
+  }
+
+  &.selected {
+    background: var(--mat-sys-primary);
+    color: var(--mat-sys-on-primary);
+    border-color: var(--mat-sys-primary);
+  }
+}
+
+.monthly-sub-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.two-col-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+
+  mat-form-field {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .two-col-row {
+    grid-template-columns: 1fr;
+  }
+
+  .custom-panel {
+    padding: 10px 12px;
+  }
+}

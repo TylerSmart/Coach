@@ -154,16 +154,15 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await habitDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(habitDialog).Not.ToBeVisibleAsync();
 
-        // Create an Unscheduled (Daily checkbox) habit
+        // Create an Unscheduled (Daily checkbox) habit via "Does not repeat"
         await Page.GetByTestId("create-habit-btn").ClickAsync();
         await Expect(habitDialog).ToBeVisibleAsync();
         await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Take Vitamins");
         await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
         await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
-        await Page.Locator("mat-option", new() { HasText = "Unscheduled (Daily checkbox)" })
-            .ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Does not repeat" }).ClickAsync();
         await Expect(habitDialog.GetByTestId("habit-cadence-preview"))
-            .ToContainTextAsync("Optional daily checkbox");
+            .ToContainTextAsync("optional daily checkbox");
         await habitDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(habitDialog).Not.ToBeVisibleAsync();
 
@@ -173,7 +172,7 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Biweekly Laundry");
         await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
         await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
-        await Page.Locator("mat-option", new() { HasText = "Every N Weeks" }).ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Custom..." }).ClickAsync();
         await habitDialog.GetByTestId("habit-recurrence-interval-input").FillAsync("2");
         await Expect(habitDialog.GetByTestId("habit-cadence-preview"))
             .ToContainTextAsync("Every 2 weeks");
@@ -184,8 +183,16 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await Expect(habitDialog).ToBeVisibleAsync();
         await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Pay Monthly Bill");
         await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
+        await habitDialog.Locator("input[formcontrolname='startDate']").FillAsync("2026-12-10");
+        await habitDialog.Locator("input[formcontrolname='startDate']").BlurAsync();
         await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
-        await Page.Locator("mat-option", new() { HasText = "Monthly" }).ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Custom..." }).ClickAsync();
+        await habitDialog.GetByTestId("habit-recurrence-unit-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasTextRegex = new Regex("^months?$") })
+            .ClickAsync();
+        await habitDialog.GetByTestId("habit-monthly-pattern-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Monthly on another day..." })
+            .ClickAsync();
         await habitDialog.GetByTestId("habit-day-of-month-input").FillAsync("21");
         await Expect(habitDialog.GetByTestId("habit-cadence-preview"))
             .ToContainTextAsync("Monthly on the 21st");
@@ -196,10 +203,16 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await Expect(habitDialog).ToBeVisibleAsync();
         await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Budget Review");
         await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
+        await habitDialog.Locator("input[formcontrolname='startDate']").FillAsync("2026-12-10");
+        await habitDialog.Locator("input[formcontrolname='startDate']").BlurAsync();
         await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
-        await Page.Locator("mat-option", new() { HasText = "Monthly" }).ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Custom..." }).ClickAsync();
+        await habitDialog.GetByTestId("habit-recurrence-unit-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasTextRegex = new Regex("^months?$") })
+            .ClickAsync();
         await habitDialog.GetByTestId("habit-monthly-pattern-select").ClickAsync();
-        await Page.Locator("mat-option", new() { HasText = "Weekday of month" }).ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Monthly on another weekday..." })
+            .ClickAsync();
         await habitDialog.GetByTestId("habit-monthly-ordinal-select").ClickAsync();
         await Page.Locator("mat-option", new() { HasText = "Second" }).ClickAsync();
         await habitDialog.GetByTestId("habit-monthly-day-type-select").ClickAsync();
@@ -560,5 +573,136 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         Assert.IsFalse(habitOverflow, "Habit dialog overflowed horizontally at 360px.");
         await habitDialog.Locator("button.close-btn").ClickAsync();
         await Expect(habitDialog).Not.ToBeVisibleAsync();
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task HabitRecurrence_GoogleCalendarPresetsFourthAndLastAndCustom_PersistAndFitMobile()
+    {
+        await Page.SetViewportSizeAsync(1280, 800);
+        await RegisterAndLoginAsync();
+
+        await Page.Locator("nav.desktop-nav a[routerlink='/goals']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Goals, Habits & Routines");
+
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        var habitDialog = Page.Locator("app-habit-dialog");
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Weekday Focus");
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
+
+        var startDateInput = habitDialog.Locator("input[formcontrolname='startDate']");
+
+        // 1. Anchor 2026-02-24 (4th & last Tuesday of Feb 2026) -> BOTH fourth & last appear
+        await startDateInput.FillAsync("2026-02-24");
+        await startDateInput.BlurAsync();
+        await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Does not repeat" }))
+            .ToBeVisibleAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Daily" })).ToBeVisibleAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Weekly on Tuesday" }))
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the fourth Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the last Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the 24th" }))
+            .ToBeVisibleAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Every weekday (Mon - Fri)" }))
+            .ToBeVisibleAsync();
+
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Custom..." }).ClickAsync();
+        await habitDialog.GetByTestId("habit-recurrence-unit-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("^months?$") })
+            .ClickAsync();
+        await habitDialog.GetByTestId("habit-monthly-pattern-select").ClickAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the fourth Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the last Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("Escape");
+
+        // 2. Anchor 2026-12-22 (4th Tuesday, not last) -> only fourth appears
+        await startDateInput.FillAsync("2026-12-22");
+        await startDateInput.BlurAsync();
+        await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the fourth Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the last Tuesday" })
+            )
+            .ToHaveCountAsync(0);
+        await Page.Keyboard.PressAsync("Escape");
+
+        // 3. Anchor 2026-12-29 (5th/last Tuesday) -> only last appears, never fourth/fifth
+        await startDateInput.FillAsync("2026-12-29");
+        await startDateInput.BlurAsync();
+        await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the last Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("fourth|fifth") })
+            )
+            .ToHaveCountAsync(0);
+
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Every weekday (Mon - Fri)" })
+            .ClickAsync();
+        await Expect(habitDialog.GetByTestId("habit-cadence-preview"))
+            .ToContainTextAsync("Every weekday (Mon - Fri)");
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        // 4. Create Custom habit: Every 2 weeks on Sun & Tue using Sun-Sat pills, verify persistence & 360px mobile layout
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Biweekly Reset");
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
+        await startDateInput.FillAsync("2026-12-29"); // Tuesday
+        await startDateInput.BlurAsync();
+        await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Custom..." }).ClickAsync();
+        await habitDialog.GetByTestId("habit-recurrence-interval-input").FillAsync("2");
+        await habitDialog.GetByTestId("habit-recurrence-weekday-0").ClickAsync(); // Sunday
+
+        await Page.SetViewportSizeAsync(360, 800);
+        await Page.WaitForTimeoutAsync(150);
+        var mobileOverflow = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(mobileOverflow, "Habit dialog Custom recurrence overflowed at 360px.");
+        await Page.SetViewportSizeAsync(1280, 800);
+
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        await Page.Locator(".mat-mdc-tab", new() { HasText = "Habits" }).ClickAsync();
+        var weekdayCard = Page.Locator("mat-card.item-card", new() { HasText = "Weekday Focus" });
+        await Expect(weekdayCard).ToContainTextAsync("Every weekday (Mon - Fri)");
+        var biweeklyCard = Page.Locator("mat-card.item-card", new() { HasText = "Biweekly Reset" });
+        await Expect(biweeklyCard).ToContainTextAsync("Every 2 weeks on Tue, Sun");
+
+        // Re-open Edit Habit and verify Custom panel opens with persisted interval & Sun/Tue pills
+        await biweeklyCard.Locator("button[aria-label='Edit habit']").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
+        await Expect(habitDialog.GetByTestId("habit-recurrence-custom-panel")).ToBeVisibleAsync();
+        await Expect(habitDialog.GetByTestId("habit-recurrence-interval-input"))
+            .ToHaveValueAsync("2");
+        await Expect(habitDialog.GetByTestId("habit-recurrence-weekday-0"))
+            .ToHaveAttributeAsync("aria-pressed", "true");
+        await Expect(habitDialog.GetByTestId("habit-recurrence-weekday-2"))
+            .ToHaveAttributeAsync("aria-pressed", "true");
     }
 }

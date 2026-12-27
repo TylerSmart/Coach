@@ -63,11 +63,34 @@ describe('HabitDialogComponent', () => {
     expect(mockDialogRef.close).toHaveBeenCalledWith(savedHabit);
   });
 
-  it('supports SpecificWeekdays bitmask toggling', () => {
-    component['form'].controls.cadenceType.setValue('SpecificWeekdays');
-    const initial = component['weekdaysMask']();
-    component['toggleWeekday'](1);
-    expect(component['weekdaysMask']()).not.toBe(initial);
+  it('supports Google Calendar presets including Every weekday, Weekly on day, and Does not repeat', () => {
+    component['onRecurrenceChange']({
+      cadenceType: 'SpecificWeekdays',
+      weekdaysMask: 31, // Mon-Fri
+      timesPerWeekTarget: null,
+      everyNDaysInterval: null,
+      recurrenceInterval: null,
+      recurrenceDayOfMonth: null,
+      recurrenceMonthOfYear: null,
+      recurrenceMonthlyPattern: null,
+      recurrenceMonthlyOrdinal: null,
+      recurrenceMonthlyDayType: null,
+    });
+    expect(component['cadencePreviewText']()).toContain('Every weekday (Mon - Fri)');
+
+    component['onRecurrenceChange']({
+      cadenceType: 'SpecificWeekdays',
+      weekdaysMask: 2, // Tue in Coach bitmask
+      timesPerWeekTarget: null,
+      everyNDaysInterval: null,
+      recurrenceInterval: null,
+      recurrenceDayOfMonth: null,
+      recurrenceMonthOfYear: null,
+      recurrenceMonthlyPattern: null,
+      recurrenceMonthlyOrdinal: null,
+      recurrenceMonthlyDayType: null,
+    });
+    expect(component['cadencePreviewText']()).toContain('Weekly on Tue');
   });
 
   it('keeps field explanations hidden by default and toggles individually or all at once', () => {
@@ -316,12 +339,24 @@ describe('HabitDialogComponent', () => {
   });
 
   it('supports Unscheduled checkbox habits and disables auto-scheduling', () => {
+    component['onRecurrenceChange']({
+      cadenceType: 'Unscheduled',
+      weekdaysMask: null,
+      timesPerWeekTarget: null,
+      everyNDaysInterval: null,
+      recurrenceInterval: null,
+      recurrenceDayOfMonth: null,
+      recurrenceMonthOfYear: null,
+      recurrenceMonthlyPattern: null,
+      recurrenceMonthlyOrdinal: null,
+      recurrenceMonthlyDayType: null,
+    });
     component['form'].patchValue({
       title: 'Take Vitamins',
-      cadenceType: 'Unscheduled',
       autoScheduleEnabled: true,
     });
-    expect(component['cadencePreviewText']()).toContain('Optional daily checkbox');
+    component['form'].controls.cadenceType.setValue('Unscheduled');
+    expect(component['cadencePreviewText']()).toContain('optional daily checkbox');
 
     component['submit']();
     expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
@@ -335,14 +370,22 @@ describe('HabitDialogComponent', () => {
   });
 
   it('supports EveryNWeeks, Monthly ordinal weekday, Monthly day-of-month, and Yearly cadences', () => {
-    // Every 2 weeks on Tue & Thu
+    // Every 2 weeks on Tue & Thu (Coach mask: Tue=2, Thu=8 => 10)
     component['form'].patchValue({
       title: 'Biweekly Vacuum',
-      cadenceType: 'EveryNWeeks',
-      recurrenceInterval: 2,
     });
-    component['toggleEveryNWeeksDay'](2); // Tue
-    component['toggleEveryNWeeksDay'](8); // Thu
+    component['onRecurrenceChange']({
+      cadenceType: 'EveryNWeeks',
+      weekdaysMask: 10,
+      timesPerWeekTarget: null,
+      everyNDaysInterval: null,
+      recurrenceInterval: 2,
+      recurrenceDayOfMonth: null,
+      recurrenceMonthOfYear: null,
+      recurrenceMonthlyPattern: null,
+      recurrenceMonthlyOrdinal: null,
+      recurrenceMonthlyDayType: null,
+    });
     expect(component['cadencePreviewText']()).toContain('Every 2 weeks on Tue, Thu');
     component['submit']();
     expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
@@ -357,8 +400,15 @@ describe('HabitDialogComponent', () => {
     mockHabitsService.createHabit.mockClear();
     component['form'].patchValue({
       title: 'Budget Review',
+    });
+    component['onRecurrenceChange']({
       cadenceType: 'Monthly',
+      weekdaysMask: 127,
+      timesPerWeekTarget: null,
+      everyNDaysInterval: null,
       recurrenceInterval: 1,
+      recurrenceDayOfMonth: null,
+      recurrenceMonthOfYear: null,
       recurrenceMonthlyPattern: 'OrdinalWeekday',
       recurrenceMonthlyOrdinal: 'Second',
       recurrenceMonthlyDayType: 'Friday',
@@ -380,10 +430,18 @@ describe('HabitDialogComponent', () => {
     mockHabitsService.createHabit.mockClear();
     component['form'].patchValue({
       title: 'Pay Rent',
+    });
+    component['onRecurrenceChange']({
       cadenceType: 'Monthly',
+      weekdaysMask: 127,
+      timesPerWeekTarget: null,
+      everyNDaysInterval: null,
       recurrenceInterval: 1,
-      recurrenceMonthlyPattern: 'DayOfMonth',
       recurrenceDayOfMonth: 21,
+      recurrenceMonthOfYear: null,
+      recurrenceMonthlyPattern: 'DayOfMonth',
+      recurrenceMonthlyOrdinal: null,
+      recurrenceMonthlyDayType: null,
     });
     expect(component['cadencePreviewText']()).toContain('Monthly on the 21st');
     component['submit']();
@@ -399,10 +457,18 @@ describe('HabitDialogComponent', () => {
     mockHabitsService.createHabit.mockClear();
     component['form'].patchValue({
       title: 'Annual Reflection',
+    });
+    component['onRecurrenceChange']({
       cadenceType: 'Yearly',
+      weekdaysMask: 127,
+      timesPerWeekTarget: null,
+      everyNDaysInterval: null,
       recurrenceInterval: 1,
+      recurrenceDayOfMonth: null,
       recurrenceMonthOfYear: 12,
       recurrenceMonthlyPattern: 'LastDayOfMonth',
+      recurrenceMonthlyOrdinal: null,
+      recurrenceMonthlyDayType: null,
     });
     expect(component['cadencePreviewText']()).toContain('Yearly on the last day of Dec');
     component['submit']();

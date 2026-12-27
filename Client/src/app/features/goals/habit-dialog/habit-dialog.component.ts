@@ -36,7 +36,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatStepper, MatStepperModule } from '@angular/material/stepper';
 import { MatTimepickerModule } from '@angular/material/timepicker';
-import { catchError, of } from 'rxjs';
+import { catchError, of, startWith } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
 import {
@@ -50,7 +50,6 @@ import {
   AvailableCalendarSourceDto,
   CALENDAR_REMINDER_PRESETS,
   CalendarReminderMode,
-  COACH_WEEKDAY_OPTIONS,
   GoalCalendarScopeMode,
   GoalDto,
   HabitCadenceType,
@@ -70,12 +69,9 @@ import { HabitsService } from '../../../core/services/habits/habits.service';
 import {
   formatHabitCadence,
   getNextHabitOccurrenceDate,
-  HABIT_CADENCE_OPTIONS,
-  RECURRENCE_MONTH_OPTIONS,
-  RECURRENCE_MONTHLY_DAY_TYPE_OPTIONS,
-  RECURRENCE_MONTHLY_ORDINAL_OPTIONS,
-  RECURRENCE_MONTHLY_PATTERN_OPTIONS,
 } from '../../../core/utils/habit-recurrence';
+import { HabitRecurrenceValue } from '../../../core/utils/recurrence-presets';
+import { RecurrencePickerComponent } from '../../../shared/components/recurrence-picker/recurrence-picker.component';
 
 export interface HabitFieldHelpItem {
   readonly title: string;
@@ -105,10 +101,10 @@ export const HABIT_FIELD_HELP = {
     example: 'Life Area: Health · Routine Stack: Morning Startup',
   },
   cadence: {
-    title: 'Frequency & cadence',
-    body: 'Unscheduled habits are optional daily checkboxes on Today with no missed-day penalty or streaks. Scheduled cadences support Daily, Specific Weekdays, Every N Weeks (e.g., biweekly), X Times per Week, Every N Days, Monthly (day of month, ordinal weekday like 2nd Friday, or last day), and Yearly.',
+    title: 'Repeat & cadence',
+    body: 'Choose Google Calendar-style schedules anchored to your start date: Does not repeat (anytime daily checkbox on Today with no missed-day penalty), Daily, Weekly on a day, Monthly on the Nth/last weekday or day of month, Every weekday (Mon - Fri), X times per week (flexible), or Custom (repeat every # days/weeks/months/years).',
     example:
-      'Take vitamins: Unscheduled · Laundry: Every 2 weeks · Pay rent: Monthly on the 1st · Review budget: Monthly on the 2nd Friday',
+      'Take vitamins: Does not repeat · Laundry: Custom every 2 weeks · Pay rent: Monthly on the 1st · Review budget: Monthly on the second Friday',
   },
   startDate: {
     title: 'Start date',
@@ -204,6 +200,7 @@ export interface HabitDialogData {
     MatIconModule,
     MatStepperModule,
     MatTimepickerModule,
+    RecurrencePickerComponent,
   ],
   providers: [provideCoachDateAdapter()],
   templateUrl: './habit-dialog.component.html',
@@ -223,18 +220,6 @@ export class HabitDialogComponent implements OnInit {
   protected readonly isEdit = Boolean(this.data.habit);
   protected readonly isOwner =
     !this.data.habit || (this.data.habit.accessRole ?? 'Owner') === 'Owner';
-  protected readonly weekdayOptions = COACH_WEEKDAY_OPTIONS;
-  protected readonly cadenceOptions = HABIT_CADENCE_OPTIONS;
-  protected readonly monthlyPatternOptions = RECURRENCE_MONTHLY_PATTERN_OPTIONS;
-  protected readonly monthlyOrdinalOptions = RECURRENCE_MONTHLY_ORDINAL_OPTIONS;
-  protected readonly monthlyDayTypeOptions = RECURRENCE_MONTHLY_DAY_TYPE_OPTIONS;
-  protected readonly monthOptions = RECURRENCE_MONTH_OPTIONS;
-  protected readonly weekdaysMask = signal<number>(
-    this.data.habit?.cadenceType === 'SpecificWeekdays' ? (this.data.habit.weekdaysMask ?? 31) : 31,
-  );
-  protected readonly everyNWeeksMask = signal<number>(
-    this.data.habit?.cadenceType === 'EveryNWeeks' ? (this.data.habit.weekdaysMask ?? 0) : 0,
-  );
   protected readonly activeStepIndex = signal<number>(0);
   protected readonly totalSteps = 4;
 
@@ -259,17 +244,17 @@ export class HabitDialogComponent implements OnInit {
     ],
     routineStackId: [this.data.habit?.routineStackId ?? (null as string | null)],
     cadenceType: [this.data.habit?.cadenceType ?? ('Daily' as HabitCadenceType)],
+    weekdaysMask: [this.data.habit?.weekdaysMask ?? (127 as number | null)],
     timesPerWeekTarget: [
-      this.data.habit?.timesPerWeekTarget ?? 3,
+      this.data.habit?.timesPerWeekTarget ?? (null as number | null),
       [Validators.min(1), Validators.max(7)],
     ],
     everyNDaysInterval: [
-      this.data.habit?.everyNDaysInterval ?? 2,
+      this.data.habit?.everyNDaysInterval ?? (null as number | null),
       [Validators.min(2), Validators.max(365)],
     ],
     recurrenceInterval: [
-      this.data.habit?.recurrenceInterval ??
-        (this.data.habit?.cadenceType === 'EveryNWeeks' ? 2 : 1),
+      this.data.habit?.recurrenceInterval ?? (null as number | null),
       [Validators.min(1), Validators.max(52)],
     ],
     recurrenceDayOfMonth: [
@@ -281,13 +266,13 @@ export class HabitDialogComponent implements OnInit {
       [Validators.min(1), Validators.max(12)],
     ],
     recurrenceMonthlyPattern: [
-      this.data.habit?.recurrenceMonthlyPattern ?? ('DayOfMonth' as RecurrenceMonthlyPattern),
+      this.data.habit?.recurrenceMonthlyPattern ?? (null as RecurrenceMonthlyPattern | null),
     ],
     recurrenceMonthlyOrdinal: [
-      this.data.habit?.recurrenceMonthlyOrdinal ?? ('First' as RecurrenceMonthlyOrdinal),
+      this.data.habit?.recurrenceMonthlyOrdinal ?? (null as RecurrenceMonthlyOrdinal | null),
     ],
     recurrenceMonthlyDayType: [
-      this.data.habit?.recurrenceMonthlyDayType ?? ('Monday' as RecurrenceMonthlyDayType),
+      this.data.habit?.recurrenceMonthlyDayType ?? (null as RecurrenceMonthlyDayType | null),
     ],
     startDate: [fromDateOnly(this.data.habit?.startDate) ?? (new Date() as Date | null)],
     targetValue: [this.data.habit?.targetValue ?? (null as number | null), [Validators.min(0)]],
@@ -357,27 +342,42 @@ export class HabitDialogComponent implements OnInit {
     this.form.controls.calendarReminderMinutes.valueChanges,
     { initialValue: this.form.controls.calendarReminderMinutes.value },
   );
-  private readonly formValueSignal = toSignal(this.form.valueChanges, {
-    initialValue: this.form.getRawValue(),
+  protected readonly startDateAnchor = toSignal(
+    this.form.controls.startDate.valueChanges.pipe(startWith(this.form.controls.startDate.value)),
+    { initialValue: this.form.controls.startDate.value },
+  );
+  private readonly formValueSignal = toSignal(
+    this.form.valueChanges.pipe(startWith(this.form.getRawValue())),
+    { initialValue: this.form.getRawValue() },
+  );
+
+  protected readonly recurrenceValue = computed<HabitRecurrenceValue>(() => {
+    this.formValueSignal();
+    const v = this.form.getRawValue();
+    return {
+      cadenceType: v.cadenceType,
+      weekdaysMask: v.weekdaysMask,
+      timesPerWeekTarget: v.timesPerWeekTarget,
+      everyNDaysInterval: v.everyNDaysInterval,
+      recurrenceInterval: v.recurrenceInterval,
+      recurrenceDayOfMonth: v.recurrenceDayOfMonth,
+      recurrenceMonthOfYear: v.recurrenceMonthOfYear,
+      recurrenceMonthlyPattern: v.recurrenceMonthlyPattern,
+      recurrenceMonthlyOrdinal: v.recurrenceMonthlyOrdinal,
+      recurrenceMonthlyDayType: v.recurrenceMonthlyDayType,
+    };
   });
 
   protected readonly cadencePreviewText = computed(() => {
     this.formValueSignal();
     const v = this.form.getRawValue();
     if (v.cadenceType === 'Unscheduled') {
-      return 'Optional daily checkbox — check off on Today whenever you do it, with no missed-day penalty.';
+      return 'Anytime / optional daily checkbox — check off on Today whenever you do it, with no missed-day penalty.';
     }
-
-    const mask =
-      v.cadenceType === 'SpecificWeekdays'
-        ? this.weekdaysMask()
-        : v.cadenceType === 'EveryNWeeks'
-          ? this.everyNWeeksMask()
-          : 127;
 
     const spec = {
       cadenceType: v.cadenceType,
-      weekdaysMask: mask,
+      weekdaysMask: v.weekdaysMask,
       timesPerWeekTarget: v.timesPerWeekTarget,
       everyNDaysInterval: v.everyNDaysInterval,
       startDate: v.startDate,
@@ -405,34 +405,26 @@ export class HabitDialogComponent implements OnInit {
 
     this.form.controls.cadenceType.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((cadence) => this.onCadenceTypeChanged(cadence));
+      .subscribe((cadence) => {
+        if (cadence === 'Unscheduled') {
+          this.form.controls.autoScheduleEnabled.setValue(false);
+        }
+      });
   }
 
-  private onCadenceTypeChanged(cadence: HabitCadenceType): void {
-    const start = this.form.controls.startDate.value ?? new Date();
-    if (cadence === 'EveryNWeeks') {
-      if (
-        !this.form.controls.recurrenceInterval.value ||
-        this.form.controls.recurrenceInterval.value < 1
-      ) {
-        this.form.controls.recurrenceInterval.setValue(2);
-      }
-    } else if (cadence === 'Monthly') {
-      this.form.controls.recurrenceInterval.setValue(1);
-      if (this.form.controls.recurrenceDayOfMonth.value == null) {
-        this.form.controls.recurrenceDayOfMonth.setValue(start.getDate());
-      }
-    } else if (cadence === 'Yearly') {
-      this.form.controls.recurrenceInterval.setValue(1);
-      if (this.form.controls.recurrenceMonthOfYear.value == null) {
-        this.form.controls.recurrenceMonthOfYear.setValue(start.getMonth() + 1);
-      }
-      if (this.form.controls.recurrenceDayOfMonth.value == null) {
-        this.form.controls.recurrenceDayOfMonth.setValue(start.getDate());
-      }
-    } else if (cadence === 'Unscheduled') {
-      this.form.controls.autoScheduleEnabled.setValue(false);
-    }
+  protected onRecurrenceChange(next: HabitRecurrenceValue): void {
+    this.form.patchValue({
+      cadenceType: next.cadenceType,
+      weekdaysMask: next.weekdaysMask,
+      timesPerWeekTarget: next.timesPerWeekTarget,
+      everyNDaysInterval: next.everyNDaysInterval,
+      recurrenceInterval: next.recurrenceInterval,
+      recurrenceDayOfMonth: next.recurrenceDayOfMonth,
+      recurrenceMonthOfYear: next.recurrenceMonthOfYear,
+      recurrenceMonthlyPattern: next.recurrenceMonthlyPattern,
+      recurrenceMonthlyOrdinal: next.recurrenceMonthlyOrdinal,
+      recurrenceMonthlyDayType: next.recurrenceMonthlyDayType,
+    });
   }
 
   protected selectReminderPreset(minutes: number): void {
@@ -604,25 +596,6 @@ export class HabitDialogComponent implements OnInit {
     this.stepper()?.next();
   }
 
-  protected isWeekdaySelected(bit: number): boolean {
-    return (this.weekdaysMask() & bit) !== 0;
-  }
-
-  protected toggleWeekday(bit: number): void {
-    const next = this.weekdaysMask() ^ bit;
-    if (next > 0) {
-      this.weekdaysMask.set(next);
-    }
-  }
-
-  protected isEveryNWeeksDaySelected(bit: number): boolean {
-    return (this.everyNWeeksMask() & bit) !== 0;
-  }
-
-  protected toggleEveryNWeeksDay(bit: number): void {
-    this.everyNWeeksMask.update((curr) => curr ^ bit);
-  }
-
   protected get preferredWindowsArray(): FormArray<
     FormGroup<{ startLocal: FormControl<Date | null>; endLocal: FormControl<Date | null> }>
   > {
@@ -707,10 +680,10 @@ export class HabitDialogComponent implements OnInit {
       cadenceType: v.cadenceType,
       weekdaysMask:
         v.cadenceType === 'SpecificWeekdays'
-          ? this.weekdaysMask()
+          ? (v.weekdaysMask ?? 127)
           : v.cadenceType === 'EveryNWeeks'
-            ? this.everyNWeeksMask() > 0
-              ? this.everyNWeeksMask()
+            ? (v.weekdaysMask ?? 0) > 0
+              ? v.weekdaysMask
               : null
             : 127,
       timesPerWeekTarget: v.cadenceType === 'TimesPerWeek' ? (v.timesPerWeekTarget ?? 3) : null,
@@ -721,13 +694,13 @@ export class HabitDialogComponent implements OnInit {
           : null,
       recurrenceDayOfMonth:
         (v.cadenceType === 'Monthly' || v.cadenceType === 'Yearly') &&
-        v.recurrenceMonthlyPattern === 'DayOfMonth'
+        (v.recurrenceMonthlyPattern ?? 'DayOfMonth') === 'DayOfMonth'
           ? v.recurrenceDayOfMonth
           : null,
       recurrenceMonthOfYear: v.cadenceType === 'Yearly' ? v.recurrenceMonthOfYear : null,
       recurrenceMonthlyPattern:
         v.cadenceType === 'Monthly' || v.cadenceType === 'Yearly'
-          ? v.recurrenceMonthlyPattern
+          ? (v.recurrenceMonthlyPattern ?? 'DayOfMonth')
           : null,
       recurrenceMonthlyOrdinal:
         (v.cadenceType === 'Monthly' || v.cadenceType === 'Yearly') &&

@@ -1,0 +1,168 @@
+<div class="recurrence-picker-root" [attr.data-testid]="testIdPrefix() + '-picker'">
+  <mat-form-field appearance="outline" class="full-field">
+    <mat-label>{{ label() }}</mat-label>
+    <mat-select
+      [value]="selectedPreset()"
+      (selectionChange)="onPresetSelected($event.value)"
+      [attr.data-testid]="selectTestId()"
+    >
+      <mat-select-trigger>{{ triggerLabel() }}</mat-select-trigger>
+      @for (opt of presetOptions(); track opt.key) {
+        <mat-option [value]="opt.key">{{ opt.label }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+
+  @if (selectedPreset() === 'times_per_week') {
+    <mat-form-field appearance="outline" class="compact-num">
+      <mat-label>Times per week (1-7)</mat-label>
+      <input
+        matInput
+        type="number"
+        min="1"
+        max="7"
+        [ngModel]="value().timesPerWeekTarget ?? 3"
+        [ngModelOptions]="{ standalone: true }"
+        (ngModelChange)="onTimesPerWeekChanged($event)"
+        data-testid="habit-times-per-week-input"
+      />
+    </mat-form-field>
+  }
+
+  @if (selectedPreset() === 'custom') {
+    <div class="custom-panel" [attr.data-testid]="testIdPrefix() + '-custom-panel'">
+      <div class="custom-header">
+        <mat-icon aria-hidden="true">tune</mat-icon>
+        <span>Custom recurrence</span>
+      </div>
+
+      <div class="repeat-every-row">
+        <span class="row-label">Repeat every</span>
+        <mat-form-field appearance="outline" class="interval-input-field">
+          <mat-label>Every</mat-label>
+          <input
+            matInput
+            type="number"
+            min="1"
+            [max]="customMaxInterval()"
+            [ngModel]="customFields().interval"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="onCustomIntervalChanged($event)"
+            [attr.data-testid]="testIdPrefix() + '-interval-input'"
+          />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="unit-select-field">
+          <mat-label>Unit</mat-label>
+          <mat-select
+            [value]="customFields().unit"
+            (selectionChange)="onCustomUnitChanged($event.value)"
+            [attr.data-testid]="testIdPrefix() + '-unit-select'"
+          >
+            @for (u of unitOptions(); track u.value) {
+              <mat-option [value]="u.value">{{ u.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+
+      @if (customFields().unit === 'week') {
+        <div class="weekday-row" role="group" aria-label="Repeat on days of week">
+          <span class="row-label">Repeat on</span>
+          <div class="weekday-pills">
+            @for (day of weekdays; track day.jsDay) {
+              <button
+                type="button"
+                class="weekday-pill"
+                [class.selected]="isWeekdaySelected(day.bit)"
+                [attr.aria-label]="day.full"
+                [attr.aria-pressed]="isWeekdaySelected(day.bit)"
+                [matTooltip]="day.full"
+                [attr.data-testid]="testIdPrefix() + '-weekday-' + day.jsDay"
+                (click)="toggleWeekday(day.bit)"
+              >
+                {{ day.initial }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      @if (customFields().unit === 'month' || customFields().unit === 'year') {
+        <div class="monthly-sub-group">
+          @if (customFields().unit === 'year') {
+            <mat-form-field appearance="outline" class="full-field">
+              <mat-label>Month</mat-label>
+              <mat-select
+                [value]="customFields().monthOfYear"
+                (selectionChange)="onCustomMonthOfYearChanged($event.value)"
+                data-testid="habit-month-of-year-select"
+              >
+                @for (m of monthOptions; track m.value) {
+                  <mat-option [value]="m.value">{{ m.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          <mat-form-field appearance="outline" class="full-field">
+            <mat-label>{{ customFields().unit === 'year' ? 'Yearly on' : 'Monthly on' }}</mat-label>
+            <mat-select
+              [value]="monthlySubChoice()"
+              (selectionChange)="onMonthlySubSelected($event.value)"
+              data-testid="habit-monthly-pattern-select"
+            >
+              @for (opt of monthlySubOptions(); track opt.key) {
+                <mat-option [value]="opt.key">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          @if (monthlySubChoice() === 'custom_day') {
+            <mat-form-field appearance="outline" class="compact-num">
+              <mat-label>Day of month (1-31)</mat-label>
+              <input
+                matInput
+                type="number"
+                min="1"
+                max="31"
+                [ngModel]="customFields().dayOfMonth"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="onCustomDayOfMonthChanged($event)"
+                data-testid="habit-day-of-month-input"
+              />
+            </mat-form-field>
+          } @else if (monthlySubChoice() === 'custom_weekday') {
+            <div class="two-col-row">
+              <mat-form-field appearance="outline">
+                <mat-label>Week</mat-label>
+                <mat-select
+                  [value]="customFields().monthlyOrdinal"
+                  (selectionChange)="onCustomOrdinalChanged($event.value)"
+                  data-testid="habit-monthly-ordinal-select"
+                >
+                  @for (ord of monthlyOrdinalOptions; track ord.value) {
+                    <mat-option [value]="ord.value">{{ ord.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>Day</mat-label>
+                <mat-select
+                  [value]="customFields().monthlyDayType"
+                  (selectionChange)="onCustomDayTypeChanged($event.value)"
+                  data-testid="habit-monthly-day-type-select"
+                >
+                  @for (dt of monthlyDayTypeOptions; track dt.value) {
+                    <mat-option [value]="dt.value">{{ dt.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+</div>

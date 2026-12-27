@@ -315,6 +315,11 @@ public static class HabitRecurrenceHelper
             case HabitCadenceType.SpecificWeekdays:
             {
                 var mask = spec.WeekdaysMask ?? CoachWeekdayMask.AllDays;
+                if (mask == CoachWeekdayMask.Weekdays)
+                {
+                    return "Every weekday (Mon - Fri)";
+                }
+
                 var days = FormatWeekdayMask(mask);
                 return days.Length > 0 ? $"Weekly on {days}" : "Weekly";
             }

@@ -7,6 +7,24 @@ import {
   RecurrenceMonthlyPattern,
 } from '../models/coach.models';
 
+export const COACH_WEEKDAYS_MASK = 31;
+
+export const COACH_SUNDAY_FIRST_WEEKDAYS: readonly {
+  readonly jsDay: number;
+  readonly bit: number;
+  readonly initial: string;
+  readonly short: string;
+  readonly full: string;
+}[] = [
+  { jsDay: 0, bit: 1 << 6, initial: 'S', short: 'Sun', full: 'Sunday' },
+  { jsDay: 1, bit: 1 << 0, initial: 'M', short: 'Mon', full: 'Monday' },
+  { jsDay: 2, bit: 1 << 1, initial: 'T', short: 'Tue', full: 'Tuesday' },
+  { jsDay: 3, bit: 1 << 2, initial: 'W', short: 'Wed', full: 'Wednesday' },
+  { jsDay: 4, bit: 1 << 3, initial: 'T', short: 'Thu', full: 'Thursday' },
+  { jsDay: 5, bit: 1 << 4, initial: 'F', short: 'Fri', full: 'Friday' },
+  { jsDay: 6, bit: 1 << 5, initial: 'S', short: 'Sat', full: 'Saturday' },
+];
+
 export const HABIT_CADENCE_OPTIONS: readonly {
   readonly value: HabitCadenceType;
   readonly label: string;
@@ -428,7 +446,11 @@ export function formatHabitCadence(spec: HabitRecurrenceSpec): string {
       return 'Daily';
 
     case 'SpecificWeekdays': {
-      const days = formatCoachWeekdayMask(spec.weekdaysMask ?? 127);
+      const mask = spec.weekdaysMask ?? 127;
+      if (mask === COACH_WEEKDAYS_MASK) {
+        return 'Every weekday (Mon - Fri)';
+      }
+      const days = formatCoachWeekdayMask(mask);
       return days ? `Weekly on ${days}` : 'Weekly';
     }
 

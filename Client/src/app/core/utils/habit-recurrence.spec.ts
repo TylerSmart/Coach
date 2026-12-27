@@ -74,4 +74,22 @@ describe('habit-recurrence', () => {
     expect(isHabitScheduledOnDate(feb29, new Date(2025, 1, 28))).toBe(true);
     expect(isHabitScheduledOnDate(feb29, new Date(2028, 1, 29))).toBe(true);
   });
+
+  it('formats Every weekday (Mon - Fri) and single weekday schedules accurately', () => {
+    expect(
+      formatHabitCadence({
+        cadenceType: 'SpecificWeekdays',
+        weekdaysMask: 31,
+        startDate: '2026-12-21',
+      }),
+    ).toBe('Every weekday (Mon - Fri)');
+
+    expect(
+      formatHabitCadence({
+        cadenceType: 'SpecificWeekdays',
+        weekdaysMask: 2, // Tue in Coach mask
+        startDate: '2026-12-22',
+      }),
+    ).toBe('Weekly on Tue');
+  });
 });

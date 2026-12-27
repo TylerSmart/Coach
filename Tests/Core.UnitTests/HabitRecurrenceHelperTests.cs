@@ -320,4 +320,76 @@ public sealed class HabitRecurrenceHelperTests
             HabitRecurrenceHelper.FormatCadenceLabel(yearEnd)
         );
     }
+
+    [TestMethod]
+    public void SpecificWeekdays_EveryWeekdayAndSingleWeekday_AndFourthVsLastSunday()
+    {
+        var start = new DateOnly(2026, 12, 21); // Monday
+
+        // Every weekday (Mon - Fri = 31)
+        var weekdays = BaseSpec(
+            HabitCadenceType.SpecificWeekdays,
+            start,
+            weekdaysMask: CoachWeekdayMask.Weekdays
+        );
+        Assert.AreEqual(
+            "Every weekday (Mon - Fri)",
+            HabitRecurrenceHelper.FormatCadenceLabel(weekdays)
+        );
+        Assert.IsTrue(
+            HabitRecurrenceHelper.IsScheduledOnDate(weekdays, new DateOnly(2026, 12, 25))
+        ); // Fri
+        Assert.IsFalse(
+            HabitRecurrenceHelper.IsScheduledOnDate(weekdays, new DateOnly(2026, 12, 26))
+        ); // Sat
+        Assert.IsFalse(
+            HabitRecurrenceHelper.IsScheduledOnDate(weekdays, new DateOnly(2026, 12, 27))
+        ); // Sun
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 28),
+            HabitRecurrenceHelper.GetNextScheduledDate(weekdays, new DateOnly(2026, 12, 26))
+        );
+
+        // Single weekday (Tue)
+        var tuesdayOnly = BaseSpec(
+            HabitCadenceType.SpecificWeekdays,
+            start,
+            weekdaysMask: CoachWeekdayMask.Tuesday
+        );
+        Assert.AreEqual("Weekly on Tue", HabitRecurrenceHelper.FormatCadenceLabel(tuesdayOnly));
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 22),
+            HabitRecurrenceHelper.GetNextScheduledDate(tuesdayOnly, start)
+        );
+
+        // 4th Sunday vs Last Sunday in Jan 2027 (Sundays: 3, 10, 17, 24, 31)
+        var fourthSunday = BaseSpec(
+            HabitCadenceType.Monthly,
+            new DateOnly(2027, 1, 1),
+            recurrenceInterval: 1,
+            monthlyPattern: RecurrenceMonthlyPattern.OrdinalWeekday,
+            monthlyOrdinal: RecurrenceMonthlyOrdinal.Fourth,
+            monthlyDayType: RecurrenceMonthlyDayType.Sunday
+        );
+        var lastSunday = BaseSpec(
+            HabitCadenceType.Monthly,
+            new DateOnly(2027, 1, 1),
+            recurrenceInterval: 1,
+            monthlyPattern: RecurrenceMonthlyPattern.OrdinalWeekday,
+            monthlyOrdinal: RecurrenceMonthlyOrdinal.Last,
+            monthlyDayType: RecurrenceMonthlyDayType.Sunday
+        );
+        Assert.IsTrue(
+            HabitRecurrenceHelper.IsScheduledOnDate(fourthSunday, new DateOnly(2027, 1, 24))
+        );
+        Assert.IsFalse(
+            HabitRecurrenceHelper.IsScheduledOnDate(fourthSunday, new DateOnly(2027, 1, 31))
+        );
+        Assert.IsTrue(
+            HabitRecurrenceHelper.IsScheduledOnDate(lastSunday, new DateOnly(2027, 1, 31))
+        );
+        Assert.IsFalse(
+            HabitRecurrenceHelper.IsScheduledOnDate(lastSunday, new DateOnly(2027, 1, 24))
+        );
+    }
 }
