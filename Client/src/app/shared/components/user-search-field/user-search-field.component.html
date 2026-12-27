@@ -1,0 +1,84 @@
+<mat-form-field
+  [appearance]="appearance()"
+  [subscriptSizing]="subscriptSizing()"
+  floatLabel="always"
+  class="user-search-form-field"
+  [class.compact-mat-field]="compact()"
+>
+  <mat-label>{{ label() }}</mat-label>
+  <input
+    matInput
+    #inputRef
+    #autoTrigger="matAutocompleteTrigger"
+    type="text"
+    autocomplete="off"
+    [value]="searchInputText()"
+    [placeholder]="placeholder()"
+    [required]="required()"
+    [disabled]="disabled()"
+    [attr.aria-label]="ariaLabel() || null"
+    [attr.data-testid]="inputTestId() || null"
+    [matAutocomplete]="userAuto"
+    [errorStateMatcher]="errorStateMatcher"
+    (keydown.arrowdown)="onInputKeydownArrowDown()"
+    (input)="onInput($event)"
+    (blur)="onBlur()"
+  />
+
+  <div matSuffix class="user-search-suffix">
+    @if (isLoading()) {
+      <mat-progress-spinner
+        mode="indeterminate"
+        diameter="16"
+        aria-label="Searching users"
+      ></mat-progress-spinner>
+    } @else if (searchInputText() && !disabled()) {
+      <button
+        mat-icon-button
+        type="button"
+        class="user-search-clear-btn"
+        aria-label="Clear search"
+        (click)="clearInput($event)"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
+    }
+  </div>
+
+  @if (showError() && errorMessage()) {
+    <mat-error>{{ errorMessage() }}</mat-error>
+  }
+  @if (hint()) {
+    <mat-hint>{{ hint() }}</mat-hint>
+  }
+</mat-form-field>
+
+<mat-autocomplete
+  #userAuto="matAutocomplete"
+  [displayWith]="displayUser"
+  (optionSelected)="onOptionSelected($event)"
+>
+  @if (isLoading() && filteredOptions().length === 0) {
+    <mat-option disabled class="user-search-status">Searching people...</mat-option>
+  }
+
+  @for (user of filteredOptions(); track user.id) {
+    <mat-option [value]="user" [attr.data-testid]="'user-search-option-' + user.username">
+      <div class="user-option-row">
+        <span class="user-option-avatar" aria-hidden="true">
+          {{ user.username.charAt(0).toUpperCase() }}
+        </span>
+        <div class="user-option-text">
+          <span class="user-option-name">{{ user.username }}</span>
+          <span class="user-option-email">{{ user.email }}</span>
+        </div>
+      </div>
+    </mat-option>
+  }
+
+  @if (!isLoading() && hasSearched() && filteredOptions().length === 0) {
+    <mat-option disabled class="user-search-status" data-testid="user-search-empty">
+      {{ emptyMessage() }}
+    </mat-option>
+  }
+</mat-autocomplete>

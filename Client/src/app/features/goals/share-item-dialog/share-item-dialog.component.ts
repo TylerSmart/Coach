@@ -18,6 +18,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { catchError, of } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
+import { UserDirectoryEntryDto } from '../../../core/models/account.models';
 import {
   CollaboratorSuggestionDto,
   HabitSharingMode,
@@ -27,6 +28,7 @@ import {
   SharedMemberDto,
 } from '../../../core/models/coach.models';
 import { SharingService } from '../../../core/services/sharing/sharing.service';
+import { UserSearchFieldComponent } from '../../../shared/components/user-search-field/user-search-field.component';
 
 export interface ShareItemDialogData {
   itemType: SharedItemType;
@@ -49,6 +51,7 @@ export interface ShareItemDialogData {
     MatInputModule,
     MatProgressSpinnerModule,
     MatSelectModule,
+    UserSearchFieldComponent,
   ],
   templateUrl: './share-item-dialog.component.html',
   styleUrl: './share-item-dialog.component.scss',
@@ -84,6 +87,28 @@ export class ShareItemDialogComponent implements OnInit {
     }
     return this.suggestions().filter((s) => !existingIds.has(s.userId));
   });
+
+  protected readonly excludedUserIds = computed<readonly string[]>(() => {
+    const info = this.membersInfo();
+    if (!info) {
+      return [];
+    }
+    const ids = [info.ownerUserId];
+    for (const m of info.members) {
+      if (m.status !== 'Declined') {
+        ids.push(m.userId);
+      }
+    }
+    return ids;
+  });
+
+  protected readonly priorityCollaborators = computed<readonly UserDirectoryEntryDto[]>(() =>
+    this.availableSuggestions().map((s) => ({
+      id: s.userId,
+      username: s.username,
+      email: s.email,
+    })),
+  );
 
   protected readonly inviteForm = this.fb.nonNullable.group({
     identifier: ['', [Validators.required, Validators.maxLength(256)]],

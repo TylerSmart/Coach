@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { firstValueFrom } from 'rxjs';
-import { AccountDto } from '../../models/account.models';
+import { AccountDto, UserDirectoryEntryDto } from '../../models/account.models';
 import { AuthResponse } from '../../models/auth.models';
 import { AccountService } from './account.service';
 
@@ -113,5 +113,38 @@ describe('AccountService', () => {
         width: '720px',
       }),
     );
+  });
+
+  it('searches user directory with empty query via GET /api/account/directory', async () => {
+    const expected: UserDirectoryEntryDto[] = [
+      { id: 'u-2', username: 'bob', email: 'bob@example.com' },
+    ];
+
+    const promise = firstValueFrom(service.searchUsers());
+    const req = httpMock.expectOne('/api/account/directory');
+    expect(req.request.method).toBe('GET');
+    expect(req.request.params.keys()).toEqual([]);
+    req.flush(expected);
+
+    await expect(promise).resolves.toEqual(expected);
+  });
+
+  it('searches user directory with query, limit, and includeSelf params', async () => {
+    const expected: UserDirectoryEntryDto[] = [
+      { id: 'u-1', username: 'alice', email: 'alice@example.com' },
+    ];
+
+    const promise = firstValueFrom(service.searchUsers('  ali  ', { limit: 5, includeSelf: true }));
+    const req = httpMock.expectOne(
+      (r) =>
+        r.url === '/api/account/directory' &&
+        r.params.get('q') === 'ali' &&
+        r.params.get('limit') === '5' &&
+        r.params.get('includeSelf') === 'true',
+    );
+    expect(req.request.method).toBe('GET');
+    req.flush(expected);
+
+    await expect(promise).resolves.toEqual(expected);
   });
 });

@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { Observable } from 'rxjs';
@@ -8,6 +8,7 @@ import {
   AccountDto,
   ChangePasswordRequest,
   UpdateProfileRequest,
+  UserDirectoryEntryDto,
 } from '../../models/account.models';
 import { AuthResponse } from '../../models/auth.models';
 
@@ -29,6 +30,26 @@ export class AccountService {
 
   changePassword(request: ChangePasswordRequest): Observable<AuthResponse> {
     return this.http.put<AuthResponse>(apiUrl('/account/password'), request);
+  }
+
+  searchUsers(
+    query = '',
+    options?: { limit?: number; includeSelf?: boolean },
+  ): Observable<readonly UserDirectoryEntryDto[]> {
+    let params = new HttpParams();
+    const trimmed = query.trim();
+    if (trimmed.length > 0) {
+      params = params.set('q', trimmed);
+    }
+    if (options?.limit !== undefined) {
+      params = params.set('limit', String(options.limit));
+    }
+    if (options?.includeSelf) {
+      params = params.set('includeSelf', 'true');
+    }
+    return this.http.get<readonly UserDirectoryEntryDto[]>(apiUrl('/account/directory'), {
+      params,
+    });
   }
 
   async openAccountSettingsDialog(

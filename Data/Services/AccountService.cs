@@ -242,6 +242,53 @@ public sealed class AccountService(
         return serialized;
     }
 
+    public async Task<IReadOnlyList<UserDirectoryEntryDto>> SearchUsersAsync(
+        Guid currentUserId,
+        string? query = null,
+        int limit = 10,
+        bool includeSelf = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var clampedLimit = Math.Clamp(limit, 1, 25);
+        var trimmed = (query ?? string.Empty).Trim();
+        if (trimmed.Length > 256)
+        {
+            trimmed = trimmed[..256];
+        }
+
+        IQueryable<Entities.User> usersQuery = dbContext.Users.AsNoTracking();
+        if (!includeSelf)
+        {
+            usersQuery = usersQuery.Where(u => u.Id != currentUserId);
+        }
+
+        if (trimmed.Length > 0)
+        {
+            var normalized = trimmed.ToUpperInvariant();
+            usersQuery = usersQuery.Where(u =>
+                u.NormalizedUsername.Contains(normalized) || u.NormalizedEmail.Contains(normalized)
+            );
+
+            return await usersQuery
+                .OrderBy(u =>
+                    u.NormalizedUsername.StartsWith(normalized) ? 0
+                    : u.NormalizedEmail.StartsWith(normalized) ? 1
+                    : 2
+                )
+                .ThenBy(u => u.Username)
+                .Take(clampedLimit)
+                .Select(u => new UserDirectoryEntryDto(u.Id, u.Username, u.Email))
+                .ToListAsync(cancellationToken);
+        }
+
+        return await usersQuery
+            .OrderBy(u => u.Username)
+            .Take(clampedLimit)
+            .Select(u => new UserDirectoryEntryDto(u.Id, u.Username, u.Email))
+            .ToListAsync(cancellationToken);
+    }
+
     private AuthResponse CreateAuthResponse(
         Guid id,
         string email,

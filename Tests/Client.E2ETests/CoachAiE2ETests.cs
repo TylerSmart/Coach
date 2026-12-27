@@ -73,18 +73,42 @@ public sealed class CoachAiE2ETests : E2ETestBase
         await Page.GotoAsync($"{ServerUrl}/settings?tab=llm");
         var llmPanel = Page.GetByTestId("admin-llm-panel");
         await Expect(llmPanel).ToBeVisibleAsync();
-        await llmPanel.GetByTestId("llm-conn-name").FillAsync("Studio Ollama");
-        await llmPanel.GetByTestId("llm-conn-url").FillAsync("http://192.168.1.50:11434");
-        await llmPanel.GetByTestId("add-llm-conn-btn").ClickAsync();
-        await Expect(Page.GetByTestId("llm-conn-row-Studio Ollama")).ToBeVisibleAsync();
 
-        await llmPanel.GetByTestId("llm-model-name").FillAsync("qwen2.5:14b");
-        await llmPanel.GetByTestId("add-llm-model-btn").ClickAsync();
-        await Expect(llmPanel).ToContainTextAsync("qwen2.5:14b");
+        // Connections tab
+        await llmPanel.Locator(".mat-mdc-tab", new() { HasText = "Connections" }).ClickAsync();
+        await llmPanel.GetByTestId("add-connection-btn").ClickAsync();
+        var connDialog = Page.GetByTestId("connection-editor-form");
+        await Expect(connDialog).ToBeVisibleAsync();
+        await connDialog.GetByTestId("connection-form-name").FillAsync("Studio Ollama");
+        await connDialog
+            .GetByTestId("connection-form-base-url")
+            .FillAsync("http://192.168.1.50:11434");
+        await connDialog.GetByTestId("save-connection-btn").ClickAsync();
+        await Expect(connDialog).Not.ToBeVisibleAsync();
+        await Expect(llmPanel.GetByTestId("connection-cards-list"))
+            .ToContainTextAsync("Studio Ollama");
 
-        await llmPanel.GetByTestId("llm-profile-name").FillAsync("Deep Reasoning");
-        await llmPanel.GetByTestId("add-llm-profile-btn").ClickAsync();
-        await Expect(llmPanel).ToContainTextAsync("Deep Reasoning");
+        // Models tab
+        await llmPanel.Locator(".mat-mdc-tab", new() { HasText = "Models" }).ClickAsync();
+        await llmPanel.GetByTestId("add-model-config-btn").ClickAsync();
+        var modelDialog = Page.GetByTestId("model-config-editor-form");
+        await Expect(modelDialog).ToBeVisibleAsync();
+        await modelDialog.GetByTestId("model-config-model").FillAsync("qwen2.5:14b");
+        await modelDialog.GetByTestId("save-model-config-btn").ClickAsync();
+        await Expect(modelDialog).Not.ToBeVisibleAsync();
+        await Expect(llmPanel.GetByTestId("model-config-cards-list"))
+            .ToContainTextAsync("qwen2.5:14b");
+
+        // Profiles tab
+        await llmPanel.Locator(".mat-mdc-tab", new() { HasText = "Profiles" }).ClickAsync();
+        await llmPanel.GetByTestId("add-profile-btn").ClickAsync();
+        var profileDialog = Page.GetByTestId("profile-editor-form");
+        await Expect(profileDialog).ToBeVisibleAsync();
+        await profileDialog.GetByTestId("profile-form-name").FillAsync("Deep Reasoning");
+        await profileDialog.GetByTestId("save-profile-btn").ClickAsync();
+        await Expect(profileDialog).Not.ToBeVisibleAsync();
+        await Expect(llmPanel.GetByTestId("profile-cards-list"))
+            .ToContainTextAsync("Deep Reasoning");
         await CaptureVisualQaAsync("05-admin-llm-settings-desktop-light");
 
         // 6. Verify Dark mode & 360px Mobile zero-overflow on /coach

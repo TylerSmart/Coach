@@ -2,11 +2,13 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { of } from 'rxjs';
+import { AccountService } from '../../../core/services/account/account.service';
 import { SharingService } from '../../../core/services/sharing/sharing.service';
 import { ShareItemDialogComponent } from './share-item-dialog.component';
 
 describe('ShareItemDialogComponent', () => {
   let fixture: ComponentFixture<ShareItemDialogComponent>;
+  let mockAccountService: { searchUsers: ReturnType<typeof vi.fn> };
   let mockSharingService: {
     getGoalMembers: ReturnType<typeof vi.fn>;
     getHabitMembers: ReturnType<typeof vi.fn>;
@@ -57,9 +59,19 @@ describe('ShareItemDialogComponent', () => {
       updateHabitSharingMode: vi.fn(),
     };
 
+    mockAccountService = {
+      searchUsers: vi.fn().mockReturnValue(
+        of([
+          { id: 'u-bob', username: 'bob', email: 'bob@example.com' },
+          { id: 'u-carol', username: 'carol', email: 'carol@example.com' },
+        ]),
+      ),
+    };
+
     await TestBed.configureTestingModule({
       imports: [ShareItemDialogComponent],
       providers: [
+        { provide: AccountService, useValue: mockAccountService },
         { provide: SharingService, useValue: mockSharingService },
         { provide: MatDialogRef, useValue: { close: vi.fn() } },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
@@ -94,6 +106,41 @@ describe('ShareItemDialogComponent', () => {
 
     expect(mockSharingService.inviteToGoal).toHaveBeenCalledWith('g-1', {
       identifier: 'bob',
+      role: 'Collaborator',
+      includeLinkedHabits: false,
+    });
+  });
+
+  it('populates directory matches while typing and invites selected user', async () => {
+    const input = fixture.nativeElement.querySelector(
+      '[data-testid="share-identifier-input"]',
+    ) as HTMLInputElement;
+    input.value = 'car';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    fixture.detectChanges();
+
+    expect(mockAccountService.searchUsers).toHaveBeenCalledWith('car', {
+      limit: 11,
+      includeSelf: false,
+    });
+
+    const carolOpt = document.querySelector(
+      '[data-testid="user-search-option-carol"]',
+    ) as HTMLElement | null;
+    expect(carolOpt).not.toBeNull();
+    carolOpt!.click();
+    fixture.detectChanges();
+
+    const submitBtn = fixture.nativeElement.querySelector(
+      '[data-testid="share-invite-submit-btn"]',
+    ) as HTMLButtonElement;
+    submitBtn.click();
+
+    expect(mockSharingService.inviteToGoal).toHaveBeenCalledWith('g-1', {
+      identifier: 'carol',
       role: 'Collaborator',
       includeLinkedHabits: false,
     });

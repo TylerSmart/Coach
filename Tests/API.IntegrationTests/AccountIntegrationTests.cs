@@ -297,6 +297,99 @@ public sealed class AccountIntegrationTests
         Assert.AreEqual(HttpStatusCode.BadRequest, oversizedResp.StatusCode);
     }
 
+    [TestMethod]
+    public async Task SearchUserDirectory_WhenUnauthenticated_ReturnsUnauthorized()
+    {
+        var response = await _client.GetAsync("/api/account/directory");
+        Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task SearchUserDirectory_SupportsEmptyPrefixSubstringLimitAndIncludeSelf()
+    {
+        using var anonClient = _factory.CreateClient();
+        var usersToSeed = new[]
+        {
+            ("zoe_sub_al@example.com", "zoe_al"),
+            ("al_prefix@example.com", "mike_ep"),
+            ("mid_charlie@example.com", "charlie_mid"),
+            ("alice@example.com", "alice"),
+            ("alberto@example.com", "alberto"),
+            ("dev@al-team.org", "dev_team"),
+        };
+
+        foreach (var (email, username) in usersToSeed)
+        {
+            var reg = await anonClient.PostAsJsonAsync(
+                "/api/auth/register",
+                new RegisterRequest(email, username, "Password123!")
+            );
+            Assert.AreEqual(HttpStatusCode.OK, reg.StatusCode);
+        }
+
+        var caller = await RegisterAndAuthorizeAsync(
+            "caller_al@example.com",
+            "caller_al",
+            "Password123!"
+        );
+
+        // Empty query excludes caller by default and returns users ordered by username
+        var defaultResults = await _client.GetFromJsonAsync<List<UserDirectoryEntryDto>>(
+            "/api/account/directory"
+        );
+        Assert.IsNotNull(defaultResults);
+        Assert.IsFalse(defaultResults.Any(u => u.Id == caller.Id));
+        CollectionAssert.AreEqual(
+            new[] { "alberto", "alice", "charlie_mid", "dev_team", "mike_ep", "zoe_al" },
+            defaultResults.Select(u => u.Username).ToList()
+        );
+
+        // includeSelf=true includes the caller
+        var withSelf = await _client.GetFromJsonAsync<List<UserDirectoryEntryDto>>(
+            "/api/account/directory?includeSelf=true"
+        );
+        Assert.IsNotNull(withSelf);
+        Assert.IsTrue(withSelf.Any(u => u.Id == caller.Id));
+
+        // Partial case-insensitive search ranks username prefix before email prefix before substring
+        var ranked = await _client.GetFromJsonAsync<List<UserDirectoryEntryDto>>(
+            "/api/account/directory?q=AL&includeSelf=true"
+        );
+        Assert.IsNotNull(ranked);
+        CollectionAssert.AreEqual(
+            new[] { "alberto", "alice", "mike_ep", "caller_al", "dev_team", "zoe_al" },
+            ranked.Select(u => u.Username).ToList()
+        );
+
+        // Email-only substring match
+        var emailMatch = await _client.GetFromJsonAsync<List<UserDirectoryEntryDto>>(
+            "/api/account/directory?q=al-team.org"
+        );
+        Assert.IsNotNull(emailMatch);
+        Assert.HasCount(1, emailMatch);
+        Assert.AreEqual("dev_team", emailMatch[0].Username);
+
+        // limit=1 clamps to 1 item; limit=999 clamps safely and returns all matching items
+        var single = await _client.GetFromJsonAsync<List<UserDirectoryEntryDto>>(
+            "/api/account/directory?limit=1"
+        );
+        Assert.IsNotNull(single);
+        Assert.HasCount(1, single);
+
+        var largeLimit = await _client.GetFromJsonAsync<List<UserDirectoryEntryDto>>(
+            "/api/account/directory?limit=999"
+        );
+        Assert.IsNotNull(largeLimit);
+        Assert.HasCount(6, largeLimit);
+
+        // Non-matching query returns empty list
+        var none = await _client.GetFromJsonAsync<List<UserDirectoryEntryDto>>(
+            "/api/account/directory?q=zzz_no_such_user"
+        );
+        Assert.IsNotNull(none);
+        Assert.IsEmpty(none);
+    }
+
     private async Task<AuthResponse> RegisterAndAuthorizeAsync(
         string email,
         string username,

@@ -208,4 +208,30 @@ public sealed class AccountController(IAccountService accountService) : Controll
             );
         }
     }
+
+    [HttpGet("directory")]
+    [ProducesResponseType(typeof(IReadOnlyList<UserDirectoryEntryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> SearchUserDirectory(
+        [FromQuery] string? q = null,
+        [FromQuery] int limit = 10,
+        [FromQuery] bool includeSelf = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var userId = TryGetCurrentUserId();
+        if (userId is null)
+        {
+            return Unauthorized();
+        }
+
+        var results = await accountService.SearchUsersAsync(
+            userId.Value,
+            q,
+            limit,
+            includeSelf,
+            cancellationToken
+        );
+        return Ok(results);
+    }
 }

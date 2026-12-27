@@ -19,3 +19,9 @@ export interface ChangePasswordRequest {
   currentPassword?: string | null;
   newPassword: string;
 }
+
+export interface UserDirectoryEntryDto {
+  id: string;
+  username: string;
+  email: string;
+}

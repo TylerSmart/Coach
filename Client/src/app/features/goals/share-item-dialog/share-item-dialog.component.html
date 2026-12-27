@@ -72,20 +72,24 @@
           <h3 class="section-title">Invite a collaborator or viewer</h3>
           <form [formGroup]="inviteForm" (ngSubmit)="sendInvite()" class="invite-form">
             <div class="invite-row">
-              <mat-form-field appearance="outline" class="identifier-field">
-                <mat-label>Username or email</mat-label>
-                <input
-                  matInput
-                  formControlName="identifier"
-                  placeholder="Enter exact username or email"
-                  data-testid="share-identifier-input"
-                />
-                @if (inviteForm.controls.identifier.hasError('required')) {
-                  <mat-error>Enter a username or email</mat-error>
-                }
-              </mat-form-field>
+              <app-user-search-field
+                class="identifier-field"
+                label="Username or email"
+                placeholder="Search by username or email..."
+                formControlName="identifier"
+                subscriptSizing="dynamic"
+                [excludeUserIds]="excludedUserIds()"
+                [priorityUsers]="priorityCollaborators()"
+                [required]="true"
+                [showError]="
+                  inviteForm.controls.identifier.hasError('required') &&
+                  inviteForm.controls.identifier.touched
+                "
+                errorMessage="Enter a username or email"
+                inputTestId="share-identifier-input"
+              />
 
-              <mat-form-field appearance="outline" class="role-field">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="role-field">
                 <mat-label>Role</mat-label>
                 <mat-select formControlName="role" data-testid="share-role-select">
                   <mat-option value="Collaborator">Collaborator</mat-option>

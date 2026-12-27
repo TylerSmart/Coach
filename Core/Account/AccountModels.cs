@@ -27,3 +27,5 @@ public sealed record ChangePasswordRequest(
 );
 
 public sealed record UpdateThemeSettingsRequest(JsonElement Settings);
+
+public sealed record UserDirectoryEntryDto(Guid Id, string Username, string Email);

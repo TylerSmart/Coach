@@ -232,4 +232,55 @@ public sealed class CoachSharingE2ETests : E2ETestBase
         );
         Assert.IsFalse(dialogOverflow, "Share dialog overflowed horizontally at 360px.");
     }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task ShareDialog_LiveUserSearch_PopulatesMatchesAndInvitesSelectedUser()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        var ownerUser = $"srch_own_{suffix}";
+        var targetUser = $"srch_tgt_{suffix}";
+        var targetEmail = $"find_{suffix}@example.com";
+
+        await Page.SetViewportSizeAsync(1280, 800);
+        await RegisterAndLoginOnPageAsync(Page, ServerUrl, ownerUser, $"{ownerUser}@example.com");
+
+        var (_, targetPage) = await CreateIsolatedPageAsync("target");
+        await RegisterAndLoginOnPageAsync(targetPage, ServerUrl, targetUser, targetEmail);
+
+        await Page.Locator("nav.desktop-nav a[routerlink='/goals']").ClickAsync();
+        await Page.GetByTestId("create-goal-btn").ClickAsync();
+        var goalDialog = Page.Locator("app-goal-dialog");
+        await goalDialog.Locator("input[formcontrolname='title']").FillAsync("Searchable Goal");
+        await goalDialog.GetByTestId("goal-submit-btn").ClickAsync();
+        await Expect(goalDialog).Not.ToBeVisibleAsync();
+
+        var goalCard = Page.Locator("mat-card.goal-card", new() { HasText = "Searchable Goal" });
+        await goalCard.Locator("button[aria-label='Share goal']").ClickAsync();
+        var shareDialog = Page.Locator("app-share-item-dialog");
+        await Expect(shareDialog).ToBeVisibleAsync();
+
+        var searchInput = shareDialog.GetByTestId("share-identifier-input");
+        await searchInput.ClickAsync();
+        await searchInput.FillAsync($"find_{suffix}");
+
+        var option = Page.GetByTestId($"user-search-option-{targetUser}");
+        await Expect(option).ToBeVisibleAsync();
+        await option.ClickAsync();
+        await Expect(searchInput).ToHaveValueAsync(targetUser);
+
+        await shareDialog.GetByTestId("share-invite-submit-btn").ClickAsync();
+        await Expect(shareDialog).ToContainTextAsync(targetUser);
+
+        // Non-matching query shows empty message
+        await searchInput.FillAsync($"zzz_missing_{suffix}");
+        await Expect(Page.GetByTestId("user-search-empty")).ToBeVisibleAsync();
+
+        // Mobile 360px overflow check
+        await Page.SetViewportSizeAsync(360, 800);
+        var dialogOverflow = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(dialogOverflow, "Share dialog overflowed horizontally at 360px.");
+    }
 }
