@@ -233,6 +233,29 @@ internal static class CoachServiceHelpers
         return cleaned.Count == 0 ? null : JsonSerializer.Serialize(cleaned);
     }
 
+    internal static IReadOnlyList<HabitLog> SelectLogsForHabit(
+        Habit habit,
+        Guid viewingUserId,
+        ShareAccessRole accessRole,
+        IReadOnlyList<HabitLog> allHabitLogs
+    )
+    {
+        if (habit.SharingMode == HabitSharingMode.SharedCompletion)
+        {
+            return allHabitLogs
+                .GroupBy(l => l.LocalDate)
+                .Select(g =>
+                    g.OrderByDescending(l => l.UserId == habit.UserId)
+                        .ThenByDescending(l => l.ModifiedAt)
+                        .First()
+                )
+                .ToList();
+        }
+
+        var targetUserId = accessRole == ShareAccessRole.Viewer ? habit.UserId : viewingUserId;
+        return allHabitLogs.Where(l => l.UserId == targetUserId).ToList();
+    }
+
     internal static HabitLogDto MapLogDto(HabitLog log) =>
         new(
             log.Id,
@@ -245,7 +268,9 @@ internal static class CoachServiceHelpers
             log.Note,
             log.CompletedAtUtc,
             log.ClientMutationId,
-            log.ModifiedAt
+            log.ModifiedAt,
+            log.LoggedByUserId ?? log.UserId,
+            log.LoggedByUser?.Username ?? log.User?.Username
         );
 
     internal static HabitAdherenceSnapshotDto EvaluateHabitSnapshot(
@@ -293,22 +318,32 @@ internal static class CoachServiceHelpers
         Habit habit,
         IReadOnlyList<HabitLog> logs,
         IReadOnlyList<VacationPass> passes,
-        DateOnly referenceDate
+        DateOnly referenceDate,
+        ShareAccessRole accessRole = ShareAccessRole.Owner,
+        string? ownerUsername = null,
+        IReadOnlyList<SharedMemberDto>? sharedMembers = null,
+        IReadOnlyList<HabitParticipantStatusDto>? participantStatuses = null,
+        bool hideGoalLink = false
     )
     {
         var adherence = EvaluateHabitSnapshot(habit, logs, passes, referenceDate);
         var preferredWindows = ResolvePreferredWindows(habit);
+        var isOwner = accessRole == ShareAccessRole.Owner;
+        var acceptedCount =
+            sharedMembers?.Count(m => m.Status == ShareStatus.Accepted)
+            ?? habit.Shares.Count(s => s.Status == ShareStatus.Accepted);
+        var isShared = acceptedCount > 0 || !isOwner;
         return new HabitDto(
             habit.Id,
-            habit.GoalId,
-            habit.Goal?.Title,
-            habit.LifeAreaId,
-            habit.LifeArea?.Name,
-            habit.LifeArea?.IconName,
-            habit.LifeArea?.ColorToken,
-            habit.RoutineStackId,
-            habit.RoutineStack?.Name,
-            habit.RoutineOrder,
+            hideGoalLink ? null : habit.GoalId,
+            hideGoalLink ? null : habit.Goal?.Title,
+            isOwner ? habit.LifeAreaId : null,
+            isOwner ? habit.LifeArea?.Name : null,
+            isOwner ? habit.LifeArea?.IconName : null,
+            isOwner ? habit.LifeArea?.ColorToken : null,
+            isOwner ? habit.RoutineStackId : null,
+            isOwner ? habit.RoutineStack?.Name : null,
+            isOwner ? habit.RoutineOrder : null,
             habit.Title,
             habit.Description,
             habit.Kind,
@@ -324,29 +359,40 @@ internal static class CoachServiceHelpers
             habit.MaxAllowedValue,
             habit.AutoCleanMode,
             habit.CueText,
-            habit.StackedAfterHabitId,
-            habit.StackedAfterHabit?.Title,
+            isOwner ? habit.StackedAfterHabitId : null,
+            isOwner ? habit.StackedAfterHabit?.Title : null,
             habit.IfThenPlan,
             habit.WhyStatement,
-            preferredWindows.FirstOrDefault()?.StartLocal ?? habit.PreferredWindowStartLocal,
-            preferredWindows.FirstOrDefault()?.EndLocal ?? habit.PreferredWindowEndLocal,
-            preferredWindows,
+            isOwner
+                ? (preferredWindows.FirstOrDefault()?.StartLocal ?? habit.PreferredWindowStartLocal)
+                : null,
+            isOwner
+                ? (preferredWindows.FirstOrDefault()?.EndLocal ?? habit.PreferredWindowEndLocal)
+                : null,
+            isOwner ? preferredWindows : [],
             habit.EstimatedMinutes,
             habit.BufferMinutes,
-            habit.AutoScheduleEnabled,
+            isOwner && habit.AutoScheduleEnabled,
             habit.RampEnabled,
             habit.RampStepDelta,
             habit.RampIntervalWeeks,
             habit.RampMaxTarget,
-            habit.IsMutedForPush,
-            habit.IsArchived,
+            isOwner && habit.IsMutedForPush,
+            isOwner && habit.IsArchived,
             adherence,
             habit.CreatedAt,
             habit.ModifiedAt,
-            habit.CalendarConflictMode,
-            DeserializeConflictCalendarIds(habit.ConflictCalendarIdsJson),
-            habit.CalendarReminderMode,
-            habit.CalendarReminderMinutes
+            isOwner ? habit.CalendarConflictMode : null,
+            isOwner ? DeserializeConflictCalendarIds(habit.ConflictCalendarIdsJson) : [],
+            isOwner ? habit.CalendarReminderMode : null,
+            isOwner ? habit.CalendarReminderMinutes : null,
+            habit.SharingMode,
+            accessRole,
+            ownerUsername ?? habit.User?.Username,
+            isShared,
+            acceptedCount,
+            sharedMembers,
+            participantStatuses
         );
     }
 

@@ -101,4 +101,43 @@ describe('HabitCheckInCardComponent', () => {
     component['onAction']('MinimumViable');
     expect(emitted).toEqual(['Full', 'MinimumViable']);
   });
+
+  it('renders read-only viewer footer and participant status strip for shared habits', () => {
+    fixture.componentRef.setInput('habit', {
+      ...baseHabit,
+      isShared: true,
+      accessRole: 'Viewer',
+      ownerUsername: 'alice',
+      sharingMode: 'SharedCompletion',
+      participantStatuses: [
+        {
+          userId: 'u-1',
+          username: 'alice',
+          accessRole: 'Owner',
+          todayStatus: 'Full',
+          todayLoggedValue: null,
+          currentStreak: 5,
+          rolling30DayConsistency: 90,
+          isOnVacationToday: false,
+        },
+        {
+          userId: 'u-2',
+          username: 'bob',
+          accessRole: 'Collaborator',
+          todayStatus: null,
+          todayLoggedValue: null,
+          currentStreak: 2,
+          rolling30DayConsistency: 70,
+          isOnVacationToday: false,
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.textContent).toContain('Following · alice');
+    expect(el.querySelector('[data-testid="habit-participants-strip"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="habit-viewer-readonly-footer"]')).not.toBeNull();
+    expect(el.querySelector('button.action-full')).toBeNull();
+  });
 });

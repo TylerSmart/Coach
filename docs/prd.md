@@ -45,7 +45,7 @@
 
 > [!IMPORTANT]
 > **Explicit Deferred & Excluded Scope:**
-> - **Accountability Buddies (Deferred to Milestone 5):** Opt-in streak sharing or accountability pairing between users on the same instance is deferred until post-v1.
+> - **Opt-In Shared Goals & Habits (Implemented in Milestone 5):** Users can explicitly invite others on the same instance by username or email to share specific Goals or Habits as `Collaborator` or `Viewer` (read-only accountability). All unshared data remains strictly private.
 > - **Noisy Gamification (Excluded):** XP points, life-area leveling systems, confetti bursts, and unlockable badge walls are intentionally excluded in favor of calm, high-signal Material 3 analytics.
 
 ---
@@ -333,7 +333,7 @@ flowchart LR
     M1["M1: Core Goals, Habits, Routines, Today, Timer, SOS, SignalR & Offline Queue"] --> M2["M2: Google Calendar OAuth2, ICS Feeds, Propose & Confirm & Conflict Rescue"]
     M2 --> M3["M3: Optional Local LLM Engine, 5 AI Features, Personas & Full MCP Tools"]
     M3 --> M4["M4: Smart Web Push Nudges, Calm Analytics, Ramp-Up & Data Export"]
-    M4 -.-> M5["M5 (Deferred): Accountability Buddies & Shared Streaks"]
+    M4 --> M5["M5: Shared Goals & Habits (Opt-In Collaboration)"]
 ```
 
 - **Milestone 1 — Core Goals, Habits, Routine Stacks, Today Hub & Resilient Execution:**
@@ -350,5 +350,8 @@ flowchart LR
 - **Milestone 4 — Smart VAPID Web Push Nudges, Calm Analytics, Ramp-Up Automation & Export:**
   - Wire VAPID Web Push delivery with timezone quiet hours, per-habit mute flags, morning/evening ritual nudges, at-risk streak rescue nudges, calendar conflict alerts, and weekly brief notifications (alongside native Google Calendar block reminders).
   - Build calm Material 3 **Analytics** dashboard (heatmaps, Habit Strength trends, Goal milestone timelines, slip friction / time-of-day / energy pulse breakdowns), **Progressive Ramp-Up** evaluator emitting user-confirmed `CoachProposal`s, and per-user **JSON / CSV export**.
-- **Milestone 5 (Deferred / Post-v1) — Accountability Buddies & Opt-In Sharing:**
-  - Optional peer-to-peer invitation flow letting users opt in to share specific habit streaks or goal milestones with another user on the same server without compromising private defaults.
+- **Milestone 5 (Implemented) — Shared Goals & Habits (Opt-In Collaboration):**
+  - Direct username/email invitation workflow (`GoalShare`, `HabitShare`) with prior collaborator quick-pick, in-app notification + SignalR `share.invite.updated` updates, and inline Accept/Decline controls in Notification Bell, Goals, and Today.
+  - Role-based access: `Owner` (delete, member management, habit sharing mode), `Collaborator` (edit shared fields, manage shared Goal milestones & progress, link personal/shared habits, log habits), and `Viewer` (read-only accountability access shown in Today `Following` section excluded from personal KPI summary).
+  - Configurable habit check-in mode: `Independent` (default — per-participant logs & streaks with live `ParticipantStatuses` strip) or `SharedCompletion` (single canonical daily completion with `LoggedByUsername` attribution).
+  - Owner-private `LifeArea`, `RoutineStack`, `StackedAfterHabit`, and `Calendar*` settings remain strictly isolated and never leak to non-owners.

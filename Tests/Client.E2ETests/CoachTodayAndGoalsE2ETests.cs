@@ -217,10 +217,14 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         var hydrateOption = Page.Locator("mat-option", new() { HasText = "Hydrate Daily" });
         await Expect(hydrateOption).ToBeVisibleAsync();
         await hydrateOption.ClickAsync();
+        await Expect(hydrateOption).Not.ToBeVisibleAsync();
         await Expect(todayHeatmapCells).ToHaveCountAsync(365);
 
         await Page.GetByTestId("today-heatmap-scope-select").ClickAsync();
-        await Page.Locator("mat-option", new() { HasText = "All Habits & Goals" }).ClickAsync();
+        var allHabitsOption = Page.Locator("mat-option", new() { HasText = "All Habits & Goals" });
+        await Expect(allHabitsOption).ToBeVisibleAsync();
+        await allHabitsOption.ClickAsync();
+        await Expect(allHabitsOption).Not.ToBeVisibleAsync();
         await Expect(todayHeatmapCells).ToHaveCountAsync(365);
 
         // Capture populated Today Hub before actions (Desktop Light)

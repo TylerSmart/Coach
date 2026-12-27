@@ -30,6 +30,53 @@
     </div>
   </div>
 
+  <!-- Pending Share Invitations Banner -->
+  @if (pendingInvitations().length > 0) {
+    <mat-card class="pending-invites-panel" data-testid="pending-invitations-panel">
+      <div class="pending-invites-head">
+        <mat-icon aria-hidden="true">group_add</mat-icon>
+        <h2>Pending Share Invitations ({{ pendingInvitations().length }})</h2>
+      </div>
+      <div class="pending-invites-list">
+        @for (invite of pendingInvitations(); track invite.shareId) {
+          <div class="pending-invite-row" [attr.data-testid]="'invite-row-' + invite.shareId">
+            <div class="pending-invite-text">
+              <strong>{{ invite.itemTitle }}</strong>
+              <span>
+                {{ invite.ownerUsername }} invited you to this
+                {{ invite.itemType.toLowerCase() }} as {{ invite.role }}
+                @if (invite.habitSharingMode === 'SharedCompletion') {
+                  · Shared daily completion
+                }
+              </span>
+            </div>
+            <div class="pending-invite-actions">
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                [disabled]="respondingShareId() === invite.shareId"
+                data-testid="accept-invite-btn"
+                (click)="respondToInvitation(invite, true)"
+              >
+                Accept
+              </button>
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="respondingShareId() === invite.shareId"
+                data-testid="decline-invite-btn"
+                (click)="respondToInvitation(invite, false)"
+              >
+                Decline
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+    </mat-card>
+  }
+
   <!-- Filter Bar -->
   <div class="filter-bar">
     <mat-form-field appearance="outline" class="search-field compact-mat-field">
@@ -42,6 +89,37 @@
         placeholder="Search by title or area..."
       />
     </mat-form-field>
+
+    <div class="area-chips" role="group" aria-label="Filter by sharing scope">
+      <button
+        type="button"
+        class="filter-chip"
+        data-testid="filter-scope-all"
+        [class.active]="selectedScopeFilter() === 'all'"
+        (click)="selectedScopeFilter.set('all')"
+      >
+        All
+      </button>
+      <button
+        type="button"
+        class="filter-chip"
+        data-testid="filter-scope-personal"
+        [class.active]="selectedScopeFilter() === 'personal'"
+        (click)="selectedScopeFilter.set('personal')"
+      >
+        Personal
+      </button>
+      <button
+        type="button"
+        class="filter-chip"
+        data-testid="filter-scope-shared"
+        [class.active]="selectedScopeFilter() === 'shared'"
+        (click)="selectedScopeFilter.set('shared')"
+      >
+        <mat-icon aria-hidden="true">group</mat-icon>
+        <span>Shared</span>
+      </button>
+    </div>
 
     <div class="area-chips" role="group" aria-label="Filter by Life Area">
       <button
@@ -107,6 +185,15 @@
                         </span>
                       }
                       <span class="pill-chip">{{ goal.status }}</span>
+                      @if (goalShareBadge(goal); as shareLabel) {
+                        <span
+                          class="pill-chip shared-pill"
+                          [attr.data-testid]="'goal-shared-badge-' + goal.id"
+                        >
+                          <mat-icon aria-hidden="true">group</mat-icon>
+                          {{ shareLabel }}
+                        </span>
+                      }
                       @if (goal.calendarConflictMode === 'DefaultPlusAdditional') {
                         <span
                           class="pill-chip"
@@ -149,20 +236,34 @@
                         mat-icon-button
                         type="button"
                         class="compact-icon-btn"
-                        aria-label="Edit goal"
-                        (click)="openGoalDialog(goal)"
+                        aria-label="Share goal"
+                        [attr.data-testid]="'share-goal-btn-' + goal.id"
+                        (click)="openShareGoalDialog(goal)"
                       >
-                        <mat-icon>edit</mat-icon>
+                        <mat-icon>group_add</mat-icon>
                       </button>
-                      <button
-                        mat-icon-button
-                        type="button"
-                        class="compact-icon-btn btn-destructive-icon"
-                        aria-label="Delete goal"
-                        (click)="deleteGoal(goal)"
-                      >
-                        <mat-icon>delete</mat-icon>
-                      </button>
+                      @if ((goal.accessRole ?? 'Owner') !== 'Viewer') {
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="compact-icon-btn"
+                          aria-label="Edit goal"
+                          (click)="openGoalDialog(goal)"
+                        >
+                          <mat-icon>edit</mat-icon>
+                        </button>
+                      }
+                      @if ((goal.accessRole ?? 'Owner') === 'Owner') {
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="compact-icon-btn btn-destructive-icon"
+                          aria-label="Delete goal"
+                          (click)="deleteGoal(goal)"
+                        >
+                          <mat-icon>delete</mat-icon>
+                        </button>
+                      }
                     </div>
                   </div>
 
@@ -189,36 +290,44 @@
                           goal.totalMilestoneCount
                         }})</span
                       >
-                      <button mat-button type="button" (click)="openMilestoneDialog(goal)">
-                        <mat-icon>add</mat-icon>
-                        <span>Milestone</span>
-                      </button>
+                      @if ((goal.accessRole ?? 'Owner') !== 'Viewer') {
+                        <button mat-button type="button" (click)="openMilestoneDialog(goal)">
+                          <mat-icon>add</mat-icon>
+                          <span>Milestone</span>
+                        </button>
+                      }
                     </div>
                     @for (m of goal.milestones; track m.id) {
                       <div class="ms-item">
-                        <mat-checkbox [checked]="m.isCompleted" (change)="toggleMilestone(m)">
+                        <mat-checkbox
+                          [checked]="m.isCompleted"
+                          [disabled]="(goal.accessRole ?? 'Owner') === 'Viewer'"
+                          (change)="toggleMilestone(m)"
+                        >
                           <span [class.completed-text]="m.isCompleted">{{ m.title }}</span>
                         </mat-checkbox>
-                        <div class="ms-actions">
-                          <button
-                            mat-icon-button
-                            type="button"
-                            class="compact-icon-btn"
-                            aria-label="Edit milestone"
-                            (click)="openMilestoneDialog(goal, m)"
-                          >
-                            <mat-icon>edit</mat-icon>
-                          </button>
-                          <button
-                            mat-icon-button
-                            type="button"
-                            class="compact-icon-btn"
-                            aria-label="Delete milestone"
-                            (click)="deleteMilestone(goal, m)"
-                          >
-                            <mat-icon>close</mat-icon>
-                          </button>
-                        </div>
+                        @if ((goal.accessRole ?? 'Owner') !== 'Viewer') {
+                          <div class="ms-actions">
+                            <button
+                              mat-icon-button
+                              type="button"
+                              class="compact-icon-btn"
+                              aria-label="Edit milestone"
+                              (click)="openMilestoneDialog(goal, m)"
+                            >
+                              <mat-icon>edit</mat-icon>
+                            </button>
+                            <button
+                              mat-icon-button
+                              type="button"
+                              class="compact-icon-btn"
+                              aria-label="Delete milestone"
+                              (click)="deleteMilestone(goal, m)"
+                            >
+                              <mat-icon>close</mat-icon>
+                            </button>
+                          </div>
+                        }
                       </div>
                     }
                   </div>
@@ -226,14 +335,16 @@
                   <div class="sub-section">
                     <div class="sub-header">
                       <span>Linked Habits ({{ goal.linkedHabits.length }})</span>
-                      <button
-                        mat-button
-                        type="button"
-                        (click)="openHabitDialog(undefined, goal.id)"
-                      >
-                        <mat-icon>add</mat-icon>
-                        <span>Habit</span>
-                      </button>
+                      @if ((goal.accessRole ?? 'Owner') !== 'Viewer') {
+                        <button
+                          mat-button
+                          type="button"
+                          (click)="openHabitDialog(undefined, goal.id)"
+                        >
+                          <mat-icon>add</mat-icon>
+                          <span>Habit</span>
+                        </button>
+                      }
                     </div>
                     <div class="linked-chips">
                       @for (lh of goal.linkedHabits; track lh.id) {
@@ -273,6 +384,18 @@
                   <div class="badges-row">
                     <span class="pill-chip">{{ habit.kind }}</span>
                     <span class="pill-chip">{{ habit.cadenceType }}</span>
+                    @if (habitShareBadge(habit); as shareLabel) {
+                      <span
+                        class="pill-chip shared-pill"
+                        [attr.data-testid]="'habit-shared-badge-' + habit.id"
+                      >
+                        <mat-icon aria-hidden="true">group</mat-icon>
+                        {{ shareLabel }}
+                      </span>
+                    }
+                    @if (habit.isShared && habit.sharingMode === 'SharedCompletion') {
+                      <span class="pill-chip">Shared completion</span>
+                    }
                     @if (habit.calendarConflictMode === 'DefaultPlusAdditional') {
                       <span
                         class="pill-chip"
@@ -323,20 +446,34 @@
                       mat-icon-button
                       type="button"
                       class="compact-icon-btn"
-                      aria-label="Edit habit"
-                      (click)="openHabitDialog(habit)"
+                      aria-label="Share habit"
+                      [attr.data-testid]="'share-habit-btn-' + habit.id"
+                      (click)="openShareHabitDialog(habit)"
                     >
-                      <mat-icon>edit</mat-icon>
+                      <mat-icon>group_add</mat-icon>
                     </button>
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="compact-icon-btn btn-destructive-icon"
-                      aria-label="Delete habit"
-                      (click)="deleteHabit(habit)"
-                    >
-                      <mat-icon>delete</mat-icon>
-                    </button>
+                    @if ((habit.accessRole ?? 'Owner') !== 'Viewer') {
+                      <button
+                        mat-icon-button
+                        type="button"
+                        class="compact-icon-btn"
+                        aria-label="Edit habit"
+                        (click)="openHabitDialog(habit)"
+                      >
+                        <mat-icon>edit</mat-icon>
+                      </button>
+                    }
+                    @if ((habit.accessRole ?? 'Owner') === 'Owner') {
+                      <button
+                        mat-icon-button
+                        type="button"
+                        class="compact-icon-btn btn-destructive-icon"
+                        aria-label="Delete habit"
+                        (click)="deleteHabit(habit)"
+                      >
+                        <mat-icon>delete</mat-icon>
+                      </button>
+                    }
                   </div>
                 </div>
                 <h3 class="card-title">{{ habit.title }}</h3>
@@ -356,6 +493,19 @@
                   <span>Strength {{ habit.adherence.habitStrength | number: '1.0-0' }}</span>
                   <span>Streak {{ habit.adherence.currentStreak }}</span>
                 </div>
+                @if ((habit.participantStatuses?.length ?? 0) > 1) {
+                  <div class="participants-strip" data-testid="workspace-habit-participants">
+                    @for (p of habit.participantStatuses ?? []; track p.userId) {
+                      <span
+                        class="participant-chip"
+                        [class.done]="p.todayStatus === 'Full' || p.todayStatus === 'MinimumViable'"
+                      >
+                        <span class="participant-avatar">{{ participantInitial(p.username) }}</span>
+                        <span>{{ p.username }}: {{ participantStatusLabel(p.todayStatus) }}</span>
+                      </span>
+                    }
+                  </div>
+                }
               </mat-card>
             }
           </div>

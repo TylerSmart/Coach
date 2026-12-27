@@ -14,7 +14,9 @@ public sealed record HabitLogDto(
     string? Note,
     DateTimeOffset? CompletedAtUtc,
     string? ClientMutationId,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    Guid? LoggedByUserId = null,
+    string? LoggedByUsername = null
 );
 
 public sealed record HabitAdherenceSnapshotDto(
@@ -90,7 +92,14 @@ public sealed record HabitDto(
     GoalCalendarScopeMode? CalendarConflictMode = null,
     IReadOnlyList<string>? ConflictCalendarIds = null,
     CalendarReminderMode? CalendarReminderMode = null,
-    int? CalendarReminderMinutes = null
+    int? CalendarReminderMinutes = null,
+    HabitSharingMode SharingMode = HabitSharingMode.Independent,
+    ShareAccessRole AccessRole = ShareAccessRole.Owner,
+    string? OwnerUsername = null,
+    bool IsShared = false,
+    int SharedMemberCount = 0,
+    IReadOnlyList<SharedMemberDto>? SharedMembers = null,
+    IReadOnlyList<HabitParticipantStatusDto>? ParticipantStatuses = null
 );
 
 public sealed record UpsertHabitRequest(
@@ -131,7 +140,8 @@ public sealed record UpsertHabitRequest(
     GoalCalendarScopeMode? CalendarConflictMode = null,
     IReadOnlyList<string>? ConflictCalendarIds = null,
     CalendarReminderMode? CalendarReminderMode = null,
-    [Range(0, 40320)] int? CalendarReminderMinutes = null
+    [Range(0, 40320)] int? CalendarReminderMinutes = null,
+    HabitSharingMode? SharingMode = null
 );
 
 public sealed record RecordHabitLogRequest(

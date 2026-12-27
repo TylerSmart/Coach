@@ -24,6 +24,7 @@ import {
   LifeAreaDto,
   RoutineStackDto,
   ScheduledBlockDto,
+  ShareInvitationDto,
   TodayMilestoneItemDto,
   TodayPlanDto,
   TodayRoutineGroupDto,
@@ -40,12 +41,17 @@ import { LifeAreasService } from '../../../core/services/life-areas/life-areas.s
 import { OfflineCheckInQueueService } from '../../../core/services/offline-queue/offline-check-in-queue.service';
 import { RoutinesService } from '../../../core/services/routines/routines.service';
 import { ScheduleService } from '../../../core/services/schedule/schedule.service';
+import { SharingService } from '../../../core/services/sharing/sharing.service';
 import { TodayService } from '../../../core/services/today/today.service';
 import { ConsistencyHeatmapComponent } from '../../analytics/consistency-heatmap/consistency-heatmap.component';
 import {
   HabitDialogComponent,
   HabitDialogData,
 } from '../../goals/habit-dialog/habit-dialog.component';
+import {
+  ShareItemDialogComponent,
+  ShareItemDialogData,
+} from '../../goals/share-item-dialog/share-item-dialog.component';
 import { FocusTimerDialogComponent } from '../focus-timer-dialog/focus-timer-dialog.component';
 import { HabitCheckInCardComponent } from '../habit-check-in-card/habit-check-in-card.component';
 import { RoutineRunnerDialogComponent } from '../routine-runner-dialog/routine-runner-dialog.component';
@@ -85,7 +91,10 @@ export class TodayHubComponent implements OnInit {
   private readonly scheduleService = inject(ScheduleService);
   private readonly coachAiService = inject(CoachAiService);
   private readonly realtimeService = inject(CoachRealtimeService);
+  private readonly sharingService = inject(SharingService, { optional: true });
   protected readonly offlineQueue = inject(OfflineCheckInQueueService);
+  protected readonly pendingInvitations = this.sharingService?.pendingInvitations ?? signal([]);
+  protected readonly respondingShareId = signal<string | null>(null);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
@@ -169,7 +178,14 @@ export class TodayHubComponent implements OnInit {
     this.realtimeService.events$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.loadToday(false);
       this.loadPickerCaches();
+      this.sharingService?.refreshPendingInvitationsSafe?.();
     });
+
+    this.sharingService?.sharingChanged$
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadToday(false));
+
+    this.sharingService?.refreshPendingInvitationsSafe?.();
 
     this.scheduleService.scheduleChanged$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -376,6 +392,49 @@ export class TodayHubComponent implements OnInit {
 
   protected openEditHabit(habit: HabitDto): void {
     this.openHabitDialog(habit);
+  }
+
+  protected openShareHabit(habit: HabitDto): void {
+    const data: ShareItemDialogData = {
+      itemType: 'Habit',
+      itemId: habit.id,
+      itemTitle: habit.title,
+    };
+    const ref = this.dialog.open<ShareItemDialogComponent, ShareItemDialogData, boolean>(
+      ShareItemDialogComponent,
+      {
+        width: '540px',
+        maxWidth: '95vw',
+        data,
+      },
+    );
+    ref.afterClosed().subscribe((changed) => {
+      if (changed) {
+        this.loadToday(false);
+      }
+    });
+  }
+
+  protected respondToInvite(invite: ShareInvitationDto, accept: boolean): void {
+    if (!this.sharingService || this.respondingShareId()) {
+      return;
+    }
+    this.respondingShareId.set(invite.shareId);
+    this.sharingService.respondToInvitation(invite.shareId, invite.itemType, accept).subscribe({
+      next: () => {
+        this.respondingShareId.set(null);
+        this.snackBar.open(
+          accept ? `Joined "${invite.itemTitle}".` : `Declined "${invite.itemTitle}".`,
+          'Close',
+          { duration: 2500 },
+        );
+        this.loadToday(false);
+      },
+      error: () => {
+        this.respondingShareId.set(null);
+        this.snackBar.open('Could not respond to invitation.', 'Close', { duration: 2500 });
+      },
+    });
   }
 
   protected toggleMilestone(item: TodayMilestoneItemDto): void {

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using App.Core.Coach;
 using App.Core.Exceptions;
+using App.Core.Notifications;
 using App.Core.Scheduling;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,7 @@ namespace App.Data.Services;
 public sealed class GoalService(
     AppDbContext dbContext,
     ICoachPreferencesService preferencesService,
+    INotificationService notificationService,
     ICoachRealtimeNotifier realtimeNotifier,
     ICoachCalendarEventSyncer calendarEventSyncer
 ) : IGoalService
@@ -24,9 +26,15 @@ public sealed class GoalService(
     {
         var query = dbContext
             .Goals.AsNoTracking()
+            .Include(g => g.User)
             .Include(g => g.LifeArea)
             .Include(g => g.Milestones.OrderBy(m => m.SortOrder).ThenBy(m => m.DueDate))
-            .Where(g => g.UserId == userId);
+            .Include(g => g.Shares)
+                .ThenInclude(s => s.User)
+            .Where(g =>
+                g.UserId == userId
+                || g.Shares.Any(s => s.UserId == userId && s.Status == ShareStatus.Accepted)
+            );
 
         if (status.HasValue)
         {
@@ -39,7 +47,7 @@ public sealed class GoalService(
 
         if (lifeAreaId.HasValue)
         {
-            query = query.Where(g => g.LifeAreaId == lifeAreaId.Value);
+            query = query.Where(g => g.UserId == userId && g.LifeAreaId == lifeAreaId.Value);
         }
 
         var goals = await query
@@ -59,8 +67,11 @@ public sealed class GoalService(
     {
         var goal = await dbContext
             .Goals.AsNoTracking()
+            .Include(g => g.User)
             .Include(g => g.LifeArea)
             .Include(g => g.Milestones.OrderBy(m => m.SortOrder).ThenBy(m => m.DueDate))
+            .Include(g => g.Shares)
+                .ThenInclude(s => s.User)
             .FirstOrDefaultAsync(g => g.Id == goalId, cancellationToken);
 
         if (goal is null)
@@ -68,7 +79,10 @@ public sealed class GoalService(
             return null;
         }
 
-        if (goal.UserId != userId)
+        if (
+            goal.UserId != userId
+            && !goal.Shares.Any(s => s.UserId == userId && s.Status == ShareStatus.Accepted)
+        )
         {
             throw new ForbiddenException("You do not have permission to access this goal.");
         }
@@ -143,16 +157,21 @@ public sealed class GoalService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var entity = await dbContext.Goals.FirstOrDefaultAsync(
-            g => g.Id == goalId,
-            cancellationToken
-        );
+        var entity = await dbContext
+            .Goals.Include(g => g.Shares)
+            .FirstOrDefaultAsync(g => g.Id == goalId, cancellationToken);
         if (entity is null)
         {
             return null;
         }
 
-        if (entity.UserId != userId)
+        var isOwner = entity.UserId == userId;
+        var isCollaborator = entity.Shares.Any(s =>
+            s.UserId == userId
+            && s.Status == ShareStatus.Accepted
+            && s.Role == ShareRole.Collaborator
+        );
+        if (!isOwner && !isCollaborator)
         {
             throw new ForbiddenException("You do not have permission to update this goal.");
         }
@@ -163,17 +182,10 @@ public sealed class GoalService(
             throw new DomainValidationException("Goal title is required.", "Invalid goal");
         }
 
-        await ValidateLifeAreaOwnershipAsync(userId, request.LifeAreaId, cancellationToken);
-
         var previousTitle = entity.Title;
         var previousReminderMode = entity.CalendarReminderMode;
         var previousReminderMinutes = entity.CalendarReminderMinutes;
-        var reminderMinutes = CoachServiceHelpers.NormalizeCalendarReminderMinutes(
-            request.CalendarReminderMode,
-            request.CalendarReminderMinutes
-        );
 
-        entity.LifeAreaId = request.LifeAreaId;
         entity.Title = title;
         entity.Description = TrimOrNull(request.Description);
         entity.WhyStatement = TrimOrNull(request.WhyStatement);
@@ -183,20 +195,32 @@ public sealed class GoalService(
         entity.TargetUnit = TrimOrNull(request.TargetUnit);
         entity.CurrentValue = request.CurrentValue;
         entity.SortOrder = request.SortOrder;
-        entity.CalendarConflictMode = request.CalendarConflictMode;
-        entity.ConflictCalendarIdsJson = SerializeConflictCalendarIds(
-            request.CalendarConflictMode,
-            request.ConflictCalendarIds
-        );
-        entity.CalendarReminderMode = request.CalendarReminderMode;
-        entity.CalendarReminderMinutes = reminderMinutes;
 
-        var reminderChanged =
-            previousReminderMode != entity.CalendarReminderMode
-            || previousReminderMinutes != entity.CalendarReminderMinutes;
+        var reminderChanged = false;
+        if (isOwner)
+        {
+            await ValidateLifeAreaOwnershipAsync(userId, request.LifeAreaId, cancellationToken);
+            var reminderMinutes = CoachServiceHelpers.NormalizeCalendarReminderMinutes(
+                request.CalendarReminderMode,
+                request.CalendarReminderMinutes
+            );
+
+            entity.LifeAreaId = request.LifeAreaId;
+            entity.CalendarConflictMode = request.CalendarConflictMode;
+            entity.ConflictCalendarIdsJson = SerializeConflictCalendarIds(
+                request.CalendarConflictMode,
+                request.ConflictCalendarIds
+            );
+            entity.CalendarReminderMode = request.CalendarReminderMode;
+            entity.CalendarReminderMinutes = reminderMinutes;
+
+            reminderChanged =
+                previousReminderMode != entity.CalendarReminderMode
+                || previousReminderMinutes != entity.CalendarReminderMinutes;
+        }
 
         var renamedBlocks = await PropagateGoalRenameToBlocksAsync(
-            userId,
+            entity.UserId,
             entity.Id,
             previousTitle,
             title,
@@ -204,7 +228,7 @@ public sealed class GoalService(
         );
 
         var blocksToSync = new List<ScheduledBlock>(renamedBlocks);
-        if (reminderChanged)
+        if (isOwner && reminderChanged)
         {
             var reminderBlocks = await GetActiveSyncedBlocksForGoalReminderAsync(
                 userId,
@@ -224,14 +248,15 @@ public sealed class GoalService(
         // Save first so BlockCalendarReminderLoader (AsNoTracking) observes the updated Goal reminder settings.
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        if (blocksToSync.Count > 0)
+        if (isOwner && blocksToSync.Count > 0)
         {
             await calendarEventSyncer.SyncBlocksAsync(userId, blocksToSync, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        var recipients = GetGoalParticipantIds(entity);
+        await realtimeNotifier.NotifyUsersAsync(
+            recipients,
             CoachRealtimeEvents.GoalChanged,
             new { entity.Id },
             cancellationToken
@@ -239,8 +264,8 @@ public sealed class GoalService(
 
         if (renamedBlocks.Count > 0 || reminderChanged)
         {
-            await realtimeNotifier.NotifyUserAsync(
-                userId,
+            await realtimeNotifier.NotifyUsersAsync(
+                recipients,
                 CoachRealtimeEvents.ScheduleUpdated,
                 new
                 {
@@ -260,10 +285,9 @@ public sealed class GoalService(
         CancellationToken cancellationToken = default
     )
     {
-        var entity = await dbContext.Goals.FirstOrDefaultAsync(
-            g => g.Id == goalId,
-            cancellationToken
-        );
+        var entity = await dbContext
+            .Goals.Include(g => g.Shares)
+            .FirstOrDefaultAsync(g => g.Id == goalId, cancellationToken);
         if (entity is null)
         {
             return false;
@@ -272,6 +296,13 @@ public sealed class GoalService(
         if (entity.UserId != userId)
         {
             throw new ForbiddenException("You do not have permission to delete this goal.");
+        }
+
+        var recipients = GetGoalParticipantIds(entity);
+
+        if (entity.Shares.Count > 0)
+        {
+            dbContext.GoalShares.RemoveRange(entity.Shares);
         }
 
         var linkedHabits = await dbContext
@@ -302,8 +333,8 @@ public sealed class GoalService(
         dbContext.Goals.Remove(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        await realtimeNotifier.NotifyUsersAsync(
+            recipients,
             CoachRealtimeEvents.GoalChanged,
             new { Id = goalId },
             cancellationToken
@@ -322,10 +353,12 @@ public sealed class GoalService(
         ArgumentNullException.ThrowIfNull(request);
 
         var goal =
-            await dbContext.Goals.FirstOrDefaultAsync(g => g.Id == goalId, cancellationToken)
+            await dbContext
+                .Goals.Include(g => g.Shares)
+                .FirstOrDefaultAsync(g => g.Id == goalId, cancellationToken)
             ?? throw new NotFoundException($"Goal '{goalId}' was not found.");
 
-        if (goal.UserId != userId)
+        if (!CanCollaborateOnGoal(goal, userId))
         {
             throw new ForbiddenException(
                 "You do not have permission to add milestones to this goal."
@@ -357,8 +390,8 @@ public sealed class GoalService(
         dbContext.GoalMilestones.Add(milestone);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        await realtimeNotifier.NotifyUsersAsync(
+            GetGoalParticipantIds(goal),
             CoachRealtimeEvents.GoalChanged,
             new { Id = goalId },
             cancellationToken
@@ -379,6 +412,7 @@ public sealed class GoalService(
 
         var milestone = await dbContext
             .GoalMilestones.Include(m => m.Goal)
+                .ThenInclude(g => g.Shares)
             .FirstOrDefaultAsync(m => m.Id == milestoneId && m.GoalId == goalId, cancellationToken);
 
         if (milestone is null)
@@ -386,7 +420,7 @@ public sealed class GoalService(
             return null;
         }
 
-        if (milestone.Goal.UserId != userId)
+        if (!CanCollaborateOnGoal(milestone.Goal, userId))
         {
             throw new ForbiddenException("You do not have permission to update this milestone.");
         }
@@ -418,10 +452,10 @@ public sealed class GoalService(
         var completedBlocksUpdated =
             !wasCompleted
             && milestone.IsCompleted
-            && await MarkMilestoneBlocksCompletedAsync(userId, milestone.Id, cancellationToken);
+            && await MarkMilestoneBlocksCompletedAsync(milestone.Id, cancellationToken);
 
         var renamedBlocks = await PropagateMilestoneRenameToBlocksAsync(
-            userId,
+            milestone.Goal.UserId,
             milestone,
             previousTitle,
             title,
@@ -429,22 +463,32 @@ public sealed class GoalService(
         );
         if (renamedBlocks.Count > 0)
         {
-            await calendarEventSyncer.SyncBlocksAsync(userId, renamedBlocks, cancellationToken);
+            await calendarEventSyncer.SyncBlocksAsync(
+                milestone.Goal.UserId,
+                renamedBlocks,
+                cancellationToken
+            );
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        var recipients = GetGoalParticipantIds(milestone.Goal);
+        await realtimeNotifier.NotifyUsersAsync(
+            recipients,
             CoachRealtimeEvents.GoalChanged,
             new { Id = goalId },
             cancellationToken
         );
 
+        if (!wasCompleted && milestone.IsCompleted)
+        {
+            await NotifyMilestoneCompletedAsync(userId, milestone, cancellationToken);
+        }
+
         if (renamedBlocks.Count > 0 || completedBlocksUpdated)
         {
-            await realtimeNotifier.NotifyUserAsync(
-                userId,
+            await realtimeNotifier.NotifyUsersAsync(
+                recipients,
                 CoachRealtimeEvents.ScheduleUpdated,
                 new
                 {
@@ -593,6 +637,7 @@ public sealed class GoalService(
     {
         var milestone = await dbContext
             .GoalMilestones.Include(m => m.Goal)
+                .ThenInclude(g => g.Shares)
             .FirstOrDefaultAsync(m => m.Id == milestoneId, cancellationToken);
 
         if (milestone is null)
@@ -600,7 +645,7 @@ public sealed class GoalService(
             return null;
         }
 
-        if (milestone.Goal.UserId != userId)
+        if (!CanCollaborateOnGoal(milestone.Goal, userId))
         {
             throw new ForbiddenException("You do not have permission to update this milestone.");
         }
@@ -613,21 +658,27 @@ public sealed class GoalService(
         var completedBlocksUpdated =
             !wasCompleted
             && next
-            && await MarkMilestoneBlocksCompletedAsync(userId, milestone.Id, cancellationToken);
+            && await MarkMilestoneBlocksCompletedAsync(milestone.Id, cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        var recipients = GetGoalParticipantIds(milestone.Goal);
+        await realtimeNotifier.NotifyUsersAsync(
+            recipients,
             CoachRealtimeEvents.GoalChanged,
             new { Id = milestone.GoalId },
             cancellationToken
         );
 
+        if (!wasCompleted && next)
+        {
+            await NotifyMilestoneCompletedAsync(userId, milestone, cancellationToken);
+        }
+
         if (completedBlocksUpdated)
         {
-            await realtimeNotifier.NotifyUserAsync(
-                userId,
+            await realtimeNotifier.NotifyUsersAsync(
+                recipients,
                 CoachRealtimeEvents.ScheduleUpdated,
                 new
                 {
@@ -643,15 +694,13 @@ public sealed class GoalService(
     }
 
     private async Task<bool> MarkMilestoneBlocksCompletedAsync(
-        Guid userId,
         Guid milestoneId,
         CancellationToken cancellationToken
     )
     {
         var activeBlocks = await dbContext
             .ScheduledBlocks.Where(b =>
-                b.UserId == userId
-                && b.GoalMilestoneId == milestoneId
+                b.GoalMilestoneId == milestoneId
                 && b.Status != ScheduledBlockStatus.Completed
                 && b.Status != ScheduledBlockStatus.Skipped
             )
@@ -681,6 +730,7 @@ public sealed class GoalService(
     {
         var milestone = await dbContext
             .GoalMilestones.Include(m => m.Goal)
+                .ThenInclude(g => g.Shares)
             .FirstOrDefaultAsync(m => m.Id == milestoneId && m.GoalId == goalId, cancellationToken);
 
         if (milestone is null)
@@ -688,7 +738,7 @@ public sealed class GoalService(
             return false;
         }
 
-        if (milestone.Goal.UserId != userId)
+        if (!CanCollaborateOnGoal(milestone.Goal, userId))
         {
             throw new ForbiddenException("You do not have permission to delete this milestone.");
         }
@@ -701,17 +751,75 @@ public sealed class GoalService(
             b.GoalMilestoneId = null;
         }
 
+        var recipients = GetGoalParticipantIds(milestone.Goal);
         dbContext.GoalMilestones.Remove(milestone);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        await realtimeNotifier.NotifyUsersAsync(
+            recipients,
             CoachRealtimeEvents.GoalChanged,
             new { Id = goalId },
             cancellationToken
         );
 
         return true;
+    }
+
+    private static bool CanCollaborateOnGoal(Goal goal, Guid userId) =>
+        goal.UserId == userId
+        || goal.Shares.Any(s =>
+            s.UserId == userId
+            && s.Status == ShareStatus.Accepted
+            && s.Role == ShareRole.Collaborator
+        );
+
+    private static List<Guid> GetGoalParticipantIds(Goal goal) =>
+        goal
+            .Shares.Where(s => s.Status == ShareStatus.Accepted)
+            .Select(s => s.UserId)
+            .Append(goal.UserId)
+            .Distinct()
+            .ToList();
+
+    private async Task NotifyMilestoneCompletedAsync(
+        Guid actorUserId,
+        GoalMilestone milestone,
+        CancellationToken cancellationToken
+    )
+    {
+        var otherParticipants = milestone
+            .Goal.Shares.Where(s => s.Status == ShareStatus.Accepted)
+            .Select(s => s.UserId)
+            .Append(milestone.Goal.UserId)
+            .Where(id => id != actorUserId)
+            .Distinct()
+            .ToList();
+
+        if (otherParticipants.Count == 0)
+        {
+            return;
+        }
+
+        var actor = await dbContext
+            .Users.AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == actorUserId, cancellationToken);
+        var actorName = actor?.Username ?? "A collaborator";
+
+        foreach (var recipientId in otherParticipants)
+        {
+            await notificationService.NotifyAsync(
+                new CreateNotificationInput(
+                    UserId: recipientId,
+                    Type: NotificationType.TaskActivity,
+                    Title: $"{actorName} completed a milestone",
+                    Body: $"\"{milestone.Title}\" on \"{milestone.Goal.Title}\"",
+                    ActionUrl: "/goals",
+                    DeduplicationKey: $"milestone-done-{milestone.Id:N}-{recipientId:N}-{Guid.NewGuid():N}",
+                    BridgeToWebPush: true
+                ),
+                cancellationToken
+            );
+        }
     }
 
     private async Task ValidateLifeAreaOwnershipAsync(
@@ -763,22 +871,32 @@ public sealed class GoalService(
 
         var habits = await dbContext
             .Habits.AsNoTracking()
+            .Include(h => h.Shares)
             .Where(h =>
-                h.UserId == userId
-                && h.GoalId != null
+                h.GoalId != null
                 && goalIds.Contains(h.GoalId.Value)
                 && !h.IsArchived
+                && (
+                    h.UserId == userId
+                    || h.Shares.Any(s => s.UserId == userId && s.Status == ShareStatus.Accepted)
+                )
             )
             .OrderBy(h => h.Title)
             .ToListAsync(cancellationToken);
 
         var habitIds = habits.Select(h => h.Id).ToList();
+        var logOwnerIds = habits.SelectMany(h => new[] { userId, h.UserId }).Distinct().ToList();
+
         var logs =
             habitIds.Count == 0
                 ? []
                 : await dbContext
                     .HabitLogs.AsNoTracking()
-                    .Where(l => habitIds.Contains(l.HabitId) && l.LocalDate >= minLogDate)
+                    .Where(l =>
+                        habitIds.Contains(l.HabitId)
+                        && l.LocalDate >= minLogDate
+                        && logOwnerIds.Contains(l.UserId)
+                    )
                     .ToListAsync(cancellationToken);
 
         var passes =
@@ -795,7 +913,21 @@ public sealed class GoalService(
 
         foreach (var h in habits)
         {
-            var hLogs = logsByHabit.GetValueOrDefault(h.Id) ?? [];
+            var hAccessRole =
+                h.UserId == userId ? ShareAccessRole.Owner
+                : h.Shares.Any(s =>
+                    s.UserId == userId
+                    && s.Status == ShareStatus.Accepted
+                    && s.Role == ShareRole.Collaborator
+                )
+                    ? ShareAccessRole.Collaborator
+                : ShareAccessRole.Viewer;
+            var hLogs = CoachServiceHelpers.SelectLogsForHabit(
+                h,
+                userId,
+                hAccessRole,
+                logsByHabit.GetValueOrDefault(h.Id) ?? []
+            );
             var snap = CoachServiceHelpers.EvaluateHabitSnapshot(h, hLogs, passes, today);
             var gid = h.GoalId!.Value;
             if (!habitsByGoal.TryGetValue(gid, out var list))
@@ -819,6 +951,33 @@ public sealed class GoalService(
         return goals
             .Select(g =>
             {
+                var isOwner = g.UserId == userId;
+                var userShare = g.Shares.FirstOrDefault(s =>
+                    s.UserId == userId && s.Status == ShareStatus.Accepted
+                );
+                var accessRole =
+                    isOwner ? ShareAccessRole.Owner
+                    : userShare?.Role == ShareRole.Collaborator ? ShareAccessRole.Collaborator
+                    : ShareAccessRole.Viewer;
+                var visibleMembers = (
+                    isOwner ? g.Shares : g.Shares.Where(s => s.Status == ShareStatus.Accepted)
+                )
+                    .OrderBy(s => s.Status)
+                    .ThenBy(s => s.User.Username)
+                    .Select(s => new SharedMemberDto(
+                        s.Id,
+                        s.UserId,
+                        s.User.Username,
+                        s.User.Email,
+                        s.Role,
+                        s.Status,
+                        s.CreatedAt,
+                        s.RespondedAtUtc
+                    ))
+                    .ToList();
+                var acceptedCount = g.Shares.Count(s => s.Status == ShareStatus.Accepted);
+                var isShared = acceptedCount > 0 || !isOwner;
+
                 var milestones = g
                     .Milestones.OrderBy(m => m.SortOrder)
                     .ThenBy(m => m.DueDate)
@@ -830,10 +989,10 @@ public sealed class GoalService(
 
                 return new GoalDto(
                     g.Id,
-                    g.LifeAreaId,
-                    g.LifeArea?.Name,
-                    g.LifeArea?.IconName,
-                    g.LifeArea?.ColorToken,
+                    isOwner ? g.LifeAreaId : null,
+                    isOwner ? g.LifeArea?.Name : null,
+                    isOwner ? g.LifeArea?.IconName : null,
+                    isOwner ? g.LifeArea?.ColorToken : null,
                     g.Title,
                     g.Description,
                     g.WhyStatement,
@@ -850,10 +1009,15 @@ public sealed class GoalService(
                     linkedHabits,
                     g.CreatedAt,
                     g.ModifiedAt,
-                    g.CalendarConflictMode,
-                    DeserializeConflictCalendarIds(g.ConflictCalendarIdsJson),
-                    g.CalendarReminderMode,
-                    g.CalendarReminderMinutes
+                    isOwner ? g.CalendarConflictMode : GoalCalendarScopeMode.Default,
+                    isOwner ? DeserializeConflictCalendarIds(g.ConflictCalendarIdsJson) : [],
+                    isOwner ? g.CalendarReminderMode : CalendarReminderMode.Default,
+                    isOwner ? g.CalendarReminderMinutes : null,
+                    accessRole,
+                    g.User?.Username,
+                    isShared,
+                    acceptedCount,
+                    visibleMembers
                 );
             })
             .ToList();

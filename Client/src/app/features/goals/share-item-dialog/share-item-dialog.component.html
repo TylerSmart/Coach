@@ -1,0 +1,236 @@
+<div class="share-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge">
+        <mat-icon aria-hidden="true">group_add</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">Share {{ data.itemType }}</h2>
+        <p class="dialog-subtitle">{{ data.itemTitle }}</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close share dialog"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content">
+    @if (errorMessage(); as error) {
+      <div class="error-banner" role="alert" data-testid="share-error-banner">
+        <mat-icon aria-hidden="true">error_outline</mat-icon>
+        <span>{{ error }}</span>
+      </div>
+    }
+
+    @if (isLoading()) {
+      <div class="loading-row">
+        <mat-spinner diameter="26"></mat-spinner>
+        <span>Loading sharing details...</span>
+      </div>
+    } @else if (membersInfo(); as info) {
+      @if (isHabit()) {
+        <section class="section-box">
+          <h3 class="section-title">Daily check-in mode</h3>
+          @if (isOwner()) {
+            <mat-form-field appearance="outline" class="full-width">
+              <mat-label>Check-in mode</mat-label>
+              <mat-select
+                [value]="info.habitSharingMode || 'Independent'"
+                (selectionChange)="updateSharingMode($event.value)"
+                data-testid="share-habit-mode-select"
+              >
+                <mat-option value="Independent">
+                  Independent — each person tracks their own streak
+                </mat-option>
+                <mat-option value="SharedCompletion">
+                  Shared completion — one log completes it for everyone
+                </mat-option>
+              </mat-select>
+            </mat-form-field>
+          } @else {
+            <p class="mode-summary">
+              @if (info.habitSharingMode === 'SharedCompletion') {
+                <strong>Shared completion:</strong> Anyone marked Collaborator can complete this
+                habit for the whole group each day.
+              } @else {
+                <strong>Independent check-ins:</strong> Each participant logs their own daily status
+                and streak while seeing everyone&rsquo;s progress.
+              }
+            </p>
+          }
+        </section>
+      }
+
+      @if (isOwner()) {
+        <section class="section-box">
+          <h3 class="section-title">Invite a collaborator or viewer</h3>
+          <form [formGroup]="inviteForm" (ngSubmit)="sendInvite()" class="invite-form">
+            <div class="invite-row">
+              <mat-form-field appearance="outline" class="identifier-field">
+                <mat-label>Username or email</mat-label>
+                <input
+                  matInput
+                  formControlName="identifier"
+                  placeholder="Enter exact username or email"
+                  data-testid="share-identifier-input"
+                />
+                @if (inviteForm.controls.identifier.hasError('required')) {
+                  <mat-error>Enter a username or email</mat-error>
+                }
+              </mat-form-field>
+
+              <mat-form-field appearance="outline" class="role-field">
+                <mat-label>Role</mat-label>
+                <mat-select formControlName="role" data-testid="share-role-select">
+                  <mat-option value="Collaborator">Collaborator</mat-option>
+                  <mat-option value="Viewer">Viewer (Read-only)</mat-option>
+                </mat-select>
+              </mat-form-field>
+            </div>
+
+            @if (data.itemType === 'Goal' && data.hasLinkedHabits) {
+              <mat-checkbox
+                formControlName="includeLinkedHabits"
+                data-testid="share-include-habits-checkbox"
+              >
+                Also invite to linked habits
+              </mat-checkbox>
+            }
+
+            @if (availableSuggestions().length > 0) {
+              <div class="suggestions-row">
+                <span class="suggestions-label">Prior collaborators:</span>
+                <div class="suggestion-chips">
+                  @for (s of availableSuggestions(); track s.userId) {
+                    <button
+                      type="button"
+                      class="suggestion-chip"
+                      data-testid="collaborator-suggestion-chip"
+                      (click)="applySuggestion(s)"
+                    >
+                      <mat-icon aria-hidden="true">person</mat-icon>
+                      <span>{{ s.username }}</span>
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+
+            <div class="invite-actions">
+              <button
+                mat-flat-button
+                color="primary"
+                type="submit"
+                [disabled]="isSubmitting()"
+                data-testid="share-invite-submit-btn"
+              >
+                <mat-icon>send</mat-icon>
+                <span>{{ isSubmitting() ? 'Sending...' : 'Send Invite' }}</span>
+              </button>
+            </div>
+          </form>
+        </section>
+      }
+
+      <section class="section-box">
+        <h3 class="section-title">Members ({{ info.members.length + 1 }})</h3>
+
+        <div class="members-list">
+          <div class="member-row owner-row">
+            <div class="member-info">
+              <span class="member-avatar" aria-hidden="true">
+                {{ info.ownerUsername.charAt(0).toUpperCase() }}
+              </span>
+              <div class="member-text">
+                <strong>{{ info.ownerUsername }}</strong>
+                <span class="member-sub">{{ info.ownerEmail }}</span>
+              </div>
+            </div>
+            <span class="role-badge owner-badge">Owner</span>
+          </div>
+
+          @for (member of info.members; track member.shareId) {
+            <div class="member-row" [attr.data-testid]="'share-member-row-' + member.userId">
+              <div class="member-info">
+                <span class="member-avatar" aria-hidden="true">
+                  {{ member.username.charAt(0).toUpperCase() }}
+                </span>
+                <div class="member-text">
+                  <div class="member-name-line">
+                    <strong>{{ member.username }}</strong>
+                    @if (member.status !== 'Accepted') {
+                      <span
+                        class="status-badge"
+                        [class.pending]="member.status === 'Pending'"
+                        [class.declined]="member.status === 'Declined'"
+                      >
+                        {{ member.status }}
+                      </span>
+                    }
+                  </div>
+                  <span class="member-sub">{{ member.email }}</span>
+                </div>
+              </div>
+
+              <div class="member-controls">
+                @if (isOwner()) {
+                  <mat-form-field
+                    appearance="outline"
+                    subscriptSizing="dynamic"
+                    class="member-role-select compact-mat-field"
+                  >
+                    <mat-label>Role</mat-label>
+                    <mat-select
+                      [value]="member.role"
+                      (selectionChange)="updateMemberRole(member, $event.value)"
+                      [attr.aria-label]="'Role for ' + member.username"
+                    >
+                      <mat-option value="Collaborator">Collaborator</mat-option>
+                      <mat-option value="Viewer">Viewer</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="compact-icon-btn btn-destructive-icon"
+                    [attr.aria-label]="'Remove ' + member.username"
+                    data-testid="remove-member-btn"
+                    (click)="removeMember(member)"
+                  >
+                    <mat-icon>person_remove</mat-icon>
+                  </button>
+                } @else {
+                  <span class="role-badge">{{ member.role }}</span>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+    }
+  </mat-dialog-content>
+
+  <mat-dialog-actions class="dialog-actions">
+    @if (membersInfo() && !isOwner()) {
+      <button
+        mat-stroked-button
+        type="button"
+        class="leave-btn"
+        [disabled]="isSubmitting()"
+        data-testid="leave-shared-item-btn"
+        (click)="leaveSharedItem()"
+      >
+        <mat-icon>logout</mat-icon>
+        <span>Leave Shared {{ data.itemType }}</span>
+      </button>
+    }
+    <button mat-button type="button" (click)="close()">Done</button>
+  </mat-dialog-actions>
+</div>

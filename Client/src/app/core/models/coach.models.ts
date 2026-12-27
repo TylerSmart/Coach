@@ -24,6 +24,87 @@ export type HabitCadenceType = 'Daily' | 'SpecificWeekdays' | 'TimesPerWeek' | '
 
 export type HabitLogStatus = 'Full' | 'MinimumViable' | 'PlannedSkip' | 'Slipped' | 'Missed';
 
+export type ShareRole = 'Viewer' | 'Collaborator';
+
+export type ShareStatus = 'Pending' | 'Accepted' | 'Declined';
+
+export type ShareAccessRole = 'Owner' | 'Collaborator' | 'Viewer';
+
+export type HabitSharingMode = 'Independent' | 'SharedCompletion';
+
+export type SharedItemType = 'Goal' | 'Habit';
+
+export interface SharedMemberDto {
+  shareId: string;
+  userId: string;
+  username: string;
+  email: string;
+  role: ShareRole;
+  status: ShareStatus;
+  invitedAt: string;
+  respondedAtUtc: string | null;
+}
+
+export interface HabitParticipantStatusDto {
+  userId: string;
+  username: string;
+  accessRole: ShareAccessRole;
+  todayStatus: HabitLogStatus | null;
+  todayLoggedValue: number | null;
+  currentStreak: number;
+  rolling30DayConsistency: number;
+  isOnVacationToday: boolean;
+}
+
+export interface ShareInvitationDto {
+  shareId: string;
+  itemType: SharedItemType;
+  itemId: string;
+  itemTitle: string;
+  ownerUserId: string;
+  ownerUsername: string;
+  role: ShareRole;
+  habitSharingMode: HabitSharingMode | null;
+  invitedAt: string;
+}
+
+export interface CollaboratorSuggestionDto {
+  userId: string;
+  username: string;
+  email: string;
+}
+
+export interface SharedItemMembersDto {
+  itemType: SharedItemType;
+  itemId: string;
+  itemTitle: string;
+  ownerUserId: string;
+  ownerUsername: string;
+  ownerEmail: string;
+  currentUserRole: ShareAccessRole;
+  habitSharingMode: HabitSharingMode | null;
+  members: SharedMemberDto[];
+}
+
+export interface InviteShareMemberRequest {
+  identifier: string;
+  role: ShareRole;
+  includeLinkedHabits?: boolean;
+}
+
+export interface UpdateShareMemberRoleRequest {
+  role: ShareRole;
+}
+
+export interface RespondToShareInvitationRequest {
+  itemType: SharedItemType;
+  accept: boolean;
+}
+
+export interface UpdateHabitSharingModeRequest {
+  sharingMode: HabitSharingMode;
+}
+
 export const BUILT_IN_SLIP_REASON_TAGS: readonly { value: string; label: string }[] = [
   { value: 'TooTired', label: 'Too tired' },
   { value: 'CalendarConflict', label: 'Calendar conflict' },
@@ -178,6 +259,11 @@ export interface GoalDto {
   conflictCalendarIds?: string[];
   calendarReminderMode?: CalendarReminderMode;
   calendarReminderMinutes?: number | null;
+  accessRole?: ShareAccessRole;
+  ownerUsername?: string | null;
+  isShared?: boolean;
+  sharedMemberCount?: number;
+  sharedMembers?: SharedMemberDto[];
 }
 
 export interface UpsertGoalRequest {
@@ -245,6 +331,8 @@ export interface HabitLogDto {
   completedAtUtc: string | null;
   clientMutationId: string | null;
   modifiedAt: string;
+  loggedByUserId?: string | null;
+  loggedByUsername?: string | null;
 }
 
 export interface HabitAdherenceSnapshotDto {
@@ -321,6 +409,13 @@ export interface HabitDto {
   conflictCalendarIds?: string[] | null;
   calendarReminderMode?: CalendarReminderMode | null;
   calendarReminderMinutes?: number | null;
+  sharingMode?: HabitSharingMode;
+  accessRole?: ShareAccessRole;
+  ownerUsername?: string | null;
+  isShared?: boolean;
+  sharedMemberCount?: number;
+  sharedMembers?: SharedMemberDto[];
+  participantStatuses?: HabitParticipantStatusDto[];
 }
 
 export interface UpsertHabitRequest {
@@ -362,6 +457,7 @@ export interface UpsertHabitRequest {
   conflictCalendarIds?: string[] | null;
   calendarReminderMode?: CalendarReminderMode | null;
   calendarReminderMinutes?: number | null;
+  sharingMode?: HabitSharingMode | null;
 }
 
 export interface RecordHabitLogRequest {
@@ -464,6 +560,7 @@ export interface TodayPlanDto {
   standaloneHabits: HabitDto[];
   unscheduledActiveHabits: HabitDto[];
   dueMilestones: TodayMilestoneItemDto[];
+  followingHabits?: HabitDto[];
 }
 
 export interface SosRescueContextDto {

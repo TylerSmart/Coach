@@ -71,7 +71,8 @@ public sealed record TodayPlanDto(
     IReadOnlyList<TodayRoutineGroupDto> Routines,
     IReadOnlyList<HabitDto> StandaloneHabits,
     IReadOnlyList<HabitDto> UnscheduledActiveHabits,
-    IReadOnlyList<TodayMilestoneItemDto> DueMilestones
+    IReadOnlyList<TodayMilestoneItemDto> DueMilestones,
+    IReadOnlyList<HabitDto>? FollowingHabits = null
 );
 
 public sealed record SosRescueContextDto(

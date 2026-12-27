@@ -60,7 +60,12 @@ public sealed record GoalDto(
     GoalCalendarScopeMode CalendarConflictMode = GoalCalendarScopeMode.Default,
     IReadOnlyList<string>? ConflictCalendarIds = null,
     CalendarReminderMode CalendarReminderMode = CalendarReminderMode.Default,
-    int? CalendarReminderMinutes = null
+    int? CalendarReminderMinutes = null,
+    ShareAccessRole AccessRole = ShareAccessRole.Owner,
+    string? OwnerUsername = null,
+    bool IsShared = false,
+    int SharedMemberCount = 0,
+    IReadOnlyList<SharedMemberDto>? SharedMembers = null
 );
 
 public sealed record UpsertGoalRequest(

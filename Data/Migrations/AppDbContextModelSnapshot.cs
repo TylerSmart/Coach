@@ -629,6 +629,58 @@ namespace App.Data.Migrations
                     b.ToTable("GoalMilestones", (string)null);
                 });
 
+            modelBuilder.Entity("App.Data.Entities.GoalShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<Guid>("GoalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("InvitedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTimeOffset?>("RespondedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvitedByUserId");
+
+                    b.HasIndex("GoalId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Status");
+
+                    b.ToTable("GoalShares", (string)null);
+                });
+
             modelBuilder.Entity("App.Data.Entities.Habit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -756,6 +808,11 @@ namespace App.Data.Migrations
                     b.Property<Guid?>("RoutineStackId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("SharingMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<Guid?>("StackedAfterHabitId")
                         .HasColumnType("uniqueidentifier");
 
@@ -833,6 +890,9 @@ namespace App.Data.Migrations
                     b.Property<DateOnly>("LocalDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("LoggedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<decimal?>("LoggedValue")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
@@ -861,8 +921,7 @@ namespace App.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("HabitId", "LocalDate")
-                        .IsUnique();
+                    b.HasIndex("LoggedByUserId");
 
                     b.HasIndex("UserId", "ClientMutationId")
                         .IsUnique()
@@ -870,7 +929,62 @@ namespace App.Data.Migrations
 
                     b.HasIndex("UserId", "LocalDate");
 
+                    b.HasIndex("HabitId", "UserId", "LocalDate")
+                        .IsUnique();
+
                     b.ToTable("HabitLogs", (string)null);
+                });
+
+            modelBuilder.Entity("App.Data.Entities.HabitShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<Guid>("HabitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("InvitedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTimeOffset?>("RespondedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvitedByUserId");
+
+                    b.HasIndex("HabitId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Status");
+
+                    b.ToTable("HabitShares", (string)null);
                 });
 
             modelBuilder.Entity("App.Data.Entities.IcsSubscription", b =>
@@ -2471,6 +2585,33 @@ namespace App.Data.Migrations
                     b.Navigation("Goal");
                 });
 
+            modelBuilder.Entity("App.Data.Entities.GoalShare", b =>
+                {
+                    b.HasOne("App.Data.Entities.Goal", "Goal")
+                        .WithMany("Shares")
+                        .HasForeignKey("GoalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.User", "InvitedByUser")
+                        .WithMany()
+                        .HasForeignKey("InvitedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Goal");
+
+                    b.Navigation("InvitedByUser");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("App.Data.Entities.Habit", b =>
                 {
                     b.HasOne("App.Data.Entities.Goal", "Goal")
@@ -2518,6 +2659,11 @@ namespace App.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("App.Data.Entities.User", "LoggedByUser")
+                        .WithMany()
+                        .HasForeignKey("LoggedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("App.Data.Entities.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -2525,6 +2671,35 @@ namespace App.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Habit");
+
+                    b.Navigation("LoggedByUser");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.HabitShare", b =>
+                {
+                    b.HasOne("App.Data.Entities.Habit", "Habit")
+                        .WithMany("Shares")
+                        .HasForeignKey("HabitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.User", "InvitedByUser")
+                        .WithMany()
+                        .HasForeignKey("InvitedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Habit");
+
+                    b.Navigation("InvitedByUser");
 
                     b.Navigation("User");
                 });
@@ -2810,11 +2985,15 @@ namespace App.Data.Migrations
                     b.Navigation("Habits");
 
                     b.Navigation("Milestones");
+
+                    b.Navigation("Shares");
                 });
 
             modelBuilder.Entity("App.Data.Entities.Habit", b =>
                 {
                     b.Navigation("Logs");
+
+                    b.Navigation("Shares");
                 });
 
             modelBuilder.Entity("App.Data.Entities.LifeArea", b =>

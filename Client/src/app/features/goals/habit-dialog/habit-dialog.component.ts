@@ -56,6 +56,7 @@ import {
   HabitDto,
   HabitKind,
   HabitPreferredWindowDto,
+  HabitSharingMode,
   LifeAreaDto,
   RoutineStackDto,
   UpsertHabitRequest,
@@ -206,6 +207,8 @@ export class HabitDialogComponent implements OnInit {
   protected readonly dialogContent = viewChild<ElementRef<HTMLElement>>('dialogContent');
 
   protected readonly isEdit = Boolean(this.data.habit);
+  protected readonly isOwner =
+    !this.data.habit || (this.data.habit.accessRole ?? 'Owner') === 'Owner';
   protected readonly weekdayOptions = COACH_WEEKDAY_OPTIONS;
   protected readonly weekdaysMask = signal<number>(this.data.habit?.weekdaysMask ?? 31);
   protected readonly activeStepIndex = signal<number>(0);
@@ -293,6 +296,7 @@ export class HabitDialogComponent implements OnInit {
       this.data.habit?.calendarReminderMode ?? ('Inherit' as 'Inherit' | CalendarReminderMode),
     ],
     calendarReminderMinutes: [this.data.habit?.calendarReminderMinutes ?? (null as number | null)],
+    sharingMode: [this.data.habit?.sharingMode ?? ('Independent' as HabitSharingMode)],
   });
 
   protected readonly calendarConflictModeValue = toSignal(
@@ -616,6 +620,7 @@ export class HabitDialogComponent implements OnInit {
         v.calendarReminderMinutes !== undefined
           ? Number(v.calendarReminderMinutes)
           : null,
+      sharingMode: this.isOwner ? v.sharingMode : undefined,
     };
 
     this.isSaving.set(true);

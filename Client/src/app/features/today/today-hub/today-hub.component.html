@@ -51,6 +51,41 @@
     </div>
   </div>
 
+  @if (pendingInvitations().length > 0) {
+    <div class="pending-invites-banner" role="status" data-testid="today-pending-invites-banner">
+      <div class="pending-invites-banner-info">
+        <mat-icon aria-hidden="true">group_add</mat-icon>
+        <span>
+          <strong>{{ pendingInvitations()[0].ownerUsername }}</strong> invited you to &ldquo;{{
+            pendingInvitations()[0].itemTitle
+          }}&rdquo; ({{ pendingInvitations()[0].role }})
+          @if (pendingInvitations().length > 1) {
+            · +{{ pendingInvitations().length - 1 }} more
+          }
+        </span>
+      </div>
+      <div class="pending-invites-banner-actions">
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="respondingShareId() === pendingInvitations()[0].shareId"
+          (click)="respondToInvite(pendingInvitations()[0], true)"
+        >
+          Accept
+        </button>
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="respondingShareId() === pendingInvitations()[0].shareId"
+          (click)="respondToInvite(pendingInvitations()[0], false)"
+        >
+          Decline
+        </button>
+      </div>
+    </div>
+  }
+
   @if (offlineQueue.pendingCount() > 0) {
     <div class="offline-sync-banner" role="status">
       <div class="offline-sync-info">
@@ -128,6 +163,7 @@
               (openTimer)="openFocusTimer($event)"
               (openSos)="openSosRescue($event)"
               (editHabit)="openEditHabit($event)"
+              (shareHabit)="openShareHabit($event)"
               (clearTodayLog)="onClearLog($event)"
             />
           }
@@ -536,6 +572,7 @@
                   (openTimer)="openFocusTimer($event)"
                   (openSos)="openSosRescue($event)"
                   (editHabit)="openEditHabit($event)"
+                  (shareHabit)="openShareHabit($event)"
                   (clearTodayLog)="onClearLog($event)"
                 />
               }
@@ -557,6 +594,7 @@
                   (openTimer)="openFocusTimer($event)"
                   (openSos)="openSosRescue($event)"
                   (editHabit)="openEditHabit($event)"
+                  (shareHabit)="openShareHabit($event)"
                   (clearTodayLog)="onClearLog($event)"
                 />
               }
@@ -585,11 +623,30 @@
                     (openTimer)="openFocusTimer($event)"
                     (openSos)="openSosRescue($event)"
                     (editHabit)="openEditHabit($event)"
+                    (shareHabit)="openShareHabit($event)"
                     (clearTodayLog)="onClearLog($event)"
                   />
                 }
               </div>
             }
+          </section>
+        }
+
+        @if ((p.followingHabits?.length ?? 0) > 0) {
+          <section class="following-group" data-testid="today-following-section">
+            <div class="following-head">
+              <mat-icon aria-hidden="true">visibility</mat-icon>
+              <h2 class="section-heading-plain">Following (Accountability)</h2>
+            </div>
+            <div class="habits-grid">
+              @for (habit of p.followingHabits ?? []; track habit.id) {
+                <app-habit-check-in-card
+                  [habit]="habit"
+                  [compact]="true"
+                  (shareHabit)="openShareHabit($event)"
+                />
+              }
+            </div>
           </section>
         }
       </div>

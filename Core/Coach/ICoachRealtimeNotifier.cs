@@ -8,6 +8,13 @@ public interface ICoachRealtimeNotifier
         object? payload = null,
         CancellationToken cancellationToken = default
     );
+
+    Task NotifyUsersAsync(
+        IEnumerable<Guid> userIds,
+        string eventType,
+        object? payload = null,
+        CancellationToken cancellationToken = default
+    );
 }
 
 public static class CoachRealtimeEvents
@@ -22,12 +29,20 @@ public static class CoachRealtimeEvents
     public const string AiJobUpdated = "ai.job.updated";
     public const string BriefReady = "ai.brief.ready";
     public const string ProposalUpdated = "ai.proposal.updated";
+    public const string ShareInviteUpdated = "share.invite.updated";
 }
 
 public sealed class NoOpCoachRealtimeNotifier : ICoachRealtimeNotifier
 {
     public Task NotifyUserAsync(
         Guid userId,
+        string eventType,
+        object? payload = null,
+        CancellationToken cancellationToken = default
+    ) => Task.CompletedTask;
+
+    public Task NotifyUsersAsync(
+        IEnumerable<Guid> userIds,
         string eventType,
         object? payload = null,
         CancellationToken cancellationToken = default

@@ -35,9 +35,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<GoalMilestone> GoalMilestones => Set<GoalMilestone>();
 
+    public DbSet<GoalShare> GoalShares => Set<GoalShare>();
+
     public DbSet<RoutineStack> RoutineStacks => Set<RoutineStack>();
 
     public DbSet<Habit> Habits => Set<Habit>();
+
+    public DbSet<HabitShare> HabitShares => Set<HabitShare>();
 
     public DbSet<HabitLog> HabitLogs => Set<HabitLog>();
 

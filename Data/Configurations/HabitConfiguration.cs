@@ -1,3 +1,4 @@
+using App.Core.Coach;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -27,6 +28,7 @@ public sealed class HabitConfiguration : IEntityTypeConfiguration<Habit>
         builder.Property(h => h.ConflictCalendarIdsJson).HasMaxLength(4000);
         builder.Property(h => h.RampStepDelta).HasPrecision(18, 4);
         builder.Property(h => h.RampMaxTarget).HasPrecision(18, 4);
+        builder.Property(h => h.SharingMode).HasDefaultValue(HabitSharingMode.Independent);
         builder.Property(h => h.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(h => h.ModifiedBy).IsRequired().HasMaxLength(256);
 

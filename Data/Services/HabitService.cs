@@ -32,20 +32,27 @@ public sealed class HabitService(
 
         var query = dbContext
             .Habits.AsNoTracking()
+            .Include(h => h.User)
             .Include(h => h.Goal)
+                .ThenInclude(g => g!.Shares)
             .Include(h => h.LifeArea)
             .Include(h => h.RoutineStack)
             .Include(h => h.StackedAfterHabit)
-            .Where(h => h.UserId == userId);
+            .Include(h => h.Shares)
+                .ThenInclude(s => s.User)
+            .Where(h =>
+                h.UserId == userId
+                || h.Shares.Any(s => s.UserId == userId && s.Status == ShareStatus.Accepted)
+            );
 
         if (!includeArchived)
         {
-            query = query.Where(h => !h.IsArchived);
+            query = query.Where(h => h.UserId != userId || !h.IsArchived);
         }
 
         if (lifeAreaId.HasValue)
         {
-            query = query.Where(h => h.LifeAreaId == lifeAreaId.Value);
+            query = query.Where(h => h.UserId == userId && h.LifeAreaId == lifeAreaId.Value);
         }
 
         if (goalId.HasValue)
@@ -77,10 +84,14 @@ public sealed class HabitService(
     {
         var habit = await dbContext
             .Habits.AsNoTracking()
+            .Include(h => h.User)
             .Include(h => h.Goal)
+                .ThenInclude(g => g!.Shares)
             .Include(h => h.LifeArea)
             .Include(h => h.RoutineStack)
             .Include(h => h.StackedAfterHabit)
+            .Include(h => h.Shares)
+                .ThenInclude(s => s.User)
             .FirstOrDefaultAsync(h => h.Id == habitId, cancellationToken);
 
         if (habit is null)
@@ -88,7 +99,10 @@ public sealed class HabitService(
             return null;
         }
 
-        if (habit.UserId != userId)
+        if (
+            habit.UserId != userId
+            && !habit.Shares.Any(s => s.UserId == userId && s.Status == ShareStatus.Accepted)
+        )
         {
             throw new ForbiddenException("You do not have permission to access this habit.");
         }
@@ -119,6 +133,7 @@ public sealed class HabitService(
 
         var entity = new Habit { Id = Guid.NewGuid(), UserId = userId };
         ApplyRequest(entity, request, defaultStartDate: today);
+        entity.SharingMode = request.SharingMode ?? HabitSharingMode.Independent;
 
         dbContext.Habits.Add(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -142,16 +157,21 @@ public sealed class HabitService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var entity = await dbContext.Habits.FirstOrDefaultAsync(
-            h => h.Id == habitId,
-            cancellationToken
-        );
+        var entity = await dbContext
+            .Habits.Include(h => h.Shares)
+            .FirstOrDefaultAsync(h => h.Id == habitId, cancellationToken);
         if (entity is null)
         {
             return null;
         }
 
-        if (entity.UserId != userId)
+        var isOwner = entity.UserId == userId;
+        var isCollaborator = entity.Shares.Any(s =>
+            s.UserId == userId
+            && s.Status == ShareStatus.Accepted
+            && s.Role == ShareRole.Collaborator
+        );
+        if (!isOwner && !isCollaborator)
         {
             throw new ForbiddenException("You do not have permission to modify this habit.");
         }
@@ -163,17 +183,32 @@ public sealed class HabitService(
         var previousGoalId = entity.GoalId;
         var previousRoutineStackId = entity.RoutineStackId;
 
-        await ValidateUpsertAsync(userId, habitId, request, cancellationToken);
-        ApplyRequest(entity, request, defaultStartDate: entity.StartDate);
+        if (isOwner)
+        {
+            await ValidateUpsertAsync(userId, habitId, request, cancellationToken);
+            ApplyRequest(entity, request, defaultStartDate: entity.StartDate);
+            if (request.SharingMode.HasValue)
+            {
+                entity.SharingMode = request.SharingMode.Value;
+            }
+        }
+        else
+        {
+            ValidateSharedFields(request);
+            ApplySharedFields(entity, request, defaultStartDate: entity.StartDate);
+        }
 
-        var routineChanged = previousRoutineStackId != entity.RoutineStackId;
+        var routineChanged = isOwner && previousRoutineStackId != entity.RoutineStackId;
         var reminderChanged =
-            previousReminderMode != entity.CalendarReminderMode
-            || previousReminderMinutes != entity.CalendarReminderMinutes
-            || (entity.CalendarReminderMode is null && previousGoalId != entity.GoalId);
+            isOwner
+            && (
+                previousReminderMode != entity.CalendarReminderMode
+                || previousReminderMinutes != entity.CalendarReminderMinutes
+                || (entity.CalendarReminderMode is null && previousGoalId != entity.GoalId)
+            );
 
         var renamedBlocks = await PropagateHabitRenameToBlocksAsync(
-            userId,
+            entity.UserId,
             entity,
             previousTitle,
             previousMinViableTitle,
@@ -181,7 +216,7 @@ public sealed class HabitService(
         );
 
         var blocksToSync = new List<ScheduledBlock>(renamedBlocks);
-        if (reminderChanged || routineChanged)
+        if (isOwner && (reminderChanged || routineChanged))
         {
             var routineIdsToSync = new HashSet<Guid>();
             if (entity.RoutineStackId.HasValue)
@@ -223,14 +258,15 @@ public sealed class HabitService(
         // Save first so BlockCalendarReminderLoader (AsNoTracking) observes the updated Habit settings.
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        if (blocksToSync.Count > 0)
+        if (isOwner && blocksToSync.Count > 0)
         {
             await calendarEventSyncer.SyncBlocksAsync(userId, blocksToSync, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        var recipients = GetHabitParticipantIds(entity);
+        await realtimeNotifier.NotifyUsersAsync(
+            recipients,
             CoachRealtimeEvents.HabitChanged,
             new { entity.Id },
             cancellationToken
@@ -238,8 +274,8 @@ public sealed class HabitService(
 
         if (renamedBlocks.Count > 0 || reminderChanged)
         {
-            await realtimeNotifier.NotifyUserAsync(
-                userId,
+            await realtimeNotifier.NotifyUsersAsync(
+                recipients,
                 CoachRealtimeEvents.ScheduleUpdated,
                 new
                 {
@@ -318,10 +354,9 @@ public sealed class HabitService(
         CancellationToken cancellationToken = default
     )
     {
-        var entity = await dbContext.Habits.FirstOrDefaultAsync(
-            h => h.Id == habitId,
-            cancellationToken
-        );
+        var entity = await dbContext
+            .Habits.Include(h => h.Shares)
+            .FirstOrDefaultAsync(h => h.Id == habitId, cancellationToken);
         if (entity is null)
         {
             return false;
@@ -330,6 +365,13 @@ public sealed class HabitService(
         if (entity.UserId != userId)
         {
             throw new ForbiddenException("You do not have permission to delete this habit.");
+        }
+
+        var recipients = GetHabitParticipantIds(entity);
+
+        if (entity.Shares.Count > 0)
+        {
+            dbContext.HabitShares.RemoveRange(entity.Shares);
         }
 
         var stackedFollowers = await dbContext
@@ -359,8 +401,8 @@ public sealed class HabitService(
         dbContext.Habits.Remove(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        await realtimeNotifier.NotifyUsersAsync(
+            recipients,
             CoachRealtimeEvents.HabitChanged,
             new { Id = habitId },
             cancellationToken
@@ -379,13 +421,19 @@ public sealed class HabitService(
         ArgumentNullException.ThrowIfNull(request);
 
         var habit =
-            await dbContext.Habits.FirstOrDefaultAsync(h => h.Id == habitId, cancellationToken)
+            await dbContext
+                .Habits.Include(h => h.User)
+                .Include(h => h.Shares)
+                .FirstOrDefaultAsync(h => h.Id == habitId, cancellationToken)
             ?? throw new NotFoundException($"Habit '{habitId}' was not found.");
 
-        if (habit.UserId != userId)
+        if (!CanCollaborateOnHabit(habit, userId))
         {
             throw new ForbiddenException("You do not have permission to log this habit.");
         }
+
+        var effectiveLogUserId =
+            habit.SharingMode == HabitSharingMode.SharedCompletion ? habit.UserId : userId;
 
         var mutationId = string.IsNullOrWhiteSpace(request.ClientMutationId)
             ? null
@@ -395,8 +443,12 @@ public sealed class HabitService(
         {
             var existingByMutation = await dbContext
                 .HabitLogs.AsNoTracking()
+                .Include(l => l.User)
+                .Include(l => l.LoggedByUser)
                 .FirstOrDefaultAsync(
-                    l => l.UserId == userId && l.ClientMutationId == mutationId,
+                    l =>
+                        l.ClientMutationId == mutationId
+                        && (l.UserId == userId || l.LoggedByUserId == userId),
                     cancellationToken
                 );
             if (existingByMutation is not null)
@@ -412,16 +464,22 @@ public sealed class HabitService(
                 cancellationToken: cancellationToken
             );
 
-        var log = await dbContext.HabitLogs.FirstOrDefaultAsync(
-            l => l.HabitId == habitId && l.LocalDate == localDate,
-            cancellationToken
-        );
+        var log = await dbContext
+            .HabitLogs.Include(l => l.User)
+            .Include(l => l.LoggedByUser)
+            .FirstOrDefaultAsync(
+                l =>
+                    l.HabitId == habitId
+                    && l.UserId == effectiveLogUserId
+                    && l.LocalDate == localDate,
+                cancellationToken
+            );
 
         var isNew = log is null;
         log ??= new HabitLog
         {
             Id = Guid.NewGuid(),
-            UserId = userId,
+            UserId = effectiveLogUserId,
             HabitId = habitId,
             LocalDate = localDate,
         };
@@ -439,6 +497,7 @@ public sealed class HabitService(
         var nextStatus = DetermineLogStatus(habit, request.Status, nextValue);
         log.Status = nextStatus;
         log.LoggedValue = nextValue;
+        log.LoggedByUserId = userId;
         if (request.DurationSeconds.HasValue)
         {
             log.DurationSeconds = request.DurationSeconds.Value;
@@ -478,9 +537,24 @@ public sealed class HabitService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        var dto = CoachServiceHelpers.MapLogDto(log);
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        var actorUsername =
+            habit.UserId == userId
+                ? habit.User.Username
+                : await dbContext
+                    .Users.AsNoTracking()
+                    .Where(u => u.Id == userId)
+                    .Select(u => u.Username)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+        var dto = CoachServiceHelpers.MapLogDto(log) with
+        {
+            LoggedByUserId = userId,
+            LoggedByUsername = actorUsername ?? log.LoggedByUser?.Username ?? log.User?.Username,
+        };
+
+        var recipients = GetHabitParticipantIds(habit);
+        await realtimeNotifier.NotifyUsersAsync(
+            recipients,
             CoachRealtimeEvents.HabitLogged,
             new
             {
@@ -493,8 +567,8 @@ public sealed class HabitService(
 
         if (updatedScheduleBlocks)
         {
-            await realtimeNotifier.NotifyUserAsync(
-                userId,
+            await realtimeNotifier.NotifyUsersAsync(
+                recipients,
                 CoachRealtimeEvents.ScheduleUpdated,
                 new
                 {
@@ -534,9 +608,12 @@ public sealed class HabitService(
                 ? ScheduledBlockStatus.Skipped
                 : ScheduledBlockStatus.Completed;
 
+        var isSharedCompletion = habit.SharingMode == HabitSharingMode.SharedCompletion;
+        var participantIds = GetHabitParticipantIds(habit);
+
         var activeHabitBlocks = await dbContext
             .ScheduledBlocks.Where(b =>
-                b.UserId == userId
+                (isSharedCompletion ? participantIds.Contains(b.UserId) : b.UserId == userId)
                 && b.HabitId == habit.Id
                 && b.LocalDate == localDate
                 && b.Status != ScheduledBlockStatus.Completed
@@ -556,6 +633,7 @@ public sealed class HabitService(
         if (
             status is HabitLogStatus.Full or HabitLogStatus.MinimumViable
             && habit.RoutineStackId.HasValue
+            && habit.UserId == userId
         )
         {
             var stackMemberIds = await dbContext
@@ -622,19 +700,23 @@ public sealed class HabitService(
     {
         var habit = await dbContext
             .Habits.AsNoTracking()
+            .Include(h => h.Shares)
             .FirstOrDefaultAsync(h => h.Id == habitId, cancellationToken);
         if (habit is null)
         {
             return false;
         }
 
-        if (habit.UserId != userId)
+        if (!CanCollaborateOnHabit(habit, userId))
         {
             throw new ForbiddenException("You do not have permission to modify this habit.");
         }
 
+        var effectiveLogUserId =
+            habit.SharingMode == HabitSharingMode.SharedCompletion ? habit.UserId : userId;
+
         var log = await dbContext.HabitLogs.FirstOrDefaultAsync(
-            l => l.HabitId == habitId && l.LocalDate == localDate,
+            l => l.HabitId == habitId && l.UserId == effectiveLogUserId && l.LocalDate == localDate,
             cancellationToken
         );
         if (log is null)
@@ -645,8 +727,8 @@ public sealed class HabitService(
         dbContext.HabitLogs.Remove(log);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
+        await realtimeNotifier.NotifyUsersAsync(
+            GetHabitParticipantIds(habit),
             CoachRealtimeEvents.HabitLogged,
             new { habitId, localDate },
             cancellationToken
@@ -666,17 +748,32 @@ public sealed class HabitService(
         var habit =
             await dbContext
                 .Habits.AsNoTracking()
+                .Include(h => h.Shares)
                 .FirstOrDefaultAsync(h => h.Id == habitId, cancellationToken)
             ?? throw new NotFoundException($"Habit '{habitId}' was not found.");
 
-        if (habit.UserId != userId)
+        var accessRole = ResolveHabitAccessRole(habit, userId);
+        if (accessRole is null)
         {
             throw new ForbiddenException("You do not have permission to view this habit's logs.");
         }
 
+        var effectiveLogUserId =
+            habit.SharingMode == HabitSharingMode.SharedCompletion
+            || accessRole == ShareAccessRole.Viewer
+                ? habit.UserId
+                : userId;
+
         var logs = await dbContext
             .HabitLogs.AsNoTracking()
-            .Where(l => l.HabitId == habitId && l.LocalDate >= fromDate && l.LocalDate <= toDate)
+            .Include(l => l.User)
+            .Include(l => l.LoggedByUser)
+            .Where(l =>
+                l.HabitId == habitId
+                && l.UserId == effectiveLogUserId
+                && l.LocalDate >= fromDate
+                && l.LocalDate <= toDate
+            )
             .OrderByDescending(l => l.LocalDate)
             .ToListAsync(cancellationToken);
 
@@ -736,6 +833,7 @@ public sealed class HabitService(
 
             var habits = await dbContext
                 .Habits.AsNoTracking()
+                .Include(h => h.Shares)
                 .Where(h => distinctHabitIds.Contains(h.Id))
                 .ToListAsync(cancellationToken);
 
@@ -747,7 +845,7 @@ public sealed class HabitService(
                 );
             }
 
-            if (habits.Any(h => h.UserId != userId))
+            if (habits.Any(h => !CanCollaborateOnHabit(h, userId)))
             {
                 throw new ForbiddenException(
                     "You do not have permission to attach another user's habit."
@@ -879,12 +977,20 @@ public sealed class HabitService(
             var goal =
                 await dbContext
                     .Goals.AsNoTracking()
+                    .Include(g => g.Shares)
                     .FirstOrDefaultAsync(g => g.Id == request.GoalId.Value, cancellationToken)
                 ?? throw new DomainValidationException(
                     "Selected goal was not found.",
                     "Invalid goal"
                 );
-            if (goal.UserId != userId)
+            var canLinkGoal =
+                goal.UserId == userId
+                || goal.Shares.Any(s =>
+                    s.UserId == userId
+                    && s.Status == ShareStatus.Accepted
+                    && s.Role == ShareRole.Collaborator
+                );
+            if (!canLinkGoal)
             {
                 throw new ForbiddenException("You do not have permission to link to this goal.");
             }
@@ -1108,6 +1214,114 @@ public sealed class HabitService(
         return HabitLogStatus.Full;
     }
 
+    private static void ValidateSharedFields(UpsertHabitRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException("Habit title is required.", "Invalid habit");
+        }
+
+        if (
+            request.CadenceType == HabitCadenceType.SpecificWeekdays
+            && (request.WeekdaysMask ?? 0) <= 0
+        )
+        {
+            throw new DomainValidationException(
+                "Select at least one weekday for specific-weekday cadence.",
+                "Invalid cadence"
+            );
+        }
+
+        if (
+            request.CadenceType == HabitCadenceType.TimesPerWeek
+            && request.TimesPerWeekTarget is null
+        )
+        {
+            throw new DomainValidationException("Specify times per week (1–7).", "Invalid cadence");
+        }
+
+        if (
+            request.CadenceType == HabitCadenceType.EveryNDays
+            && request.EveryNDaysInterval is null
+        )
+        {
+            throw new DomainValidationException(
+                "Specify the day interval (>= 2).",
+                "Invalid cadence"
+            );
+        }
+    }
+
+    private static void ApplySharedFields(
+        Habit entity,
+        UpsertHabitRequest request,
+        DateOnly defaultStartDate
+    )
+    {
+        entity.Title = request.Title.Trim();
+        entity.Description = TrimOrNull(request.Description);
+        entity.Kind = request.Kind;
+        entity.CadenceType = request.CadenceType;
+        entity.WeekdaysMask =
+            request.CadenceType == HabitCadenceType.SpecificWeekdays
+                ? (request.WeekdaysMask ?? CoachWeekdayMask.Weekdays)
+                : CoachWeekdayMask.AllDays;
+        entity.TimesPerWeekTarget =
+            request.CadenceType == HabitCadenceType.TimesPerWeek
+                ? (request.TimesPerWeekTarget ?? 3)
+                : null;
+        entity.EveryNDaysInterval =
+            request.CadenceType == HabitCadenceType.EveryNDays
+                ? (request.EveryNDaysInterval ?? 2)
+                : null;
+        entity.StartDate = request.StartDate ?? defaultStartDate;
+        entity.TargetValue = request.TargetValue;
+        entity.TargetUnit = TrimOrNull(request.TargetUnit);
+        entity.MinimumViableTitle = TrimOrNull(request.MinimumViableTitle);
+        entity.MinimumViableTarget = request.MinimumViableTarget;
+        entity.MaxAllowedValue =
+            request.Kind == HabitKind.QuitAvoid ? request.MaxAllowedValue : null;
+        entity.AutoCleanMode = request.Kind == HabitKind.QuitAvoid && request.AutoCleanMode;
+        entity.CueText = TrimOrNull(request.CueText);
+        entity.IfThenPlan = TrimOrNull(request.IfThenPlan);
+        entity.WhyStatement = TrimOrNull(request.WhyStatement);
+        entity.EstimatedMinutes = request.EstimatedMinutes ?? 20;
+        entity.BufferMinutes = request.BufferMinutes ?? 0;
+    }
+
+    private static ShareAccessRole? ResolveHabitAccessRole(Habit habit, Guid userId)
+    {
+        if (habit.UserId == userId)
+        {
+            return ShareAccessRole.Owner;
+        }
+
+        var share = habit.Shares.FirstOrDefault(s =>
+            s.UserId == userId && s.Status == ShareStatus.Accepted
+        );
+        if (share is null)
+        {
+            return null;
+        }
+
+        return share.Role == ShareRole.Collaborator
+            ? ShareAccessRole.Collaborator
+            : ShareAccessRole.Viewer;
+    }
+
+    private static bool CanCollaborateOnHabit(Habit habit, Guid userId) =>
+        ResolveHabitAccessRole(habit, userId)
+            is ShareAccessRole.Owner
+                or ShareAccessRole.Collaborator;
+
+    private static List<Guid> GetHabitParticipantIds(Habit habit) =>
+        habit
+            .Shares.Where(s => s.Status == ShareStatus.Accepted)
+            .Select(s => s.UserId)
+            .Append(habit.UserId)
+            .Distinct()
+            .ToList();
+
     private async Task<IReadOnlyList<HabitDto>> MapHabitsAsync(
         Guid userId,
         IReadOnlyList<Habit> habits,
@@ -1123,28 +1337,138 @@ public sealed class HabitService(
         var habitIds = habits.Select(h => h.Id).ToList();
         var minDate = today.AddDays(-365);
 
+        var participantUserIds = habits
+            .SelectMany(h =>
+                h.Shares.Where(s => s.Status == ShareStatus.Accepted)
+                    .Select(s => s.UserId)
+                    .Append(h.UserId)
+            )
+            .Append(userId)
+            .Distinct()
+            .ToList();
+
         var logs = await dbContext
             .HabitLogs.AsNoTracking()
-            .Where(l => habitIds.Contains(l.HabitId) && l.LocalDate >= minDate)
+            .Include(l => l.User)
+            .Include(l => l.LoggedByUser)
+            .Where(l =>
+                habitIds.Contains(l.HabitId)
+                && l.LocalDate >= minDate
+                && participantUserIds.Contains(l.UserId)
+            )
             .ToListAsync(cancellationToken);
 
         var passes = await dbContext
             .VacationPasses.AsNoTracking()
             .Include(v => v.Habits)
-            .Where(v => v.UserId == userId)
+            .Where(v => participantUserIds.Contains(v.UserId))
             .ToListAsync(cancellationToken);
 
         var logsByHabit = logs.GroupBy(l => l.HabitId).ToDictionary(g => g.Key, g => g.ToList());
+        var passesByUser = passes.GroupBy(p => p.UserId).ToDictionary(g => g.Key, g => g.ToList());
 
         return habits
             .Select(h =>
-                CoachServiceHelpers.MapHabitDto(
+            {
+                var isOwner = h.UserId == userId;
+                var accessRole = ResolveHabitAccessRole(h, userId) ?? ShareAccessRole.Viewer;
+                var allHabitLogs = logsByHabit.GetValueOrDefault(h.Id) ?? [];
+                var selectedLogs = CoachServiceHelpers.SelectLogsForHabit(
                     h,
-                    logsByHabit.GetValueOrDefault(h.Id) ?? [],
-                    passes,
-                    today
+                    userId,
+                    accessRole,
+                    allHabitLogs
+                );
+                var userPasses = passesByUser.GetValueOrDefault(userId) ?? [];
+
+                var visibleMembers = (
+                    isOwner ? h.Shares : h.Shares.Where(s => s.Status == ShareStatus.Accepted)
                 )
-            )
+                    .OrderBy(s => s.Status)
+                    .ThenBy(s => s.User.Username)
+                    .Select(s => new SharedMemberDto(
+                        s.Id,
+                        s.UserId,
+                        s.User.Username,
+                        s.User.Email,
+                        s.Role,
+                        s.Status,
+                        s.CreatedAt,
+                        s.RespondedAtUtc
+                    ))
+                    .ToList();
+
+                var hideGoalLink =
+                    h.GoalId.HasValue
+                    && !isOwner
+                    && h.Goal is not null
+                    && h.Goal.UserId != userId
+                    && !h.Goal.Shares.Any(s =>
+                        s.UserId == userId && s.Status == ShareStatus.Accepted
+                    );
+
+                IReadOnlyList<HabitParticipantStatusDto>? participantStatuses = null;
+                var acceptedShares = h.Shares.Where(s => s.Status == ShareStatus.Accepted).ToList();
+                if (acceptedShares.Count > 0)
+                {
+                    var participants = new List<(
+                        Guid UserId,
+                        string Username,
+                        ShareAccessRole Role
+                    )>
+                    {
+                        (h.UserId, h.User?.Username ?? "Owner", ShareAccessRole.Owner),
+                    };
+                    foreach (var s in acceptedShares.Where(s => s.Role == ShareRole.Collaborator))
+                    {
+                        participants.Add((s.UserId, s.User.Username, ShareAccessRole.Collaborator));
+                    }
+
+                    participantStatuses = participants
+                        .Select(p =>
+                        {
+                            var pLogs =
+                                h.SharingMode == HabitSharingMode.SharedCompletion
+                                    ? CoachServiceHelpers.SelectLogsForHabit(
+                                        h,
+                                        p.UserId,
+                                        p.Role,
+                                        allHabitLogs
+                                    )
+                                    : allHabitLogs.Where(l => l.UserId == p.UserId).ToList();
+                            var pPasses = passesByUser.GetValueOrDefault(p.UserId) ?? [];
+                            var pSnap = CoachServiceHelpers.EvaluateHabitSnapshot(
+                                h,
+                                pLogs,
+                                pPasses,
+                                today
+                            );
+                            return new HabitParticipantStatusDto(
+                                p.UserId,
+                                p.Username,
+                                p.Role,
+                                pSnap.TodayLog?.Status,
+                                pSnap.TodayLog?.LoggedValue,
+                                pSnap.CurrentStreak,
+                                pSnap.Rolling30DayConsistency,
+                                pSnap.IsOnVacationToday
+                            );
+                        })
+                        .ToList();
+                }
+
+                return CoachServiceHelpers.MapHabitDto(
+                    h,
+                    selectedLogs,
+                    userPasses,
+                    today,
+                    accessRole,
+                    h.User?.Username,
+                    visibleMembers,
+                    participantStatuses,
+                    hideGoalLink
+                );
+            })
             .ToList();
     }
 

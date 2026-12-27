@@ -26,9 +26,14 @@
 
 ## 3. Core Coach Domain Invariants (`docs/prd.md`)
 
-- **Strict Per-User Privacy & Isolation:**
-  - Every personal domain entity (`UserCoachPreferences`, `LifeArea`, `Goal`, `GoalMilestone`, `RoutineStack`, `Habit`, `HabitLog`, `VacationPass`, `DailyCheckIn`, `CalendarConnection`, `IcsSubscription`, `ExternalCalendarEvent`, `ScheduledBlock`, `CoachAiJob`, `WeeklyCoachingBrief`, `CoachProposal`, `CoachConversation`, `CoachMessage`) is strictly scoped to its owning `UserId`.
-  - Queries must filter by `UserId == currentUserId`. Single-item access, update, or delete against another user's record must throw `ForbiddenException` (`403`).
+- **Strict Per-User Privacy & Opt-In Sharing:**
+  - Every personal domain entity (`UserCoachPreferences`, `LifeArea`, `Goal`, `GoalMilestone`, `RoutineStack`, `Habit`, `HabitLog`, `VacationPass`, `DailyCheckIn`, `CalendarConnection`, `IcsSubscription`, `ExternalCalendarEvent`, `ScheduledBlock`, `CoachAiJob`, `WeeklyCoachingBrief`, `CoachProposal`, `CoachConversation`, `CoachMessage`) is strictly scoped to its owning `UserId` by default.
+  - Queries must filter by `UserId == currentUserId` (or an **accepted** `GoalShare`/`HabitShare` where explicitly supported). Single-item access, update, or delete against another user's unshared or pending record must throw `ForbiddenException` (`403`).
+  - **Shared Goals & Habits (Opt-In Collaboration):**
+    - `GoalShare` and `HabitShare` support direct invitations by username/email with explicit `Pending` → `Accepted` / `Declined` workflow via in-app notification + SignalR (`share.invite.updated`).
+    - Roles: `Owner` (full control, deletion, member management, habit `SharingMode`), `Collaborator` (edit shared fields, manage shared goal milestones, link habits to shared goals, log habits), and `Viewer` (read-only accountability access; followed habits surface under `TodayPlanDto.FollowingHabits` excluded from personal `Summary`).
+    - Shared Habit check-in modes (`HabitSharingMode`): `Independent` (default — each participant tracks their own `HabitLog`s and streaks while seeing `ParticipantStatuses`) or `SharedCompletion` (single canonical daily completion stored under owner's `UserId` with `LoggedByUserId` attribution).
+    - Owner-private metadata (`LifeArea`, `RoutineStack`, `StackedAfterHabit`, `Calendar*` scoping/reminders, `AutoScheduleEnabled`, `IsMutedForPush`, `IsArchived`) is never leaked to or overwritten by non-owner collaborators.
   - **Admin-Only Shared Infrastructure:** `LlmConnection`, `LlmModelConfiguration`, `LlmModelProfile`, and instance Google OAuth app credentials (`GoogleCalendar:ClientId`/`ClientSecret`) are managed solely by `User.IsAdmin` (or env vars). Each user retains independent control over their AI opt-in flag, Coach Persona, personal context note, quiet hours, and personal Google Calendar OAuth tokens.
 - **Adherence & Anti-Breaking Math Invariants:**
   - Both `Full` and `MinimumViable` statuses **preserve** the active streak and count positively in rolling 30/90-day consistency (rendered distinctly on heatmaps and logs so honest distinction is preserved).
@@ -51,6 +56,6 @@
   - Offline-queued check-in mutations must supply a `ClientMutationId` (unique per `UserId` when non-null) so replayed requests on reconnect are strictly idempotent and never duplicate logs or slips.
 - **Notifications & Scope Discipline:**
   - All VAPID Web Push reminders must respect the user's timezone quiet hours and per-habit `IsMutedForPush` flag.
-  - Do **not** introduce noisy XP/level/badge gamification. Accountability buddies / shared streaks are explicitly deferred to Milestone 5 (post-v1).
+  - Do **not** introduce noisy XP/level/badge gamification. Shared Goals & Habits are opt-in only; private defaults remain enforced on all unshared entities.
 - **MCP Security Boundary:**
   - `/api/mcp` authenticates via SHA-256-hashed `PersonalAccessToken`s (`pat_...`) and executes Coach domain services strictly under the token owner's `UserId`.

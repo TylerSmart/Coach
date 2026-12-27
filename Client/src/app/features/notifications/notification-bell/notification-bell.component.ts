@@ -17,9 +17,11 @@ import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
 import { catchError, of } from 'rxjs';
+import { ShareInvitationDto } from '../../../core/models/coach.models';
 import {
   NotificationTypes,
   type NotificationType,
@@ -27,8 +29,13 @@ import {
 } from '../../../core/models/notification.models';
 import { AccountService } from '../../../core/services/account/account.service';
 import { AuthService } from '../../../core/services/auth/auth.service';
+import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
+import { GoalsService } from '../../../core/services/goals/goals.service';
+import { HabitsService } from '../../../core/services/habits/habits.service';
 import { NotificationService } from '../../../core/services/notification/notification.service';
 import { PwaService } from '../../../core/services/pwa/pwa.service';
+import { SharingService } from '../../../core/services/sharing/sharing.service';
+import { TodayService } from '../../../core/services/today/today.service';
 
 export interface NotificationCardMeta {
   readonly icon: string;
@@ -67,6 +74,12 @@ const DEFAULT_NOTIFICATION_META: NotificationCardMeta = {
 })
 export class NotificationBellComponent implements OnInit {
   private readonly notificationService = inject(NotificationService);
+  private readonly sharingService = inject(SharingService, { optional: true });
+  private readonly realtimeService = inject(CoachRealtimeService, { optional: true });
+  private readonly goalsService = inject(GoalsService, { optional: true });
+  private readonly habitsService = inject(HabitsService, { optional: true });
+  private readonly todayService = inject(TodayService, { optional: true });
+  private readonly snackBar = inject(MatSnackBar, { optional: true });
   private readonly authService = inject(AuthService);
   private readonly accountService = inject(AccountService, { optional: true });
   private readonly pwaService = inject(PwaService, { optional: true });
@@ -77,12 +90,15 @@ export class NotificationBellComponent implements OnInit {
   private readonly menuSurface = viewChild<ElementRef<HTMLElement>>('notifMenuSurface');
 
   protected readonly unreadCount = this.notificationService.unreadCount;
+  protected readonly pendingInvitations = this.sharingService?.pendingInvitations ?? signal([]);
+  protected readonly pendingInviteCount = this.sharingService?.pendingCount ?? signal(0);
+  protected readonly respondingShareId = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly items = signal<readonly UserNotificationDto[]>([]);
 
   constructor() {
     effect(() => {
-      void this.pwaService?.setAppBadge?.(this.unreadCount());
+      void this.pwaService?.setAppBadge?.(this.unreadCount() + this.pendingInviteCount());
     });
 
     effect((onCleanup) => {
@@ -107,12 +123,21 @@ export class NotificationBellComponent implements OnInit {
     if (this.authService.isAuthenticated()) {
       this.notificationService.refreshUnreadCountSafe();
       this.notificationService.syncBrowserTimeZoneSafe?.();
+      this.sharingService?.refreshPendingInvitationsSafe?.();
     }
+
+    this.realtimeService?.events$?.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((ev) => {
+      if (ev.eventType === 'share.invite.updated') {
+        this.sharingService?.refreshPendingInvitationsSafe?.();
+        this.notificationService.refreshUnreadCountSafe();
+      }
+    });
 
     if (typeof document !== 'undefined') {
       const handleVisibilityChange = (): void => {
         if (document.visibilityState === 'visible' && this.authService.isAuthenticated()) {
           this.notificationService.refreshUnreadCountSafe();
+          this.sharingService?.refreshPendingInvitationsSafe?.();
         }
       };
       document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -125,6 +150,7 @@ export class NotificationBellComponent implements OnInit {
       const pollId = window.setInterval(() => {
         if (this.authService.isAuthenticated()) {
           this.notificationService.refreshUnreadCountSafe();
+          this.sharingService?.refreshPendingInvitationsSafe?.();
         }
       }, 60_000);
       this.destroyRef.onDestroy(() => window.clearInterval(pollId));
@@ -141,6 +167,7 @@ export class NotificationBellComponent implements OnInit {
       return;
     }
 
+    this.sharingService?.refreshPendingInvitationsSafe?.();
     this.loading.set(true);
     this.notificationService
       .getFeed(false, 25)
@@ -153,6 +180,35 @@ export class NotificationBellComponent implements OnInit {
           this.items.set(feed.items);
         }
         this.loading.set(false);
+      });
+  }
+
+  protected respondToInvite(invite: ShareInvitationDto, accept: boolean): void {
+    if (!this.sharingService || this.respondingShareId()) {
+      return;
+    }
+    this.respondingShareId.set(invite.shareId);
+    this.sharingService
+      .respondToInvitation(invite.shareId, invite.itemType, accept)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.respondingShareId.set(null);
+          this.snackBar?.open(
+            accept ? `Joined "${invite.itemTitle}".` : `Declined "${invite.itemTitle}".`,
+            'Close',
+            { duration: 2500 },
+          );
+          if (accept) {
+            this.goalsService?.notifyGoalsChanged?.();
+            this.habitsService?.notifyHabitsChanged?.();
+            this.todayService?.requestRefresh?.();
+          }
+        },
+        error: () => {
+          this.respondingShareId.set(null);
+          this.snackBar?.open('Could not respond to invitation.', 'Close', { duration: 2500 });
+        },
       });
   }
 

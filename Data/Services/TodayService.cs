@@ -48,7 +48,14 @@ public sealed class TodayService(
             .GoalMilestones.AsNoTracking()
             .Include(m => m.Goal)
             .Where(m =>
-                m.Goal.UserId == userId
+                (
+                    m.Goal.UserId == userId
+                    || m.Goal.Shares.Any(s =>
+                        s.UserId == userId
+                        && s.Status == ShareStatus.Accepted
+                        && s.Role == ShareRole.Collaborator
+                    )
+                )
                 && m.Goal.Status == GoalStatus.Active
                 && !m.IsCompleted
                 && m.DueDate != null
@@ -68,10 +75,13 @@ public sealed class TodayService(
             ))
             .ToListAsync(cancellationToken);
 
-        var scheduledHabits = habits
+        var actionableHabits = habits.Where(h => h.AccessRole != ShareAccessRole.Viewer).ToList();
+        var followingHabits = habits.Where(h => h.AccessRole == ShareAccessRole.Viewer).ToList();
+
+        var scheduledHabits = actionableHabits
             .Where(h => h.Adherence.IsScheduledToday || h.Adherence.TodayLog is not null)
             .ToList();
-        var unscheduledActiveHabits = habits
+        var unscheduledActiveHabits = actionableHabits
             .Where(h => !h.Adherence.IsScheduledToday && h.Adherence.TodayLog is null)
             .ToList();
 
@@ -107,7 +117,7 @@ public sealed class TodayService(
             .ToList();
 
         var standaloneHabits = scheduledHabits.Where(h => !h.RoutineStackId.HasValue).ToList();
-        var neverMissTwice = habits
+        var neverMissTwice = actionableHabits
             .Where(h => h.Adherence.IsNeverMissTwiceActive)
             .OrderByDescending(h => h.Adherence.HabitStrength)
             .ToList();
@@ -126,9 +136,9 @@ public sealed class TodayService(
         );
         var remaining = scheduledHabits.Count(h => h.Adherence.TodayLog is null);
         var avgConsistency =
-            habits.Count == 0
+            actionableHabits.Count == 0
                 ? 0.0
-                : Math.Round(habits.Average(h => h.Adherence.Rolling30DayConsistency), 1);
+                : Math.Round(actionableHabits.Average(h => h.Adherence.Rolling30DayConsistency), 1);
 
         var checkInDto = checkInEntity is null
             ? new DailyCheckInDto(
@@ -164,7 +174,8 @@ public sealed class TodayService(
             routines,
             standaloneHabits,
             unscheduledActiveHabits,
-            dueMilestones
+            dueMilestones,
+            followingHabits
         );
     }
 

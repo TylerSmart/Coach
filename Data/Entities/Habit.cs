@@ -87,6 +87,8 @@ public sealed class Habit : IAuditable
 
     public bool IsArchived { get; set; }
 
+    public HabitSharingMode SharingMode { get; set; } = HabitSharingMode.Independent;
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";
@@ -106,4 +108,6 @@ public sealed class Habit : IAuditable
     public Habit? StackedAfterHabit { get; set; }
 
     public ICollection<HabitLog> Logs { get; set; } = new List<HabitLog>();
+
+    public ICollection<HabitShare> Shares { get; set; } = new List<HabitShare>();
 }

@@ -52,4 +52,6 @@ public sealed class Goal : IAuditable
     public ICollection<GoalMilestone> Milestones { get; set; } = new List<GoalMilestone>();
 
     public ICollection<Habit> Habits { get; set; } = new List<Habit>();
+
+    public ICollection<GoalShare> Shares { get; set; } = new List<GoalShare>();
 }

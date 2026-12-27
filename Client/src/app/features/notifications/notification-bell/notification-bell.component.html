@@ -9,9 +9,10 @@
   data-testid="notification-bell-btn"
 >
   <mat-icon>notifications</mat-icon>
-  @if (unreadCount() > 0) {
+  @if (unreadCount() > 0 || pendingInviteCount() > 0) {
     <span class="unread-badge" data-testid="notification-unread-badge">
-      {{ unreadCount() > 99 ? '99+' : unreadCount() }}
+      @let badgeCount = unreadCount() > 0 ? unreadCount() : pendingInviteCount();
+      {{ badgeCount > 99 ? '99+' : badgeCount }}
     </span>
   }
 </button>
@@ -50,6 +51,50 @@
       </div>
     </div>
     <mat-divider />
+
+    @if (pendingInvitations().length > 0) {
+      <div class="notif-invites-section" data-testid="notif-pending-invitations">
+        <div class="notif-invites-heading">
+          <mat-icon aria-hidden="true">group_add</mat-icon>
+          <span>Pending invitations ({{ pendingInvitations().length }})</span>
+        </div>
+        @for (invite of pendingInvitations(); track invite.shareId) {
+          <div class="notif-invite-card" [attr.data-testid]="'notif-invite-' + invite.shareId">
+            <div class="notif-invite-copy">
+              <strong>{{ invite.itemTitle }}</strong>
+              <span>
+                {{ invite.ownerUsername }} invited you to this
+                {{ invite.itemType.toLowerCase() }} as {{ invite.role }}
+              </span>
+            </div>
+            <div class="notif-invite-actions">
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                class="compact-btn"
+                [disabled]="respondingShareId() === invite.shareId"
+                data-testid="notif-accept-invite-btn"
+                (click)="$event.stopPropagation(); respondToInvite(invite, true)"
+              >
+                Accept
+              </button>
+              <button
+                mat-stroked-button
+                type="button"
+                class="compact-btn"
+                [disabled]="respondingShareId() === invite.shareId"
+                data-testid="notif-decline-invite-btn"
+                (click)="$event.stopPropagation(); respondToInvite(invite, false)"
+              >
+                Decline
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+      <mat-divider />
+    }
 
     @if (loading()) {
       <div class="notif-loading">

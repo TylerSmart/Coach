@@ -129,6 +129,8 @@ public sealed class CoachMcpTools(
             "Minutes before event start for a Custom Google Calendar popup reminder (0-40320)"
         )]
             int? calendarReminderMinutes = null,
+        [Description("Sharing mode for shared habits: Independent or SharedCompletion")]
+            HabitSharingMode? sharingMode = null,
         ClaimsPrincipal? user = null,
         CancellationToken cancellationToken = default
     ) =>
@@ -168,7 +170,8 @@ public sealed class CoachMcpTools(
                     EstimatedMinutes: estimatedMinutes,
                     PreferredWindows: preferredWindows,
                     CalendarReminderMode: resolvedHabitReminderMode,
-                    CalendarReminderMinutes: calendarReminderMinutes
+                    CalendarReminderMinutes: calendarReminderMinutes,
+                    SharingMode: sharingMode
                 );
 
                 if (habitId.HasValue)

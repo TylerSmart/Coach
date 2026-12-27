@@ -133,6 +133,8 @@ export class GoalDialogComponent {
   protected readonly dialogContent = viewChild<ElementRef<HTMLElement>>('dialogContent');
 
   protected readonly isEdit = Boolean(this.data.goal);
+  protected readonly isOwner =
+    !this.data.goal || (this.data.goal.accessRole ?? 'Owner') === 'Owner';
   protected readonly statuses: readonly GoalStatus[] = [
     'Active',
     'Paused',
@@ -140,7 +142,7 @@ export class GoalDialogComponent {
     'Archived',
   ];
   protected readonly activeStepIndex = signal<number>(0);
-  protected readonly totalSteps = 4;
+  protected readonly totalSteps = this.isOwner ? 4 : 3;
 
   protected readonly calendarSources = this.data.calendarSources ?? [];
   protected readonly reminderPresets = CALENDAR_REMINDER_PRESETS;

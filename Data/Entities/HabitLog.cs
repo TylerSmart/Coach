@@ -26,6 +26,8 @@ public sealed class HabitLog : IAuditable
 
     public string? ClientMutationId { get; set; }
 
+    public Guid? LoggedByUserId { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";
@@ -37,4 +39,6 @@ public sealed class HabitLog : IAuditable
     public User User { get; set; } = null!;
 
     public Habit Habit { get; set; } = null!;
+
+    public User? LoggedByUser { get; set; }
 }

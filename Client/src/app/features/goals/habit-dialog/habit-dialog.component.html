@@ -40,6 +40,16 @@
         </button>
       </div>
 
+      @if (!isOwner) {
+        <div class="help-callout" role="note" data-testid="shared-habit-collaborator-notice">
+          <p class="help-body">
+            Shared habit owned by <strong>{{ data.habit?.ownerUsername || 'another user' }}</strong
+            >. You can edit the shared definition, cadence, and guardrails. Personal Life Area,
+            routines, calendar, and sharing mode settings remain owner-only.
+          </p>
+        </div>
+      }
+
       <mat-stepper
         #habitStepper
         [linear]="false"
@@ -180,58 +190,60 @@
               </div>
             }
 
-            <div class="field-group section-box">
-              <div class="field-label-row">
-                <span class="field-group-label">Organization (optional)</span>
-                <button
-                  type="button"
-                  class="help-toggle-btn"
-                  [class.expanded]="isHelpVisible('organization')"
-                  [attr.aria-expanded]="isHelpVisible('organization')"
-                  aria-label="Explain life area, goal, and routine stack"
-                  data-testid="help-btn-organization"
-                  (click)="toggleHelp('organization')"
-                >
-                  <mat-icon aria-hidden="true">help_outline</mat-icon>
-                </button>
-              </div>
-              @if (isHelpVisible('organization')) {
-                <div class="help-callout" role="note" data-testid="help-box-organization">
-                  <p class="help-body">{{ helpContent.organization.body }}</p>
-                  <p class="help-example">Example: {{ helpContent.organization.example }}</p>
+            @if (isOwner) {
+              <div class="field-group section-box">
+                <div class="field-label-row">
+                  <span class="field-group-label">Organization (optional)</span>
+                  <button
+                    type="button"
+                    class="help-toggle-btn"
+                    [class.expanded]="isHelpVisible('organization')"
+                    [attr.aria-expanded]="isHelpVisible('organization')"
+                    aria-label="Explain life area, goal, and routine stack"
+                    data-testid="help-btn-organization"
+                    (click)="toggleHelp('organization')"
+                  >
+                    <mat-icon aria-hidden="true">help_outline</mat-icon>
+                  </button>
                 </div>
-              }
-              <div class="two-col">
-                <mat-form-field appearance="outline">
-                  <mat-label>Life Area</mat-label>
-                  <mat-select formControlName="lifeAreaId">
-                    <mat-option [value]="null">None</mat-option>
-                    @for (area of data.lifeAreas ?? []; track area.id) {
-                      <mat-option [value]="area.id">{{ area.name }}</mat-option>
-                    }
-                  </mat-select>
-                </mat-form-field>
+                @if (isHelpVisible('organization')) {
+                  <div class="help-callout" role="note" data-testid="help-box-organization">
+                    <p class="help-body">{{ helpContent.organization.body }}</p>
+                    <p class="help-example">Example: {{ helpContent.organization.example }}</p>
+                  </div>
+                }
+                <div class="two-col">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Life Area</mat-label>
+                    <mat-select formControlName="lifeAreaId">
+                      <mat-option [value]="null">None</mat-option>
+                      @for (area of data.lifeAreas ?? []; track area.id) {
+                        <mat-option [value]="area.id">{{ area.name }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
 
-                <mat-form-field appearance="outline">
-                  <mat-label>Link to Goal (optional)</mat-label>
-                  <mat-select formControlName="goalId">
-                    <mat-option [value]="null">Standalone habit</mat-option>
-                    @for (g of data.goals ?? []; track g.id) {
-                      <mat-option [value]="g.id">{{ g.title }}</mat-option>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Link to Goal (optional)</mat-label>
+                    <mat-select formControlName="goalId">
+                      <mat-option [value]="null">Standalone habit</mat-option>
+                      @for (g of data.goals ?? []; track g.id) {
+                        <mat-option [value]="g.id">{{ g.title }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                </div>
+                <mat-form-field appearance="outline" class="full-width">
+                  <mat-label>Routine Stack (optional)</mat-label>
+                  <mat-select formControlName="routineStackId">
+                    <mat-option [value]="null">None</mat-option>
+                    @for (r of data.routines ?? []; track r.id) {
+                      <mat-option [value]="r.id">{{ r.name }}</mat-option>
                     }
                   </mat-select>
                 </mat-form-field>
               </div>
-              <mat-form-field appearance="outline" class="full-width">
-                <mat-label>Routine Stack (optional)</mat-label>
-                <mat-select formControlName="routineStackId">
-                  <mat-option [value]="null">None</mat-option>
-                  @for (r of data.routines ?? []; track r.id) {
-                    <mat-option [value]="r.id">{{ r.name }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-            </div>
+            }
           </div>
         </mat-step>
 
@@ -424,15 +436,17 @@
                 ></textarea>
               </mat-form-field>
 
-              <mat-form-field appearance="outline" class="full-width">
-                <mat-label>Stack after habit (optional)</mat-label>
-                <mat-select formControlName="stackedAfterHabitId">
-                  <mat-option [value]="null">None</mat-option>
-                  @for (other of availableAnchorHabits(); track other.id) {
-                    <mat-option [value]="other.id">{{ other.title }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
+              @if (isOwner) {
+                <mat-form-field appearance="outline" class="full-width">
+                  <mat-label>Stack after habit (optional)</mat-label>
+                  <mat-select formControlName="stackedAfterHabitId">
+                    <mat-option [value]="null">None</mat-option>
+                    @for (other of availableAnchorHabits(); track other.id) {
+                      <mat-option [value]="other.id">{{ other.title }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
             </div>
 
             <div class="field-group section-box">
@@ -677,9 +691,11 @@
                   <p class="help-body">{{ helpContent.autoSchedule.body }}</p>
                 </div>
               }
-              <mat-slide-toggle formControlName="autoScheduleEnabled">
-                Include in Propose &amp; Confirm calendar planner
-              </mat-slide-toggle>
+              @if (isOwner) {
+                <mat-slide-toggle formControlName="autoScheduleEnabled">
+                  Include in Propose &amp; Confirm calendar planner
+                </mat-slide-toggle>
+              }
 
               <div class="field-label-row toggle-help-row">
                 <mat-slide-toggle formControlName="rampEnabled">
@@ -727,213 +743,234 @@
               }
             </div>
 
-            <div class="field-group section-box">
-              <div class="field-label-row">
-                <span class="field-group-label">Conflict calendar scope</span>
-                <button
-                  type="button"
-                  class="help-toggle-btn"
-                  [class.expanded]="isHelpVisible('calendars')"
-                  [attr.aria-expanded]="isHelpVisible('calendars')"
-                  aria-label="Explain calendar scoping"
-                  data-testid="help-btn-calendars"
-                  (click)="toggleHelp('calendars')"
-                >
-                  <mat-icon aria-hidden="true">help_outline</mat-icon>
-                </button>
-              </div>
-              @if (isHelpVisible('calendars')) {
-                <div class="help-callout" role="note" data-testid="help-box-calendars">
-                  <p class="help-body">{{ helpContent.calendars.body }}</p>
-                  <p class="help-example">Example: {{ helpContent.calendars.example }}</p>
+            @if (isOwner) {
+              <div class="field-group section-box">
+                <div class="field-label-row">
+                  <span class="field-group-label">Conflict calendar scope</span>
+                  <button
+                    type="button"
+                    class="help-toggle-btn"
+                    [class.expanded]="isHelpVisible('calendars')"
+                    [attr.aria-expanded]="isHelpVisible('calendars')"
+                    aria-label="Explain calendar scoping"
+                    data-testid="help-btn-calendars"
+                    (click)="toggleHelp('calendars')"
+                  >
+                    <mat-icon aria-hidden="true">help_outline</mat-icon>
+                  </button>
                 </div>
-              }
-
-              <mat-form-field appearance="outline" class="full-width">
-                <mat-label>Which calendars count as conflicts?</mat-label>
-                <mat-select
-                  formControlName="calendarConflictMode"
-                  data-testid="habit-calendar-mode-select"
-                >
-                  <mat-option [value]="null">
-                    @if (linkedGoal(); as g) {
-                      Inherit from goal ({{ g.title }})
-                    } @else {
-                      Default calendars (inherit)
-                    }
-                  </mat-option>
-                  <mat-option value="Default">Default calendars only</mat-option>
-                  <mat-option value="DefaultPlusAdditional">
-                    Default calendars + extra selected calendars
-                  </mat-option>
-                  <mat-option value="CustomOnly">Custom calendar selection only</mat-option>
-                </mat-select>
-              </mat-form-field>
-
-              @if (calendarConflictModeValue() === 'DefaultPlusAdditional') {
-                <div class="calendar-checklist" data-testid="habit-additional-calendars-list">
-                  @if (additionalSelectableSources().length > 0) {
-                    <span class="checklist-label">
-                      Additional calendars to check for this habit:
-                    </span>
-                    @for (cal of additionalSelectableSources(); track cal.key) {
-                      <mat-checkbox
-                        [checked]="isCalendarSelected(cal.key)"
-                        (change)="toggleCalendarSelection(cal.key, $event.checked)"
-                        [attr.data-testid]="'habit-cal-checkbox-' + cal.key"
-                      >
-                        {{ cal.label }} ({{ cal.sourceType }})
-                      </mat-checkbox>
-                    }
-                  } @else {
-                    <p class="calendar-scope-hint">
-                      No calendars are marked &ldquo;Selected goals / habits only&rdquo; yet. In
-                      <strong>Settings &rarr; Calendar Sync</strong>, mark shared or partner
-                      calendars as &ldquo;Selected goals / habits only&rdquo; so they appear here
-                      without blocking personal habits.
-                    </p>
-                  }
-                </div>
-              } @else if (calendarConflictModeValue() === 'CustomOnly') {
-                <div class="calendar-checklist" data-testid="habit-custom-calendars-list">
-                  @if (allSelectableSources().length > 0) {
-                    <span class="checklist-label">
-                      Only check these calendars (leave all unchecked to ignore external calendars):
-                    </span>
-                    @for (cal of allSelectableSources(); track cal.key) {
-                      <mat-checkbox
-                        [checked]="isCalendarSelected(cal.key)"
-                        (change)="toggleCalendarSelection(cal.key, $event.checked)"
-                        [attr.data-testid]="'habit-cal-checkbox-' + cal.key"
-                      >
-                        {{ cal.label }} &middot; {{ cal.sourceType }}
-                        {{ cal.isDefaultConflictSource ? '(Default)' : '(Goal/Habit-only)' }}
-                      </mat-checkbox>
-                    }
-                  } @else {
-                    <p class="calendar-scope-hint">
-                      No synced Google calendars or ICS feeds found. Configure them under
-                      <strong>Settings &rarr; Calendar Sync</strong>.
-                    </p>
-                  }
-                </div>
-              }
-            </div>
-
-            <div class="field-group section-box">
-              <div class="field-label-row">
-                <span class="field-group-label">Google Calendar reminder</span>
-                <button
-                  type="button"
-                  class="help-toggle-btn"
-                  [class.expanded]="isHelpVisible('calendarReminder')"
-                  [attr.aria-expanded]="isHelpVisible('calendarReminder')"
-                  aria-label="Explain Google Calendar reminder"
-                  data-testid="help-btn-calendarReminder"
-                  (click)="toggleHelp('calendarReminder')"
-                >
-                  <mat-icon aria-hidden="true">help_outline</mat-icon>
-                </button>
-              </div>
-              @if (isHelpVisible('calendarReminder')) {
-                <div class="help-callout" role="note" data-testid="help-box-calendarReminder">
-                  <p class="help-body">{{ helpContent.calendarReminder.body }}</p>
-                  <p class="help-example">Example: {{ helpContent.calendarReminder.example }}</p>
-                </div>
-              }
-
-              <mat-form-field appearance="outline" class="full-width">
-                <mat-label>Event notification</mat-label>
-                <mat-select
-                  formControlName="calendarReminderMode"
-                  data-testid="habit-calendar-reminder-mode-select"
-                >
-                  <mat-option value="Inherit">
-                    @if (linkedGoal(); as g) {
-                      Inherit from goal ({{ g.title }} &middot; {{ formatGoalReminderSummary(g) }})
-                    } @else {
-                      Calendar default (inherit)
-                    }
-                  </mat-option>
-                  <mat-option value="Default">Use Google Calendar default</mat-option>
-                  <mat-option value="Custom">Custom reminder (minutes before)</mat-option>
-                  <mat-option value="None">No reminder</mat-option>
-                </mat-select>
-              </mat-form-field>
-
-              @if (calendarReminderModeValue() === 'Custom') {
-                <div class="reminder-presets" role="group" aria-label="Quick reminder lead times">
-                  @for (preset of reminderPresets; track preset.minutes) {
-                    <button
-                      type="button"
-                      class="preset-pill"
-                      [class.active]="calendarReminderMinutesValue() === preset.minutes"
-                      [attr.aria-pressed]="calendarReminderMinutesValue() === preset.minutes"
-                      [attr.data-testid]="'habit-reminder-preset-' + preset.minutes"
-                      (click)="selectReminderPreset(preset.minutes)"
-                    >
-                      {{ preset.label }}
-                    </button>
-                  }
-                </div>
+                @if (isHelpVisible('calendars')) {
+                  <div class="help-callout" role="note" data-testid="help-box-calendars">
+                    <p class="help-body">{{ helpContent.calendars.body }}</p>
+                    <p class="help-example">Example: {{ helpContent.calendars.example }}</p>
+                  </div>
+                }
 
                 <mat-form-field appearance="outline" class="full-width">
-                  <mat-label>Minutes before event start</mat-label>
-                  <input
-                    matInput
-                    type="number"
-                    min="0"
-                    max="40320"
-                    step="1"
-                    formControlName="calendarReminderMinutes"
-                    data-testid="habit-calendar-reminder-minutes-input"
-                  />
-                  <mat-hint>0 = at event start, up to 40,320 min (4 weeks)</mat-hint>
-                  @if (form.controls.calendarReminderMinutes.hasError('required')) {
-                    <mat-error>Enter reminder minutes</mat-error>
-                  } @else if (
-                    form.controls.calendarReminderMinutes.hasError('min') ||
-                    form.controls.calendarReminderMinutes.hasError('max')
-                  ) {
-                    <mat-error>Must be between 0 and 40,320 minutes</mat-error>
-                  } @else if (form.controls.calendarReminderMinutes.hasError('pattern')) {
-                    <mat-error>Must be a whole number of minutes</mat-error>
-                  }
+                  <mat-label>Which calendars count as conflicts?</mat-label>
+                  <mat-select
+                    formControlName="calendarConflictMode"
+                    data-testid="habit-calendar-mode-select"
+                  >
+                    <mat-option [value]="null">
+                      @if (linkedGoal(); as g) {
+                        Inherit from goal ({{ g.title }})
+                      } @else {
+                        Default calendars (inherit)
+                      }
+                    </mat-option>
+                    <mat-option value="Default">Default calendars only</mat-option>
+                    <mat-option value="DefaultPlusAdditional">
+                      Default calendars + extra selected calendars
+                    </mat-option>
+                    <mat-option value="CustomOnly">Custom calendar selection only</mat-option>
+                  </mat-select>
                 </mat-form-field>
-              }
-            </div>
 
-            <div class="field-group section-box">
-              <div class="field-label-row">
-                <span class="field-group-label"
-                  >Push reminders{{ isEdit ? ' & archive' : '' }}</span
-                >
-                <button
-                  type="button"
-                  class="help-toggle-btn"
-                  [class.expanded]="isHelpVisible('notifications')"
-                  [attr.aria-expanded]="isHelpVisible('notifications')"
-                  aria-label="Explain push reminders and archiving"
-                  data-testid="help-btn-notifications"
-                  (click)="toggleHelp('notifications')"
-                >
-                  <mat-icon aria-hidden="true">help_outline</mat-icon>
-                </button>
-              </div>
-              @if (isHelpVisible('notifications')) {
-                <div class="help-callout" role="note" data-testid="help-box-notifications">
-                  <p class="help-body">{{ helpContent.notifications.body }}</p>
-                </div>
-              }
-              <div class="toggles-col">
-                <mat-slide-toggle formControlName="isMutedForPush">
-                  Mute push reminders for this habit
-                </mat-slide-toggle>
-                @if (isEdit) {
-                  <mat-slide-toggle formControlName="isArchived">Archive habit</mat-slide-toggle>
+                @if (calendarConflictModeValue() === 'DefaultPlusAdditional') {
+                  <div class="calendar-checklist" data-testid="habit-additional-calendars-list">
+                    @if (additionalSelectableSources().length > 0) {
+                      <span class="checklist-label">
+                        Additional calendars to check for this habit:
+                      </span>
+                      @for (cal of additionalSelectableSources(); track cal.key) {
+                        <mat-checkbox
+                          [checked]="isCalendarSelected(cal.key)"
+                          (change)="toggleCalendarSelection(cal.key, $event.checked)"
+                          [attr.data-testid]="'habit-cal-checkbox-' + cal.key"
+                        >
+                          {{ cal.label }} ({{ cal.sourceType }})
+                        </mat-checkbox>
+                      }
+                    } @else {
+                      <p class="calendar-scope-hint">
+                        No calendars are marked &ldquo;Selected goals / habits only&rdquo; yet. In
+                        <strong>Settings &rarr; Calendar Sync</strong>, mark shared or partner
+                        calendars as &ldquo;Selected goals / habits only&rdquo; so they appear here
+                        without blocking personal habits.
+                      </p>
+                    }
+                  </div>
+                } @else if (calendarConflictModeValue() === 'CustomOnly') {
+                  <div class="calendar-checklist" data-testid="habit-custom-calendars-list">
+                    @if (allSelectableSources().length > 0) {
+                      <span class="checklist-label">
+                        Only check these calendars (leave all unchecked to ignore external
+                        calendars):
+                      </span>
+                      @for (cal of allSelectableSources(); track cal.key) {
+                        <mat-checkbox
+                          [checked]="isCalendarSelected(cal.key)"
+                          (change)="toggleCalendarSelection(cal.key, $event.checked)"
+                          [attr.data-testid]="'habit-cal-checkbox-' + cal.key"
+                        >
+                          {{ cal.label }} &middot; {{ cal.sourceType }}
+                          {{ cal.isDefaultConflictSource ? '(Default)' : '(Goal/Habit-only)' }}
+                        </mat-checkbox>
+                      }
+                    } @else {
+                      <p class="calendar-scope-hint">
+                        No synced Google calendars or ICS feeds found. Configure them under
+                        <strong>Settings &rarr; Calendar Sync</strong>.
+                      </p>
+                    }
+                  </div>
                 }
               </div>
-            </div>
+
+              <div class="field-group section-box">
+                <div class="field-label-row">
+                  <span class="field-group-label">Google Calendar reminder</span>
+                  <button
+                    type="button"
+                    class="help-toggle-btn"
+                    [class.expanded]="isHelpVisible('calendarReminder')"
+                    [attr.aria-expanded]="isHelpVisible('calendarReminder')"
+                    aria-label="Explain Google Calendar reminder"
+                    data-testid="help-btn-calendarReminder"
+                    (click)="toggleHelp('calendarReminder')"
+                  >
+                    <mat-icon aria-hidden="true">help_outline</mat-icon>
+                  </button>
+                </div>
+                @if (isHelpVisible('calendarReminder')) {
+                  <div class="help-callout" role="note" data-testid="help-box-calendarReminder">
+                    <p class="help-body">{{ helpContent.calendarReminder.body }}</p>
+                    <p class="help-example">Example: {{ helpContent.calendarReminder.example }}</p>
+                  </div>
+                }
+
+                <mat-form-field appearance="outline" class="full-width">
+                  <mat-label>Event notification</mat-label>
+                  <mat-select
+                    formControlName="calendarReminderMode"
+                    data-testid="habit-calendar-reminder-mode-select"
+                  >
+                    <mat-option value="Inherit">
+                      @if (linkedGoal(); as g) {
+                        Inherit from goal ({{ g.title }} &middot;
+                        {{ formatGoalReminderSummary(g) }})
+                      } @else {
+                        Calendar default (inherit)
+                      }
+                    </mat-option>
+                    <mat-option value="Default">Use Google Calendar default</mat-option>
+                    <mat-option value="Custom">Custom reminder (minutes before)</mat-option>
+                    <mat-option value="None">No reminder</mat-option>
+                  </mat-select>
+                </mat-form-field>
+
+                @if (calendarReminderModeValue() === 'Custom') {
+                  <div class="reminder-presets" role="group" aria-label="Quick reminder lead times">
+                    @for (preset of reminderPresets; track preset.minutes) {
+                      <button
+                        type="button"
+                        class="preset-pill"
+                        [class.active]="calendarReminderMinutesValue() === preset.minutes"
+                        [attr.aria-pressed]="calendarReminderMinutesValue() === preset.minutes"
+                        [attr.data-testid]="'habit-reminder-preset-' + preset.minutes"
+                        (click)="selectReminderPreset(preset.minutes)"
+                      >
+                        {{ preset.label }}
+                      </button>
+                    }
+                  </div>
+
+                  <mat-form-field appearance="outline" class="full-width">
+                    <mat-label>Minutes before event start</mat-label>
+                    <input
+                      matInput
+                      type="number"
+                      min="0"
+                      max="40320"
+                      step="1"
+                      formControlName="calendarReminderMinutes"
+                      data-testid="habit-calendar-reminder-minutes-input"
+                    />
+                    <mat-hint>0 = at event start, up to 40,320 min (4 weeks)</mat-hint>
+                    @if (form.controls.calendarReminderMinutes.hasError('required')) {
+                      <mat-error>Enter reminder minutes</mat-error>
+                    } @else if (
+                      form.controls.calendarReminderMinutes.hasError('min') ||
+                      form.controls.calendarReminderMinutes.hasError('max')
+                    ) {
+                      <mat-error>Must be between 0 and 40,320 minutes</mat-error>
+                    } @else if (form.controls.calendarReminderMinutes.hasError('pattern')) {
+                      <mat-error>Must be a whole number of minutes</mat-error>
+                    }
+                  </mat-form-field>
+                }
+              </div>
+
+              <div class="field-group section-box">
+                <div class="field-label-row">
+                  <span class="field-group-label">Shared habit check-in mode</span>
+                </div>
+                <mat-form-field appearance="outline" class="full-width">
+                  <mat-label>When shared with collaborators</mat-label>
+                  <mat-select formControlName="sharingMode" data-testid="habit-sharing-mode-select">
+                    <mat-option value="Independent">
+                      Independent — each participant tracks their own streak
+                    </mat-option>
+                    <mat-option value="SharedCompletion">
+                      Shared completion — one log completes it for everyone
+                    </mat-option>
+                  </mat-select>
+                </mat-form-field>
+              </div>
+
+              <div class="field-group section-box">
+                <div class="field-label-row">
+                  <span class="field-group-label"
+                    >Push reminders{{ isEdit ? ' & archive' : '' }}</span
+                  >
+                  <button
+                    type="button"
+                    class="help-toggle-btn"
+                    [class.expanded]="isHelpVisible('notifications')"
+                    [attr.aria-expanded]="isHelpVisible('notifications')"
+                    aria-label="Explain push reminders and archiving"
+                    data-testid="help-btn-notifications"
+                    (click)="toggleHelp('notifications')"
+                  >
+                    <mat-icon aria-hidden="true">help_outline</mat-icon>
+                  </button>
+                </div>
+                @if (isHelpVisible('notifications')) {
+                  <div class="help-callout" role="note" data-testid="help-box-notifications">
+                    <p class="help-body">{{ helpContent.notifications.body }}</p>
+                  </div>
+                }
+                <div class="toggles-col">
+                  <mat-slide-toggle formControlName="isMutedForPush">
+                    Mute push reminders for this habit
+                  </mat-slide-toggle>
+                  @if (isEdit) {
+                    <mat-slide-toggle formControlName="isArchived">Archive habit</mat-slide-toggle>
+                  }
+                </div>
+              </div>
+            }
           </div>
         </mat-step>
       </mat-stepper>

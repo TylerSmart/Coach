@@ -31,11 +31,55 @@ export class HabitCheckInCardComponent {
   readonly openTimer = output<HabitDto>();
   readonly openSos = output<HabitDto>();
   readonly editHabit = output<HabitDto>();
+  readonly shareHabit = output<HabitDto>();
   readonly clearTodayLog = output<HabitDto>();
 
+  protected readonly isViewer = computed(() => (this.habit().accessRole ?? 'Owner') === 'Viewer');
   protected readonly todayLog = computed(() => this.habit().adherence.todayLog);
   protected readonly currentStatus = computed(() => this.todayLog()?.status ?? null);
   protected readonly loggedValue = computed(() => this.todayLog()?.loggedValue ?? 0);
+
+  protected readonly sharedBadgeLabel = computed(() => {
+    const h = this.habit();
+    if (!h.isShared) {
+      return null;
+    }
+    const role = h.accessRole ?? 'Owner';
+    if (role === 'Viewer') {
+      return `Following · ${h.ownerUsername ?? 'Owner'}`;
+    }
+    return h.sharingMode === 'SharedCompletion' ? 'Shared · Team' : 'Shared';
+  });
+
+  protected readonly loggedByLabel = computed(() => {
+    const h = this.habit();
+    const log = this.todayLog();
+    if (h.isShared && h.sharingMode === 'SharedCompletion' && log?.loggedByUsername) {
+      return `by ${log.loggedByUsername}`;
+    }
+    return null;
+  });
+
+  protected participantInitial(username: string): string {
+    return username.trim().charAt(0).toUpperCase() || '?';
+  }
+
+  protected participantStatusLabel(status: HabitLogStatus | null): string {
+    switch (status) {
+      case 'Full':
+        return 'Done';
+      case 'MinimumViable':
+        return 'Min';
+      case 'PlannedSkip':
+        return 'Skip';
+      case 'Slipped':
+        return 'Slip';
+      case 'Missed':
+        return 'Missed';
+      default:
+        return 'Pending';
+    }
+  }
 
   protected readonly statusLabel = computed(() => {
     const status = this.currentStatus();

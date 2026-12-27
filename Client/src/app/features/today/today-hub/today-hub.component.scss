@@ -29,6 +29,55 @@
   }
 }
 
+.pending-invites-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.85rem;
+  background: color-mix(in srgb, var(--mat-sys-primary-container) 35%, var(--mat-sys-surface));
+  border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 45%, var(--mat-sys-outline-variant));
+
+  .pending-invites-banner-info {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+
+    mat-icon {
+      color: var(--mat-sys-primary);
+    }
+  }
+
+  .pending-invites-banner-actions {
+    display: flex;
+    gap: 0.45rem;
+  }
+}
+
+.following-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 60%, transparent);
+
+  .following-head {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--mat-sys-on-surface-variant);
+
+    mat-icon {
+      font-size: 20px;
+      width: 20px;
+      height: 20px;
+    }
+  }
+}
+
 .loading-box {
   display: flex;
   align-items: center;

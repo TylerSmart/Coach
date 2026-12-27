@@ -16,6 +16,12 @@
         </span>
       }
       <span class="kind-pill">{{ kindBadgeLabel() }}</span>
+      @if (sharedBadgeLabel(); as shareLabel) {
+        <span class="shared-pill" [attr.data-testid]="'habit-shared-badge-' + habit().id">
+          <mat-icon aria-hidden="true">group</mat-icon>
+          <span>{{ shareLabel }}</span>
+        </span>
+      }
       @if (habit().goalTitle) {
         <span class="goal-pill" [matTooltip]="'Linked to goal: ' + habit().goalTitle">
           <mat-icon aria-hidden="true">flag</mat-icon>
@@ -36,6 +42,9 @@
         [class.status-nmt]="habit().adherence.isNeverMissTwiceActive && !currentStatus()"
       >
         {{ statusLabel() }}
+        @if (loggedByLabel(); as byLabel) {
+          <span class="logged-by-tag">{{ byLabel }}</span>
+        }
       </span>
       <button
         mat-icon-button
@@ -47,23 +56,29 @@
         <mat-icon>more_vert</mat-icon>
       </button>
       <mat-menu #habitMenu="matMenu">
-        <button mat-menu-item (click)="openTimer.emit(habit())">
-          <mat-icon>timer</mat-icon>
-          <span>Focus Timer</span>
+        <button mat-menu-item data-testid="habit-menu-share-btn" (click)="shareHabit.emit(habit())">
+          <mat-icon>group_add</mat-icon>
+          <span>Share &amp; Members</span>
         </button>
-        <button mat-menu-item (click)="openSos.emit(habit())">
-          <mat-icon>shield</mat-icon>
-          <span>SOS Rescue</span>
-        </button>
-        <button mat-menu-item (click)="editHabit.emit(habit())">
-          <mat-icon>edit</mat-icon>
-          <span>Edit Habit</span>
-        </button>
-        @if (currentStatus()) {
-          <button mat-menu-item (click)="clearTodayLog.emit(habit())">
-            <mat-icon>undo</mat-icon>
-            <span>Clear Today's Log</span>
+        @if (!isViewer()) {
+          <button mat-menu-item (click)="openTimer.emit(habit())">
+            <mat-icon>timer</mat-icon>
+            <span>Focus Timer</span>
           </button>
+          <button mat-menu-item (click)="openSos.emit(habit())">
+            <mat-icon>shield</mat-icon>
+            <span>SOS Rescue</span>
+          </button>
+          <button mat-menu-item (click)="editHabit.emit(habit())">
+            <mat-icon>edit</mat-icon>
+            <span>Edit Habit</span>
+          </button>
+          @if (currentStatus()) {
+            <button mat-menu-item (click)="clearTodayLog.emit(habit())">
+              <mat-icon>undo</mat-icon>
+              <span>Clear Today's Log</span>
+            </button>
+          }
         }
       </mat-menu>
     </div>
@@ -120,28 +135,30 @@
             / ≤ {{ habit().maxAllowedValue | number: '1.0-2' }} {{ habit().targetUnit }}
           }
         </span>
-        <div class="quant-steppers">
-          <button
-            type="button"
-            mat-stroked-button
-            class="compact-btn"
-            [disabled]="busy()"
-            (click)="incrementValue.emit({ habit: habit(), delta: 1 })"
-          >
-            +1
-          </button>
-          @if ((habit().targetValue ?? 0) >= 10) {
+        @if (!isViewer()) {
+          <div class="quant-steppers">
             <button
               type="button"
               mat-stroked-button
               class="compact-btn"
               [disabled]="busy()"
-              (click)="incrementValue.emit({ habit: habit(), delta: 5 })"
+              (click)="incrementValue.emit({ habit: habit(), delta: 1 })"
             >
-              +5
+              +1
             </button>
-          }
-        </div>
+            @if ((habit().targetValue ?? 0) >= 10) {
+              <button
+                type="button"
+                mat-stroked-button
+                class="compact-btn"
+                [disabled]="busy()"
+                (click)="incrementValue.emit({ habit: habit(), delta: 5 })"
+              >
+                +5
+              </button>
+            }
+          </div>
+        }
       </div>
     }
   </div>
@@ -161,59 +178,85 @@
     </span>
   </div>
 
-  <div class="card-actions" [class.actions-three]="habit().kind === 'QuitAvoid'">
-    <button
-      type="button"
-      mat-flat-button
-      class="action-full"
-      [class.selected-action]="currentStatus() === 'Full'"
-      [disabled]="busy()"
-      [attr.data-testid]="'log-full-' + habit().id"
-      (click)="onAction('Full')"
-    >
-      <mat-icon>check_circle</mat-icon>
-      <span>{{ habit().kind === 'QuitAvoid' ? 'Clean' : 'Done' }}</span>
-    </button>
+  @if ((habit().participantStatuses?.length ?? 0) > 1) {
+    <div class="participants-strip" data-testid="habit-participants-strip">
+      @for (p of habit().participantStatuses ?? []; track p.userId) {
+        <span
+          class="participant-chip"
+          [class.done]="p.todayStatus === 'Full' || p.todayStatus === 'MinimumViable'"
+        >
+          <span class="participant-avatar">{{ participantInitial(p.username) }}</span>
+          <span>
+            {{ p.username }}: {{ participantStatusLabel(p.todayStatus) }}
+            @if (p.currentStreak > 0) {
+              · {{ p.currentStreak }}d
+            }
+          </span>
+        </span>
+      }
+    </div>
+  }
 
-    @if (habit().kind !== 'QuitAvoid') {
+  @if (isViewer()) {
+    <div class="viewer-footer" data-testid="habit-viewer-readonly-footer">
+      <mat-icon aria-hidden="true">visibility</mat-icon>
+      <span>Read-only accountability view</span>
+    </div>
+  } @else {
+    <div class="card-actions" [class.actions-three]="habit().kind === 'QuitAvoid'">
       <button
         type="button"
-        matButton="tonal"
-        class="action-min"
-        [class.selected-action]="currentStatus() === 'MinimumViable'"
+        mat-flat-button
+        class="action-full"
+        [class.selected-action]="currentStatus() === 'Full'"
         [disabled]="busy()"
-        [attr.data-testid]="'log-min-' + habit().id"
-        (click)="onAction('MinimumViable')"
+        [attr.data-testid]="'log-full-' + habit().id"
+        (click)="onAction('Full')"
       >
-        <mat-icon>compress</mat-icon>
-        <span>Min Viable</span>
+        <mat-icon>check_circle</mat-icon>
+        <span>{{ habit().kind === 'QuitAvoid' ? 'Clean' : 'Done' }}</span>
       </button>
-    }
 
-    <button
-      type="button"
-      mat-stroked-button
-      class="action-skip"
-      [class.selected-action]="currentStatus() === 'PlannedSkip'"
-      [disabled]="busy()"
-      [attr.data-testid]="'log-skip-' + habit().id"
-      (click)="onAction('PlannedSkip')"
-    >
-      <mat-icon>pause_circle</mat-icon>
-      <span>Skip</span>
-    </button>
+      @if (habit().kind !== 'QuitAvoid') {
+        <button
+          type="button"
+          matButton="tonal"
+          class="action-min"
+          [class.selected-action]="currentStatus() === 'MinimumViable'"
+          [disabled]="busy()"
+          [attr.data-testid]="'log-min-' + habit().id"
+          (click)="onAction('MinimumViable')"
+        >
+          <mat-icon>compress</mat-icon>
+          <span>Min Viable</span>
+        </button>
+      }
 
-    <button
-      type="button"
-      mat-stroked-button
-      class="action-slip"
-      [class.selected-action]="currentStatus() === 'Slipped'"
-      [disabled]="busy()"
-      [attr.data-testid]="'log-slip-' + habit().id"
-      (click)="openSlip.emit(habit())"
-    >
-      <mat-icon>flag</mat-icon>
-      <span>Slip</span>
-    </button>
-  </div>
+      <button
+        type="button"
+        mat-stroked-button
+        class="action-skip"
+        [class.selected-action]="currentStatus() === 'PlannedSkip'"
+        [disabled]="busy()"
+        [attr.data-testid]="'log-skip-' + habit().id"
+        (click)="onAction('PlannedSkip')"
+      >
+        <mat-icon>pause_circle</mat-icon>
+        <span>Skip</span>
+      </button>
+
+      <button
+        type="button"
+        mat-stroked-button
+        class="action-slip"
+        [class.selected-action]="currentStatus() === 'Slipped'"
+        [disabled]="busy()"
+        [attr.data-testid]="'log-slip-' + habit().id"
+        (click)="openSlip.emit(habit())"
+      >
+        <mat-icon>flag</mat-icon>
+        <span>Slip</span>
+      </button>
+    </div>
+  }
 </mat-card>

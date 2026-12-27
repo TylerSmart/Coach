@@ -16,4 +16,22 @@ public sealed class SignalRCoachRealtimeNotifier(
         hubContext
             .Clients.Group(CoachHubGroups.ForUser(userId))
             .CoachEvent(new CoachRealtimeNotification(eventType, DateTimeOffset.UtcNow, payload));
+
+    public Task NotifyUsersAsync(
+        IEnumerable<Guid> userIds,
+        string eventType,
+        object? payload = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var groups = userIds.Distinct().Select(CoachHubGroups.ForUser).ToList();
+        if (groups.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        return hubContext
+            .Clients.Groups(groups)
+            .CoachEvent(new CoachRealtimeNotification(eventType, DateTimeOffset.UtcNow, payload));
+    }
 }

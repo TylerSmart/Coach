@@ -312,6 +312,68 @@
   opacity: 0.65;
 }
 
+.notif-invites-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem 0.75rem;
+  background: color-mix(in srgb, var(--mat-sys-primary-container) 18%, var(--mat-sys-surface));
+}
+
+.notif-invites-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--mat-sys-primary);
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.notif-invite-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  background: var(--mat-sys-surface-container-lowest);
+  border: 1px solid var(--mat-sys-outline-variant);
+}
+
+.notif-invite-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+
+  strong {
+    font-size: 0.83rem;
+    color: var(--mat-sys-on-surface);
+  }
+
+  span {
+    font-size: 0.74rem;
+    color: var(--mat-sys-on-surface-variant);
+    line-height: 1.3;
+  }
+}
+
+.notif-invite-actions {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: flex-end;
+
+  button {
+    min-height: 30px;
+    font-size: 0.76rem;
+    padding: 0 0.7rem;
+  }
+}
+
 @media (max-width: 480px) {
   .unread-badge {
     top: 2px;

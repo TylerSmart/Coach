@@ -277,7 +277,17 @@ public sealed class ScheduleService(
         var habits = await dbContext
             .Habits.AsNoTracking()
             .Include(h => h.Goal)
-            .Where(h => h.UserId == userId && !h.IsArchived)
+            .Include(h => h.Shares)
+            .Where(h =>
+                (
+                    h.UserId == userId
+                    || h.Shares.Any(s =>
+                        s.UserId == userId
+                        && s.Status == ShareStatus.Accepted
+                        && s.Role == ShareRole.Collaborator
+                    )
+                ) && (h.UserId != userId || !h.IsArchived)
+            )
             .OrderBy(h => h.RoutineOrder ?? int.MaxValue)
             .ThenBy(h => h.CreatedAt)
             .ToListAsync(cancellationToken);
@@ -301,19 +311,47 @@ public sealed class ScheduleService(
         var weekRangeStart = AdherenceCalculator.GetMondayOfWeek(effectiveStart);
         var weekRangeEnd = AdherenceCalculator.GetMondayOfWeek(effectiveEnd).AddDays(6);
 
-        var recentLogs = await dbContext
+        var sharedCompletionHabitIds = habits
+            .Where(h => h.SharingMode == HabitSharingMode.SharedCompletion)
+            .Select(h => h.Id)
+            .ToHashSet();
+
+        var rawRecentLogs = await dbContext
             .HabitLogs.AsNoTracking()
             .Where(l =>
-                l.UserId == userId && l.LocalDate >= weekRangeStart && l.LocalDate <= weekRangeEnd
+                (l.UserId == userId || sharedCompletionHabitIds.Contains(l.HabitId))
+                && l.LocalDate >= weekRangeStart
+                && l.LocalDate <= weekRangeEnd
             )
             .ToListAsync(cancellationToken);
+
+        var rawLogsByHabit = rawRecentLogs
+            .GroupBy(l => l.HabitId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var recentLogs = habits
+            .SelectMany(h =>
+                CoachServiceHelpers.SelectLogsForHabit(
+                    h,
+                    userId,
+                    h.UserId == userId ? ShareAccessRole.Owner : ShareAccessRole.Collaborator,
+                    rawLogsByHabit.GetValueOrDefault(h.Id) ?? []
+                )
+            )
+            .ToList();
 
         var milestones = request.IncludeMilestones
             ? await dbContext
                 .GoalMilestones.AsNoTracking()
                 .Include(m => m.Goal)
                 .Where(m =>
-                    m.Goal.UserId == userId
+                    (
+                        m.Goal.UserId == userId
+                        || m.Goal.Shares.Any(s =>
+                            s.UserId == userId
+                            && s.Status == ShareStatus.Accepted
+                            && s.Role == ShareRole.Collaborator
+                        )
+                    )
                     && !m.IsCompleted
                     && m.Goal.Status == GoalStatus.Active
                     && m.EstimatedMinutes != null
@@ -901,11 +939,16 @@ public sealed class ScheduleService(
 
         if (entity.HabitId.HasValue)
         {
+            var effectiveLogUserId =
+                entity.Habit?.SharingMode == HabitSharingMode.SharedCompletion
+                    ? entity.Habit.UserId
+                    : userId;
+
             var alreadyCompleted = await dbContext
                 .HabitLogs.AsNoTracking()
                 .AnyAsync(
                     l =>
-                        l.UserId == userId
+                        l.UserId == effectiveLogUserId
                         && l.HabitId == entity.HabitId.Value
                         && l.LocalDate == entity.LocalDate
                         && (
@@ -949,8 +992,27 @@ public sealed class ScheduleService(
             entity.GoalMilestone.IsCompleted = true;
             entity.GoalMilestone.CompletedAtUtc = DateTimeOffset.UtcNow;
             await dbContext.SaveChangesAsync(cancellationToken);
-            await realtimeNotifier.NotifyUserAsync(
-                userId,
+
+            var goalParticipantIds = await dbContext
+                .GoalShares.AsNoTracking()
+                .Where(s =>
+                    s.GoalId == entity.GoalMilestone.GoalId && s.Status == ShareStatus.Accepted
+                )
+                .Select(s => s.UserId)
+                .ToListAsync(cancellationToken);
+            var goalOwnerId = await dbContext
+                .Goals.AsNoTracking()
+                .Where(g => g.Id == entity.GoalMilestone.GoalId)
+                .Select(g => g.UserId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (goalOwnerId != Guid.Empty)
+            {
+                goalParticipantIds.Add(goalOwnerId);
+            }
+            goalParticipantIds.Add(userId);
+
+            await realtimeNotifier.NotifyUsersAsync(
+                goalParticipantIds,
                 CoachRealtimeEvents.GoalChanged,
                 new { Id = entity.GoalMilestone.GoalId },
                 cancellationToken
@@ -1314,10 +1376,29 @@ public sealed class ScheduleService(
             try
             {
                 var localDates = userBlocks.Select(b => b.LocalDate).Distinct().ToList();
+                var userBlockHabitIds = userBlocks
+                    .Where(b => b.HabitId.HasValue)
+                    .Select(b => b.HabitId!.Value)
+                    .Distinct()
+                    .ToList();
+                var sharedCompletionIds =
+                    userBlockHabitIds.Count == 0
+                        ? new HashSet<Guid>()
+                        : (
+                            await dbContext
+                                .Habits.AsNoTracking()
+                                .Where(h =>
+                                    userBlockHabitIds.Contains(h.Id)
+                                    && h.SharingMode == HabitSharingMode.SharedCompletion
+                                )
+                                .Select(h => h.Id)
+                                .ToListAsync(cancellationToken)
+                        ).ToHashSet();
+
                 var userLogs = await dbContext
                     .HabitLogs.AsNoTracking()
                     .Where(l =>
-                        l.UserId == userId
+                        (l.UserId == userId || sharedCompletionIds.Contains(l.HabitId))
                         && localDates.Contains(l.LocalDate)
                         && (
                             l.Status == HabitLogStatus.Full
@@ -2560,13 +2641,22 @@ public sealed class ScheduleService(
     {
         if (request.HabitId.HasValue)
         {
-            var ownsHabit = await dbContext
+            var canUseHabit = await dbContext
                 .Habits.AsNoTracking()
                 .AnyAsync(
-                    h => h.Id == request.HabitId.Value && h.UserId == userId,
+                    h =>
+                        h.Id == request.HabitId.Value
+                        && (
+                            h.UserId == userId
+                            || h.Shares.Any(s =>
+                                s.UserId == userId
+                                && s.Status == ShareStatus.Accepted
+                                && s.Role == ShareRole.Collaborator
+                            )
+                        ),
                     cancellationToken
                 );
-            if (!ownsHabit)
+            if (!canUseHabit)
             {
                 throw new ForbiddenException("Referenced habit does not belong to you.");
             }
@@ -2588,14 +2678,23 @@ public sealed class ScheduleService(
 
         if (request.GoalMilestoneId.HasValue)
         {
-            var ownsMs = await dbContext
+            var canUseMs = await dbContext
                 .GoalMilestones.AsNoTracking()
                 .Include(m => m.Goal)
                 .AnyAsync(
-                    m => m.Id == request.GoalMilestoneId.Value && m.Goal.UserId == userId,
+                    m =>
+                        m.Id == request.GoalMilestoneId.Value
+                        && (
+                            m.Goal.UserId == userId
+                            || m.Goal.Shares.Any(s =>
+                                s.UserId == userId
+                                && s.Status == ShareStatus.Accepted
+                                && s.Role == ShareRole.Collaborator
+                            )
+                        ),
                     cancellationToken
                 );
-            if (!ownsMs)
+            if (!canUseMs)
             {
                 throw new ForbiddenException("Referenced milestone does not belong to you.");
             }

@@ -56,6 +56,43 @@ public enum HabitLogStatus
     Missed = 4,
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ShareRole
+{
+    Viewer = 0,
+    Collaborator = 1,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ShareStatus
+{
+    Pending = 0,
+    Accepted = 1,
+    Declined = 2,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ShareAccessRole
+{
+    Owner = 0,
+    Collaborator = 1,
+    Viewer = 2,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum HabitSharingMode
+{
+    Independent = 0,
+    SharedCompletion = 1,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SharedItemType
+{
+    Goal = 0,
+    Habit = 1,
+}
+
 public static class CoachSlipReasonTags
 {
     public const string TooTired = "TooTired";

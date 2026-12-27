@@ -1221,11 +1221,15 @@ public sealed class CoachAiService(
         CancellationToken cancellationToken
     )
     {
-        var existingHabits = await habitService.GetHabitsAsync(
-            userId,
-            includeArchived: false,
-            cancellationToken: cancellationToken
-        );
+        var existingHabits = (
+            await habitService.GetHabitsAsync(
+                userId,
+                includeArchived: false,
+                cancellationToken: cancellationToken
+            )
+        )
+            .Where(h => h.AccessRole != ShareAccessRole.Viewer)
+            .ToList();
 
         var contextPayload = JsonSerializer.Serialize(
             new
@@ -1337,12 +1341,16 @@ public sealed class CoachAiService(
     )
     {
         var weekStart = localToday.AddDays(-6);
-        var habits = await habitService.GetHabitsAsync(
-            userId,
-            includeArchived: false,
-            referenceDate: localToday,
-            cancellationToken: cancellationToken
-        );
+        var habits = (
+            await habitService.GetHabitsAsync(
+                userId,
+                includeArchived: false,
+                referenceDate: localToday,
+                cancellationToken: cancellationToken
+            )
+        )
+            .Where(h => h.AccessRole != ShareAccessRole.Viewer)
+            .ToList();
         var logs = await dbContext
             .HabitLogs.AsNoTracking()
             .Where(l => l.UserId == userId && l.LocalDate >= weekStart && l.LocalDate <= localToday)
@@ -1466,12 +1474,16 @@ public sealed class CoachAiService(
     )
     {
         var weekStart = localToday.AddDays(-6);
-        var habits = await habitService.GetHabitsAsync(
-            userId,
-            includeArchived: false,
-            referenceDate: localToday,
-            cancellationToken: cancellationToken
-        );
+        var habits = (
+            await habitService.GetHabitsAsync(
+                userId,
+                includeArchived: false,
+                referenceDate: localToday,
+                cancellationToken: cancellationToken
+            )
+        )
+            .Where(h => h.AccessRole != ShareAccessRole.Viewer)
+            .ToList();
         var logs = await dbContext
             .HabitLogs.AsNoTracking()
             .Where(l => l.UserId == userId && l.LocalDate >= weekStart && l.LocalDate <= localToday)
@@ -1598,12 +1610,16 @@ public sealed class CoachAiService(
             GoalStatus.Active,
             cancellationToken: cancellationToken
         );
-        var habits = await habitService.GetHabitsAsync(
-            userId,
-            includeArchived: false,
-            referenceDate: localToday,
-            cancellationToken: cancellationToken
-        );
+        var habits = (
+            await habitService.GetHabitsAsync(
+                userId,
+                includeArchived: false,
+                referenceDate: localToday,
+                cancellationToken: cancellationToken
+            )
+        )
+            .Where(h => h.AccessRole != ShareAccessRole.Viewer)
+            .ToList();
         var recentHistory = await dbContext
             .CoachMessages.AsNoTracking()
             .Where(m => m.ConversationId == conversationId)

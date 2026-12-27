@@ -1,5 +1,6 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -22,6 +23,7 @@ import {
   HabitKind,
   LifeAreaDto,
   RoutineStackDto,
+  ShareInvitationDto,
   UpsertGoalMilestoneRequest,
   UpsertLifeAreaRequest,
   UpsertRoutineStackRequest,
@@ -29,10 +31,12 @@ import {
   VacationPassDto,
 } from '../../../core/models/coach.models';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
+import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
 import { RoutinesService } from '../../../core/services/routines/routines.service';
+import { SharingService } from '../../../core/services/sharing/sharing.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { RoutineRunnerDialogComponent } from '../../today/routine-runner-dialog/routine-runner-dialog.component';
 import { GoalDialogComponent } from '../goal-dialog/goal-dialog.component';
@@ -40,6 +44,10 @@ import { HabitDialogComponent } from '../habit-dialog/habit-dialog.component';
 import { LifeAreaDialogComponent } from '../life-area-dialog/life-area-dialog.component';
 import { MilestoneDialogComponent } from '../milestone-dialog/milestone-dialog.component';
 import { RoutineStackDialogComponent } from '../routine-stack-dialog/routine-stack-dialog.component';
+import {
+  ShareItemDialogComponent,
+  ShareItemDialogData,
+} from '../share-item-dialog/share-item-dialog.component';
 import { VacationPassDialogComponent } from '../vacation-pass-dialog/vacation-pass-dialog.component';
 
 @Component({
@@ -66,6 +74,9 @@ export class GoalsWorkspaceComponent implements OnInit {
   private readonly routinesService = inject(RoutinesService);
   private readonly lifeAreasService = inject(LifeAreasService);
   private readonly calendarService = inject(CalendarService);
+  private readonly sharingService = inject(SharingService, { optional: true });
+  private readonly realtimeService = inject(CoachRealtimeService, { optional: true });
+  private readonly destroyRef = inject(DestroyRef);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
@@ -74,6 +85,9 @@ export class GoalsWorkspaceComponent implements OnInit {
   protected readonly searchQuery = signal<string>('');
   protected readonly selectedAreaId = signal<string | null>(null);
   protected readonly selectedKindFilter = signal<HabitKind | null>(null);
+  protected readonly selectedScopeFilter = signal<'all' | 'personal' | 'shared'>('all');
+  protected readonly pendingInvitations = this.sharingService?.pendingInvitations ?? signal([]);
+  protected readonly respondingShareId = signal<string | null>(null);
 
   protected readonly lifeAreas = signal<LifeAreaDto[]>([]);
   protected readonly calendarSources = signal<AvailableCalendarSourceDto[]>([]);
@@ -85,7 +99,14 @@ export class GoalsWorkspaceComponent implements OnInit {
   protected readonly filteredGoals = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
     const areaId = this.selectedAreaId();
+    const scope = this.selectedScopeFilter();
     return this.goals().filter((g) => {
+      if (scope === 'personal' && g.isShared) {
+        return false;
+      }
+      if (scope === 'shared' && !g.isShared) {
+        return false;
+      }
       if (areaId && g.lifeAreaId !== areaId) {
         return false;
       }
@@ -104,7 +125,14 @@ export class GoalsWorkspaceComponent implements OnInit {
     const q = this.searchQuery().trim().toLowerCase();
     const areaId = this.selectedAreaId();
     const kind = this.selectedKindFilter();
+    const scope = this.selectedScopeFilter();
     return this.habits().filter((h) => {
+      if (scope === 'personal' && h.isShared) {
+        return false;
+      }
+      if (scope === 'shared' && !h.isShared) {
+        return false;
+      }
       if (areaId && h.lifeAreaId !== areaId) {
         return false;
       }
@@ -124,10 +152,30 @@ export class GoalsWorkspaceComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadAll();
+
+    this.goalsService.goalsChanged$
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadAll());
+    this.habitsService.habitsChanged$
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadAll());
+    this.sharingService?.sharingChanged$
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadAll());
+    this.realtimeService?.events$?.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((ev) => {
+      if (
+        ev.eventType === 'share.invite.updated' ||
+        ev.eventType === 'goal.changed' ||
+        ev.eventType === 'habit.changed'
+      ) {
+        this.loadAll();
+      }
+    });
   }
 
   protected loadAll(): void {
     this.isLoading.set(true);
+    this.sharingService?.refreshPendingInvitationsSafe?.();
     this.lifeAreasService.getAll().subscribe((areas) => this.lifeAreas.set(areas));
     this.goalsService.getGoals({ includeArchived: false }).subscribe({
       next: (goals) => {
@@ -145,6 +193,118 @@ export class GoalsWorkspaceComponent implements OnInit {
       .getConflictSources()
       .pipe(catchError(() => of([] as AvailableCalendarSourceDto[])))
       .subscribe((sources) => this.calendarSources.set(sources));
+  }
+
+  protected respondToInvitation(invite: ShareInvitationDto, accept: boolean): void {
+    if (!this.sharingService || this.respondingShareId()) {
+      return;
+    }
+    this.respondingShareId.set(invite.shareId);
+    this.sharingService.respondToInvitation(invite.shareId, invite.itemType, accept).subscribe({
+      next: () => {
+        this.respondingShareId.set(null);
+        this.snackBar.open(
+          accept ? `Joined "${invite.itemTitle}".` : `Declined "${invite.itemTitle}".`,
+          'Close',
+          { duration: 2500 },
+        );
+        this.loadAll();
+      },
+      error: () => {
+        this.respondingShareId.set(null);
+        this.snackBar.open('Could not respond to invitation.', 'Close', { duration: 2500 });
+      },
+    });
+  }
+
+  protected openShareGoalDialog(goal: GoalDto): void {
+    const data: ShareItemDialogData = {
+      itemType: 'Goal',
+      itemId: goal.id,
+      itemTitle: goal.title,
+      hasLinkedHabits: goal.linkedHabits.length > 0,
+    };
+    const ref = this.dialog.open<ShareItemDialogComponent, ShareItemDialogData, boolean>(
+      ShareItemDialogComponent,
+      {
+        width: '540px',
+        maxWidth: '95vw',
+        data,
+      },
+    );
+    ref.afterClosed().subscribe((changed) => {
+      if (changed) {
+        this.loadAll();
+      }
+    });
+  }
+
+  protected openShareHabitDialog(habit: HabitDto): void {
+    const data: ShareItemDialogData = {
+      itemType: 'Habit',
+      itemId: habit.id,
+      itemTitle: habit.title,
+    };
+    const ref = this.dialog.open<ShareItemDialogComponent, ShareItemDialogData, boolean>(
+      ShareItemDialogComponent,
+      {
+        width: '540px',
+        maxWidth: '95vw',
+        data,
+      },
+    );
+    ref.afterClosed().subscribe((changed) => {
+      if (changed) {
+        this.loadAll();
+      }
+    });
+  }
+
+  protected goalShareBadge(goal: GoalDto): string | null {
+    if (!goal.isShared) {
+      return null;
+    }
+    const role = goal.accessRole ?? 'Owner';
+    if (role === 'Owner') {
+      return `Shared (${goal.sharedMemberCount ?? 0})`;
+    }
+    if (role === 'Viewer') {
+      return `Following · ${goal.ownerUsername ?? 'Owner'}`;
+    }
+    return `Shared by ${goal.ownerUsername ?? 'Owner'}`;
+  }
+
+  protected habitShareBadge(habit: HabitDto): string | null {
+    if (!habit.isShared) {
+      return null;
+    }
+    const role = habit.accessRole ?? 'Owner';
+    if (role === 'Owner') {
+      return `Shared (${habit.sharedMemberCount ?? 0})`;
+    }
+    if (role === 'Viewer') {
+      return `Following · ${habit.ownerUsername ?? 'Owner'}`;
+    }
+    return `Shared by ${habit.ownerUsername ?? 'Owner'}`;
+  }
+
+  protected participantInitial(username: string): string {
+    return username.trim().charAt(0).toUpperCase() || '?';
+  }
+
+  protected participantStatusLabel(status: string | null): string {
+    switch (status) {
+      case 'Full':
+        return 'Done';
+      case 'MinimumViable':
+        return 'Min';
+      case 'PlannedSkip':
+        return 'Skip';
+      case 'Slipped':
+        return 'Slip';
+      default:
+        return 'Pending';
+    }
   }
 
   protected openGoalDialog(goal?: GoalDto): void {

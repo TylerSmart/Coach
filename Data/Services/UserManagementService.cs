@@ -201,6 +201,48 @@ public sealed class UserManagementService(
             .ToListAsync(cancellationToken);
         dbContext.McpOAuthClients.RemoveRange(userOAuthClients);
 
+        var goalShares = await dbContext
+            .GoalShares.Where(s => s.UserId == targetUserId || s.InvitedByUserId == targetUserId)
+            .ToListAsync(cancellationToken);
+        dbContext.GoalShares.RemoveRange(goalShares);
+
+        var habitShares = await dbContext
+            .HabitShares.Where(s => s.UserId == targetUserId || s.InvitedByUserId == targetUserId)
+            .ToListAsync(cancellationToken);
+        dbContext.HabitShares.RemoveRange(habitShares);
+
+        var loggedByOther = await dbContext
+            .HabitLogs.Where(l => l.LoggedByUserId == targetUserId && l.UserId != targetUserId)
+            .ToListAsync(cancellationToken);
+        foreach (var log in loggedByOther)
+        {
+            log.LoggedByUserId = null;
+        }
+
+        var ownedLogs = await dbContext
+            .HabitLogs.Where(l => l.UserId == targetUserId)
+            .ToListAsync(cancellationToken);
+        dbContext.HabitLogs.RemoveRange(ownedLogs);
+
+        var targetGoalIds = await dbContext
+            .Goals.Where(g => g.UserId == targetUserId)
+            .Select(g => g.Id)
+            .ToListAsync(cancellationToken);
+        if (targetGoalIds.Count > 0)
+        {
+            var crossUserHabits = await dbContext
+                .Habits.Where(h =>
+                    h.UserId != targetUserId
+                    && h.GoalId != null
+                    && targetGoalIds.Contains(h.GoalId.Value)
+                )
+                .ToListAsync(cancellationToken);
+            foreach (var h in crossUserHabits)
+            {
+                h.GoalId = null;
+            }
+        }
+
         dbContext.Users.Remove(targetUser);
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;

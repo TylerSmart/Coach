@@ -51,12 +51,35 @@ public sealed class AnalyticsService(
         var habitEntities = await LoadScopedHabitsAsync(userId, habitId, goalId, cancellationToken);
         var habitIds = habitEntities.Select(h => h.Id).ToList();
 
+        var sharedCompletionIds = habitEntities
+            .Where(h => h.SharingMode == HabitSharingMode.SharedCompletion)
+            .Select(h => h.Id)
+            .ToHashSet();
+        var viewerIds = habitEntities
+            .Where(h =>
+                h.UserId != userId
+                && !h.Shares.Any(s =>
+                    s.UserId == userId
+                    && s.Status == ShareStatus.Accepted
+                    && s.Role == ShareRole.Collaborator
+                )
+            )
+            .Select(h => h.Id)
+            .ToHashSet();
+
         var minLogDate =
             habitIds.Count == 0
                 ? null
                 : await dbContext
                     .HabitLogs.AsNoTracking()
-                    .Where(l => l.UserId == userId && habitIds.Contains(l.HabitId))
+                    .Where(l =>
+                        habitIds.Contains(l.HabitId)
+                        && (
+                            l.UserId == userId
+                            || sharedCompletionIds.Contains(l.HabitId)
+                            || viewerIds.Contains(l.HabitId)
+                        )
+                    )
                     .Select(l => (DateOnly?)l.LocalDate)
                     .MinAsync(cancellationToken);
 
@@ -86,18 +109,46 @@ public sealed class AnalyticsService(
         }
         var lookbackEnd = heatmapEndDate > today ? heatmapEndDate : today;
 
-        var allLogs =
+        var rawAllLogs =
             habitIds.Count == 0
                 ? []
                 : await dbContext
                     .HabitLogs.AsNoTracking()
                     .Where(l =>
-                        l.UserId == userId
-                        && habitIds.Contains(l.HabitId)
+                        habitIds.Contains(l.HabitId)
+                        && (
+                            l.UserId == userId
+                            || sharedCompletionIds.Contains(l.HabitId)
+                            || viewerIds.Contains(l.HabitId)
+                        )
                         && l.LocalDate >= lookbackStart
                         && l.LocalDate <= lookbackEnd
                     )
                     .ToListAsync(cancellationToken);
+
+        var rawLogsByHabit = rawAllLogs
+            .GroupBy(l => l.HabitId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var allLogs = habitEntities
+            .SelectMany(h =>
+            {
+                var role =
+                    h.UserId == userId ? ShareAccessRole.Owner
+                    : h.Shares.Any(s =>
+                        s.UserId == userId
+                        && s.Status == ShareStatus.Accepted
+                        && s.Role == ShareRole.Collaborator
+                    )
+                        ? ShareAccessRole.Collaborator
+                    : ShareAccessRole.Viewer;
+                return CoachServiceHelpers.SelectLogsForHabit(
+                    h,
+                    userId,
+                    role,
+                    rawLogsByHabit.GetValueOrDefault(h.Id) ?? []
+                );
+            })
+            .ToList();
 
         var passes = await dbContext
             .VacationPasses.AsNoTracking()
@@ -446,12 +497,35 @@ public sealed class AnalyticsService(
         var habitEntities = await LoadScopedHabitsAsync(userId, habitId, goalId, cancellationToken);
         var habitIds = habitEntities.Select(h => h.Id).ToList();
 
+        var sharedCompletionIds = habitEntities
+            .Where(h => h.SharingMode == HabitSharingMode.SharedCompletion)
+            .Select(h => h.Id)
+            .ToHashSet();
+        var viewerIds = habitEntities
+            .Where(h =>
+                h.UserId != userId
+                && !h.Shares.Any(s =>
+                    s.UserId == userId
+                    && s.Status == ShareStatus.Accepted
+                    && s.Role == ShareRole.Collaborator
+                )
+            )
+            .Select(h => h.Id)
+            .ToHashSet();
+
         var minLogDate =
             habitIds.Count == 0
                 ? null
                 : await dbContext
                     .HabitLogs.AsNoTracking()
-                    .Where(l => l.UserId == userId && habitIds.Contains(l.HabitId))
+                    .Where(l =>
+                        habitIds.Contains(l.HabitId)
+                        && (
+                            l.UserId == userId
+                            || sharedCompletionIds.Contains(l.HabitId)
+                            || viewerIds.Contains(l.HabitId)
+                        )
+                    )
                     .Select(l => (DateOnly?)l.LocalDate)
                     .MinAsync(cancellationToken);
 
@@ -471,18 +545,46 @@ public sealed class AnalyticsService(
         );
 
         var rangeEnd = heatmapEndDate > today ? today : heatmapEndDate;
-        var allLogs =
+        var rawAllLogs =
             habitIds.Count == 0 || heatmapStartDate > rangeEnd
                 ? []
                 : await dbContext
                     .HabitLogs.AsNoTracking()
                     .Where(l =>
-                        l.UserId == userId
-                        && habitIds.Contains(l.HabitId)
+                        habitIds.Contains(l.HabitId)
+                        && (
+                            l.UserId == userId
+                            || sharedCompletionIds.Contains(l.HabitId)
+                            || viewerIds.Contains(l.HabitId)
+                        )
                         && l.LocalDate >= heatmapStartDate
                         && l.LocalDate <= rangeEnd
                     )
                     .ToListAsync(cancellationToken);
+
+        var rawLogsByHabit = rawAllLogs
+            .GroupBy(l => l.HabitId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        var allLogs = habitEntities
+            .SelectMany(h =>
+            {
+                var role =
+                    h.UserId == userId ? ShareAccessRole.Owner
+                    : h.Shares.Any(s =>
+                        s.UserId == userId
+                        && s.Status == ShareStatus.Accepted
+                        && s.Role == ShareRole.Collaborator
+                    )
+                        ? ShareAccessRole.Collaborator
+                    : ShareAccessRole.Viewer;
+                return CoachServiceHelpers.SelectLogsForHabit(
+                    h,
+                    userId,
+                    role,
+                    rawLogsByHabit.GetValueOrDefault(h.Id) ?? []
+                );
+            })
+            .ToList();
 
         var passes =
             heatmapStartDate > rangeEnd
@@ -935,7 +1037,7 @@ public sealed class AnalyticsService(
         var logs = await dbContext
             .HabitLogs.AsNoTracking()
             .Include(l => l.Habit)
-            .Where(l => l.UserId == userId)
+            .Where(l => l.UserId == userId || l.LoggedByUserId == userId)
             .OrderByDescending(l => l.LocalDate)
             .ThenBy(l => l.Habit.Title)
             .ToListAsync(cancellationToken);
@@ -1005,7 +1107,18 @@ public sealed class AnalyticsService(
             .Habits.AsNoTracking()
             .Include(h => h.Goal)
             .Include(h => h.LifeArea)
-            .Where(h => h.UserId == userId && !h.IsArchived);
+            .Include(h => h.Shares)
+            .Where(h =>
+                (h.UserId != userId || !h.IsArchived)
+                && (
+                    h.UserId == userId
+                    || h.Shares.Any(s =>
+                        s.UserId == userId
+                        && s.Status == ShareStatus.Accepted
+                        && (habitId.HasValue || s.Role == ShareRole.Collaborator)
+                    )
+                )
+            );
 
         if (habitId.HasValue)
         {
@@ -1039,8 +1152,14 @@ public sealed class AnalyticsService(
         var goalsQuery = dbContext
             .Goals.AsNoTracking()
             .Where(g =>
-                g.UserId == userId
-                && (goalId.HasValue ? g.Id == goalId.Value : g.Status != GoalStatus.Archived)
+                (
+                    g.UserId == userId
+                    || g.Shares.Any(s =>
+                        s.UserId == userId
+                        && s.Status == ShareStatus.Accepted
+                        && (goalId.HasValue || s.Role == ShareRole.Collaborator)
+                    )
+                ) && (goalId.HasValue ? g.Id == goalId.Value : g.Status != GoalStatus.Archived)
             );
 
         var includedGoalsCount = await goalsQuery.CountAsync(cancellationToken);
@@ -1048,7 +1167,14 @@ public sealed class AnalyticsService(
         var milestoneTimestamps = await dbContext
             .GoalMilestones.AsNoTracking()
             .Where(m =>
-                m.Goal.UserId == userId
+                (
+                    m.Goal.UserId == userId
+                    || m.Goal.Shares.Any(s =>
+                        s.UserId == userId
+                        && s.Status == ShareStatus.Accepted
+                        && (goalId.HasValue || s.Role == ShareRole.Collaborator)
+                    )
+                )
                 && m.IsCompleted
                 && m.CompletedAtUtc != null
                 && (

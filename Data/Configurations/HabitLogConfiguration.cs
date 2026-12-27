@@ -30,8 +30,22 @@ public sealed class HabitLogConfiguration : IEntityTypeConfiguration<HabitLog>
             .HasForeignKey(l => l.UserId)
             .OnDelete(DeleteBehavior.NoAction);
 
-        builder.HasIndex(l => new { l.HabitId, l.LocalDate }).IsUnique();
+        builder
+            .HasOne(l => l.LoggedByUser)
+            .WithMany()
+            .HasForeignKey(l => l.LoggedByUserId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        builder
+            .HasIndex(l => new
+            {
+                l.HabitId,
+                l.UserId,
+                l.LocalDate,
+            })
+            .IsUnique();
         builder.HasIndex(l => new { l.UserId, l.LocalDate });
+        builder.HasIndex(l => l.LoggedByUserId);
         builder
             .HasIndex(l => new { l.UserId, l.ClientMutationId })
             .IsUnique()
