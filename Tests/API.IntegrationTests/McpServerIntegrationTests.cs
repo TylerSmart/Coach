@@ -119,7 +119,6 @@ public sealed class McpServerIntegrationTests
             ["get_goals"] = (true, false, true, false),
             ["create_or_update_goal"] = (false, false, false, false),
             ["complete_milestone"] = (false, false, true, false),
-            ["record_daily_checkin"] = (false, false, true, false),
             ["list_schedule_conflicts"] = (true, false, true, false),
             ["resolve_schedule_conflict"] = (false, false, false, false),
             ["propose_daily_schedule"] = (false, false, false, false),

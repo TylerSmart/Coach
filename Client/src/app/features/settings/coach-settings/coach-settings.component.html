@@ -188,36 +188,8 @@
           </mat-card>
 
           <mat-card class="prefs-card">
-            <h2>Ritual Times &amp; Push Notifications</h2>
-            <div class="two-col">
-              <mat-form-field appearance="outline">
-                <mat-label>Morning plan reminder</mat-label>
-                <input
-                  matInput
-                  [matTimepicker]="morningRitualPicker"
-                  formControlName="morningRitualTimeLocal"
-                />
-                <mat-timepicker-toggle matIconSuffix [for]="morningRitualPicker" />
-                <mat-timepicker #morningRitualPicker />
-              </mat-form-field>
-              <mat-form-field appearance="outline">
-                <mat-label>Evening reflection reminder</mat-label>
-                <input
-                  matInput
-                  [matTimepicker]="eveningRitualPicker"
-                  formControlName="eveningRitualTimeLocal"
-                />
-                <mat-timepicker-toggle matIconSuffix [for]="eveningRitualPicker" />
-                <mat-timepicker #eveningRitualPicker />
-              </mat-form-field>
-            </div>
+            <h2>Push Notifications</h2>
             <div class="toggles-col">
-              <mat-slide-toggle formControlName="enableMorningPush"
-                >Morning ritual nudge</mat-slide-toggle
-              >
-              <mat-slide-toggle formControlName="enableEveningPush"
-                >Evening check-in nudge</mat-slide-toggle
-              >
               <mat-slide-toggle formControlName="enableAtRiskNudgePush">
                 At-risk streak / Never Miss Twice rescue nudge
               </mat-slide-toggle>

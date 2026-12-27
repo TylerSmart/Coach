@@ -314,4 +314,104 @@ describe('HabitDialogComponent', () => {
       }),
     );
   });
+
+  it('supports Unscheduled checkbox habits and disables auto-scheduling', () => {
+    component['form'].patchValue({
+      title: 'Take Vitamins',
+      cadenceType: 'Unscheduled',
+      autoScheduleEnabled: true,
+    });
+    expect(component['cadencePreviewText']()).toContain('Optional daily checkbox');
+
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Take Vitamins',
+        cadenceType: 'Unscheduled',
+        autoScheduleEnabled: false,
+        recurrenceInterval: null,
+      }),
+    );
+  });
+
+  it('supports EveryNWeeks, Monthly ordinal weekday, Monthly day-of-month, and Yearly cadences', () => {
+    // Every 2 weeks on Tue & Thu
+    component['form'].patchValue({
+      title: 'Biweekly Vacuum',
+      cadenceType: 'EveryNWeeks',
+      recurrenceInterval: 2,
+    });
+    component['toggleEveryNWeeksDay'](2); // Tue
+    component['toggleEveryNWeeksDay'](8); // Thu
+    expect(component['cadencePreviewText']()).toContain('Every 2 weeks on Tue, Thu');
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cadenceType: 'EveryNWeeks',
+        recurrenceInterval: 2,
+        weekdaysMask: 10,
+      }),
+    );
+
+    // Monthly on the 2nd Friday
+    mockHabitsService.createHabit.mockClear();
+    component['form'].patchValue({
+      title: 'Budget Review',
+      cadenceType: 'Monthly',
+      recurrenceInterval: 1,
+      recurrenceMonthlyPattern: 'OrdinalWeekday',
+      recurrenceMonthlyOrdinal: 'Second',
+      recurrenceMonthlyDayType: 'Friday',
+    });
+    expect(component['cadencePreviewText']()).toContain('Monthly on the 2nd Friday');
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cadenceType: 'Monthly',
+        recurrenceInterval: 1,
+        recurrenceMonthlyPattern: 'OrdinalWeekday',
+        recurrenceMonthlyOrdinal: 'Second',
+        recurrenceMonthlyDayType: 'Friday',
+        recurrenceDayOfMonth: null,
+      }),
+    );
+
+    // Monthly on the 21st
+    mockHabitsService.createHabit.mockClear();
+    component['form'].patchValue({
+      title: 'Pay Rent',
+      cadenceType: 'Monthly',
+      recurrenceInterval: 1,
+      recurrenceMonthlyPattern: 'DayOfMonth',
+      recurrenceDayOfMonth: 21,
+    });
+    expect(component['cadencePreviewText']()).toContain('Monthly on the 21st');
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cadenceType: 'Monthly',
+        recurrenceMonthlyPattern: 'DayOfMonth',
+        recurrenceDayOfMonth: 21,
+      }),
+    );
+
+    // Yearly on the last day of December
+    mockHabitsService.createHabit.mockClear();
+    component['form'].patchValue({
+      title: 'Annual Reflection',
+      cadenceType: 'Yearly',
+      recurrenceInterval: 1,
+      recurrenceMonthOfYear: 12,
+      recurrenceMonthlyPattern: 'LastDayOfMonth',
+    });
+    expect(component['cadencePreviewText']()).toContain('Yearly on the last day of Dec');
+    component['submit']();
+    expect(mockHabitsService.createHabit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cadenceType: 'Yearly',
+        recurrenceMonthOfYear: 12,
+        recurrenceMonthlyPattern: 'LastDayOfMonth',
+      }),
+    );
+  });
 });

@@ -10,7 +10,13 @@ public sealed record HabitScheduleSpec(
     DateOnly StartDate,
     decimal? TargetValue,
     decimal? MaxAllowedValue,
-    bool AutoCleanMode
+    bool AutoCleanMode,
+    int? RecurrenceInterval = null,
+    int? RecurrenceDayOfMonth = null,
+    int? RecurrenceMonthOfYear = null,
+    RecurrenceMonthlyPattern? RecurrenceMonthlyPattern = null,
+    RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
 );
 
 public sealed record HabitLogPoint(DateOnly LocalDate, HabitLogStatus Status, decimal? LoggedValue);
@@ -52,27 +58,8 @@ public static class AdherenceCalculator
         return false;
     }
 
-    public static bool IsScheduledOnDate(HabitScheduleSpec spec, DateOnly date)
-    {
-        if (date < spec.StartDate)
-        {
-            return false;
-        }
-
-        return spec.CadenceType switch
-        {
-            HabitCadenceType.Daily => true,
-            HabitCadenceType.SpecificWeekdays => CoachWeekdayMask.Contains(
-                spec.WeekdaysMask ?? CoachWeekdayMask.AllDays,
-                date.DayOfWeek
-            ),
-            HabitCadenceType.TimesPerWeek => true,
-            HabitCadenceType.EveryNDays => (date.DayNumber - spec.StartDate.DayNumber)
-                % Math.Max(2, spec.EveryNDaysInterval ?? 2)
-                == 0,
-            _ => true,
-        };
-    }
+    public static bool IsScheduledOnDate(HabitScheduleSpec spec, DateOnly date) =>
+        HabitRecurrenceHelper.IsScheduledOnDate(spec, date);
 
     public static HabitLogStatus EvaluateQuitAvoidStatus(
         decimal? loggedValue,
@@ -122,6 +109,52 @@ public static class AdherenceCalculator
 
         var earliestLookback = today.AddDays(-365);
         var evalStart = spec.StartDate > earliestLookback ? spec.StartDate : earliestLookback;
+        var weekStart = GetMondayOfWeek(today);
+        var weeklyTarget = GetWeeklyTargetCount(spec, weekStart);
+
+        if (spec.CadenceType == HabitCadenceType.Unscheduled)
+        {
+            var weekEndUnsched = weekStart.AddDays(6);
+            var weeklyCompletedUnsched = CountPositiveInRange(
+                spec,
+                logByDate,
+                vacations,
+                weekStart,
+                today < weekEndUnsched ? today : weekEndUnsched,
+                today
+            );
+            var lastRecUnsched = logs.Where(l => l.LocalDate <= today)
+                .OrderByDescending(l => l.LocalDate)
+                .FirstOrDefault();
+            var lastCompUnsched = logs.Where(l =>
+                    l.LocalDate <= today
+                    && l.Status is HabitLogStatus.Full or HabitLogStatus.MinimumViable
+                )
+                .OrderByDescending(l => l.LocalDate)
+                .Select(l => (DateOnly?)l.LocalDate)
+                .FirstOrDefault();
+
+            return new HabitAdherenceSnapshotDto(
+                Rolling30DayConsistency: 0,
+                Rolling90DayConsistency: 0,
+                HabitStrength: 0,
+                CurrentStreak: 0,
+                BestStreak: 0,
+                IsNeverMissTwiceActive: false,
+                LastRecordedStatus: lastRecUnsched?.Status,
+                LastCompletedDate: lastCompUnsched,
+                WeeklyCompletedCount: weeklyCompletedUnsched,
+                WeeklyTargetCount: 0,
+                IsScheduledToday: false,
+                IsOnVacationToday: IsOnVacation(today, vacations),
+                TotalFullCount: logs.Count(l => l.Status == HabitLogStatus.Full),
+                TotalMinimumViableCount: logs.Count(l => l.Status == HabitLogStatus.MinimumViable),
+                TotalPlannedSkipCount: logs.Count(l => l.Status == HabitLogStatus.PlannedSkip),
+                TotalSlipCount: logs.Count(l => l.Status == HabitLogStatus.Slipped),
+                TodayLog: todayLogDto
+            );
+        }
+
         if (evalStart > today)
         {
             return new HabitAdherenceSnapshotDto(
@@ -134,7 +167,7 @@ public static class AdherenceCalculator
                 LastRecordedStatus: null,
                 LastCompletedDate: null,
                 WeeklyCompletedCount: 0,
-                WeeklyTargetCount: GetWeeklyTargetCount(spec),
+                WeeklyTargetCount: weeklyTarget,
                 IsScheduledToday: false,
                 IsOnVacationToday: IsOnVacation(today, vacations),
                 TotalFullCount: 0,
@@ -162,7 +195,6 @@ public static class AdherenceCalculator
             .Select(l => (DateOnly?)l.LocalDate)
             .FirstOrDefault();
 
-        var weekStart = GetMondayOfWeek(today);
         var weekEnd = weekStart.AddDays(6);
         var weeklyCompleted = CountPositiveInRange(
             spec,
@@ -172,7 +204,6 @@ public static class AdherenceCalculator
             today < weekEnd ? today : weekEnd,
             today
         );
-        var weeklyTarget = GetWeeklyTargetCount(spec);
 
         var isOnVacationToday = IsOnVacation(today, vacations);
         var isScheduledToday =
@@ -227,7 +258,12 @@ public static class AdherenceCalculator
     )
     {
         var currentTarget = spec.TargetValue ?? 0m;
-        if (currentTarget <= 0m || stepDelta <= 0m || intervalWeeks < 1)
+        if (
+            spec.CadenceType == HabitCadenceType.Unscheduled
+            || currentTarget <= 0m
+            || stepDelta <= 0m
+            || intervalWeeks < 1
+        )
         {
             return new RampEvaluationResult(false, false, currentTarget, currentTarget, 0, "");
         }
@@ -283,20 +319,33 @@ public static class AdherenceCalculator
         return new RampEvaluationResult(false, false, currentTarget, currentTarget, adherence, "");
     }
 
-    private static int GetWeeklyTargetCount(HabitScheduleSpec spec) =>
-        spec.CadenceType switch
+    private static int GetWeeklyTargetCount(HabitScheduleSpec spec, DateOnly weekStart)
+    {
+        switch (spec.CadenceType)
         {
-            HabitCadenceType.Daily => 7,
-            HabitCadenceType.SpecificWeekdays => CountBits(
-                spec.WeekdaysMask ?? CoachWeekdayMask.AllDays
-            ),
-            HabitCadenceType.TimesPerWeek => Math.Clamp(spec.TimesPerWeekTarget ?? 3, 1, 7),
-            HabitCadenceType.EveryNDays => Math.Max(
-                1,
-                (int)Math.Round(7.0 / Math.Max(2, spec.EveryNDaysInterval ?? 2))
-            ),
-            _ => 7,
-        };
+            case HabitCadenceType.Unscheduled:
+                return 0;
+            case HabitCadenceType.Daily:
+                return 7;
+            case HabitCadenceType.SpecificWeekdays:
+                return CountBits(spec.WeekdaysMask ?? CoachWeekdayMask.AllDays);
+            case HabitCadenceType.TimesPerWeek:
+                return Math.Clamp(spec.TimesPerWeekTarget ?? 3, 1, 7);
+            default:
+            {
+                var count = 0;
+                for (var i = 0; i < 7; i++)
+                {
+                    if (IsScheduledOnDate(spec, weekStart.AddDays(i)))
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+    }
 
     private static int CountBits(int mask)
     {

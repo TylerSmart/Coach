@@ -27,7 +27,7 @@
 ## 3. Core Coach Domain Invariants (`docs/prd.md`)
 
 - **Strict Per-User Privacy & Opt-In Sharing:**
-  - Every personal domain entity (`UserCoachPreferences`, `LifeArea`, `Goal`, `GoalMilestone`, `RoutineStack`, `Habit`, `HabitLog`, `VacationPass`, `DailyCheckIn`, `CalendarConnection`, `IcsSubscription`, `ExternalCalendarEvent`, `ScheduledBlock`, `CoachAiJob`, `WeeklyCoachingBrief`, `CoachProposal`, `CoachConversation`, `CoachMessage`) is strictly scoped to its owning `UserId` by default.
+  - Every personal domain entity (`UserCoachPreferences`, `LifeArea`, `Goal`, `GoalMilestone`, `RoutineStack`, `Habit`, `HabitLog`, `VacationPass`, `CalendarConnection`, `IcsSubscription`, `ExternalCalendarEvent`, `ScheduledBlock`, `CoachAiJob`, `WeeklyCoachingBrief`, `CoachProposal`, `CoachConversation`, `CoachMessage`) is strictly scoped to its owning `UserId` by default.
   - Queries must filter by `UserId == currentUserId` (or an **accepted** `GoalShare`/`HabitShare` where explicitly supported). Single-item access, update, or delete against another user's unshared or pending record must throw `ForbiddenException` (`403`).
   - **Shared Goals & Habits (Opt-In Collaboration):**
     - `GoalShare` and `HabitShare` support direct invitations by username/email with explicit `Pending` → `Accepted` / `Declined` workflow via in-app notification + SignalR (`share.invite.updated`).
@@ -36,6 +36,8 @@
     - Owner-private metadata (`LifeArea`, `RoutineStack`, `StackedAfterHabit`, `Calendar*` scoping/reminders, `AutoScheduleEnabled`, `IsMutedForPush`, `IsArchived`) is never leaked to or overwritten by non-owner collaborators.
   - **Admin-Only Shared Infrastructure:** `LlmConnection`, `LlmModelConfiguration`, `LlmModelProfile`, and instance Google OAuth app credentials (`GoogleCalendar:ClientId`/`ClientSecret`) are managed solely by `User.IsAdmin` (or env vars). Each user retains independent control over their AI opt-in flag, Coach Persona, personal context note, quiet hours, and personal Google Calendar OAuth tokens.
 - **Adherence & Anti-Breaking Math Invariants:**
+  - `Unscheduled` habits are optional daily checkbox items surfaced every day on Today under `AnytimeHabits`; they never count as missed, never affect rolling consistency / Habit Strength / streaks / Never Miss Twice / push nudges, and are never auto-scheduled.
+  - Extended recurrence cadences (`EveryNWeeks`, `Monthly`, `Yearly`) use Slide-style day-of-month clamping, ordinal weekday (`First..Last` + weekday/weekend day), and last-day-of-month rules while preserving Coach's `Monday = 1 .. Sunday = 64` weekday bitmask.
   - Both `Full` and `MinimumViable` statuses **preserve** the active streak and count positively in rolling 30/90-day consistency (rendered distinctly on heatmaps and logs so honest distinction is preserved).
   - `PlannedSkip` and active `VacationPass` dates **pause/preserve** streaks and are excluded from the eligible-day denominator (they never break a streak and never inflate completion counts).
   - `Missed` or `Slipped` resets the raw streak and immediately activates the **"Never Miss Twice"** recovery state on the next scheduled day.

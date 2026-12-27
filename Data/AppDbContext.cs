@@ -49,8 +49,6 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<VacationPassHabit> VacationPassHabits => Set<VacationPassHabit>();
 
-    public DbSet<DailyCheckIn> DailyCheckIns => Set<DailyCheckIn>();
-
     public DbSet<DataProtectionKeyRecord> DataProtectionKeys => Set<DataProtectionKeyRecord>();
 
     public DbSet<CalendarConnection> CalendarConnections => Set<CalendarConnection>();

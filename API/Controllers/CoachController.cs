@@ -219,20 +219,4 @@ public sealed class CoachController(ICoachAiService coachAiService) : CoachApiCo
                 )
             )
         );
-
-    [HttpPost("ritual-briefing")]
-    [ProducesResponseType(typeof(RitualBriefingResponseDto), StatusCodes.Status200OK)]
-    public Task<IActionResult> GetRitualBriefing(
-        [FromBody] RitualBriefingRequest request,
-        CancellationToken cancellationToken
-    ) =>
-        ExecuteDomainAsync(async () =>
-            Ok(
-                await coachAiService.GetRitualBriefingAsync(
-                    CurrentUserId,
-                    request,
-                    cancellationToken
-                )
-            )
-        );
 }

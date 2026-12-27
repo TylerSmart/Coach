@@ -192,6 +192,62 @@ public sealed class CoachCoreIntegrationTests
         Assert.AreEqual(buildHabit.Id, todayPlan.NeverMissTwiceHabits[0].Id);
         Assert.HasCount(1, todayPlan.Routines);
         Assert.HasCount(1, todayPlan.DueMilestones);
+        Assert.IsTrue(todayPlan.ActiveGoals.Any(g => g.Id == goal.Id));
+
+        // Paused goal is excluded from Today ActiveGoals
+        var pausedResp = await _client.PostAsJsonAsync(
+            "/api/goals",
+            new UpsertGoalRequest(Title: "Paused Goal", Status: GoalStatus.Paused)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, pausedResp.StatusCode);
+        var pausedGoal = (await pausedResp.Content.ReadFromJsonAsync<GoalDto>())!;
+
+        // Unscheduled checkbox habit appears in AnytimeHabits, not TotalScheduledToday
+        var anytimeResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Take Vitamins",
+                CadenceType: HabitCadenceType.Unscheduled,
+                StartDate: todayDate.AddDays(-3),
+                AutoScheduleEnabled: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, anytimeResp.StatusCode);
+        var anytimeHabit = (await anytimeResp.Content.ReadFromJsonAsync<HabitDto>())!;
+        Assert.IsFalse(anytimeHabit.AutoScheduleEnabled);
+
+        var todayWithAnytime = await _client.GetFromJsonAsync<TodayPlanDto>(
+            $"/api/today?date={todayDate:yyyy-MM-dd}"
+        );
+        Assert.IsNotNull(todayWithAnytime);
+        Assert.AreEqual(
+            todayPlan.Summary.TotalScheduledToday,
+            todayWithAnytime.Summary.TotalScheduledToday
+        );
+        Assert.AreEqual(
+            todayPlan.Summary.AverageConsistency30Day,
+            todayWithAnytime.Summary.AverageConsistency30Day
+        );
+        Assert.AreEqual(1, todayWithAnytime.Summary.TotalAnytimeHabits);
+        Assert.AreEqual(0, todayWithAnytime.Summary.CompletedAnytimeToday);
+        Assert.IsTrue(todayWithAnytime.AnytimeHabits.Any(h => h.Id == anytimeHabit.Id));
+        Assert.IsFalse(todayWithAnytime.ActiveGoals.Any(g => g.Id == pausedGoal.Id));
+
+        // Checking off and clearing anytime habit updates CompletedAnytimeToday
+        var checkAnytimeResp = await _client.PostAsJsonAsync(
+            $"/api/habits/{anytimeHabit.Id}/logs",
+            new RecordHabitLogRequest(LocalDate: todayDate, Status: HabitLogStatus.Full)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, checkAnytimeResp.StatusCode);
+        var todayChecked = await _client.GetFromJsonAsync<TodayPlanDto>(
+            $"/api/today?date={todayDate:yyyy-MM-dd}"
+        );
+        Assert.AreEqual(1, todayChecked!.Summary.CompletedAnytimeToday);
+
+        var clearAnytimeResp = await _client.DeleteAsync(
+            $"/api/habits/{anytimeHabit.Id}/logs/{todayDate:yyyy-MM-dd}"
+        );
+        Assert.AreEqual(HttpStatusCode.NoContent, clearAnytimeResp.StatusCode);
 
         var sosContext = await _client.GetFromJsonAsync<SosRescueContextDto>(
             $"/api/today/sos?habitId={buildHabit.Id}"
@@ -211,16 +267,6 @@ public sealed class CoachCoreIntegrationTests
                     LocalDate: todayDate,
                     Status: HabitLogStatus.MinimumViable,
                     DurationSeconds: 600
-                )
-            ),
-            new OfflineCheckInMutationRequest(
-                ClientMutationId: $"chk-{Guid.NewGuid():N}",
-                MutationType: "DailyCheckIn",
-                DailyCheckIn: new UpsertDailyCheckInRequest(
-                    LocalDate: todayDate,
-                    MorningIntention: "Protect the morning walk",
-                    MorningEnergyPulse: 4,
-                    MorningMoodPulse: 4
                 )
             ),
         ]);
@@ -385,5 +431,78 @@ public sealed class CoachCoreIntegrationTests
         Assert.AreEqual("Nightly Prayer & Scripture Study", created.Title);
         Assert.AreEqual(0, created.BufferMinutes);
         Assert.AreEqual(5, created.EstimatedMinutes);
+    }
+
+    [TestMethod]
+    public async Task Habits_ExtendedRecurrenceRules_MatchExpectedDatesOnTodayAndSchedule()
+    {
+        await RegisterAndAuthenticateAsync(_client, "recur@example.com", "recuruser");
+
+        // 2026-06-02 is Tuesday
+        var start = new DateOnly(2026, 6, 2);
+
+        // 1. Every 2 weeks
+        var biweeklyResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Biweekly Laundry",
+                CadenceType: HabitCadenceType.EveryNWeeks,
+                StartDate: start,
+                RecurrenceInterval: 2,
+                WeekdaysMask: null
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, biweeklyResp.StatusCode);
+        var biweekly = (await biweeklyResp.Content.ReadFromJsonAsync<HabitDto>())!;
+        Assert.AreEqual(2, biweekly.RecurrenceInterval);
+
+        // 2. Monthly on the 21st
+        var monthly21Resp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Pay Rent",
+                CadenceType: HabitCadenceType.Monthly,
+                StartDate: start,
+                RecurrenceInterval: 1,
+                RecurrenceDayOfMonth: 21,
+                RecurrenceMonthlyPattern: RecurrenceMonthlyPattern.DayOfMonth
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, monthly21Resp.StatusCode);
+        var monthly21 = (await monthly21Resp.Content.ReadFromJsonAsync<HabitDto>())!;
+        Assert.AreEqual(21, monthly21.RecurrenceDayOfMonth);
+
+        // 3. Monthly on the 2nd Friday (June 2026: 1st Fri = Jun 5, 2nd Fri = Jun 12)
+        var secondFriResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Budget Review",
+                CadenceType: HabitCadenceType.Monthly,
+                StartDate: start,
+                RecurrenceInterval: 1,
+                RecurrenceMonthlyPattern: RecurrenceMonthlyPattern.OrdinalWeekday,
+                RecurrenceMonthlyOrdinal: RecurrenceMonthlyOrdinal.Second,
+                RecurrenceMonthlyDayType: RecurrenceMonthlyDayType.Friday
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, secondFriResp.StatusCode);
+        var secondFri = (await secondFriResp.Content.ReadFromJsonAsync<HabitDto>())!;
+        Assert.AreEqual(RecurrenceMonthlyOrdinal.Second, secondFri.RecurrenceMonthlyOrdinal);
+        Assert.AreEqual(RecurrenceMonthlyDayType.Friday, secondFri.RecurrenceMonthlyDayType);
+
+        // Check Today plan on June 12 (2nd Friday -> Budget Review scheduled, others not)
+        var jun12 = await _client.GetFromJsonAsync<TodayPlanDto>("/api/today?date=2026-06-12");
+        Assert.IsTrue(jun12!.StandaloneHabits.Any(h => h.Id == secondFri.Id));
+        Assert.IsFalse(jun12.StandaloneHabits.Any(h => h.Id == monthly21.Id));
+        Assert.IsFalse(jun12.StandaloneHabits.Any(h => h.Id == biweekly.Id));
+
+        // Check Today plan on June 16 (2 weeks after June 2 -> Biweekly Laundry scheduled)
+        var jun16 = await _client.GetFromJsonAsync<TodayPlanDto>("/api/today?date=2026-06-16");
+        Assert.IsTrue(jun16!.StandaloneHabits.Any(h => h.Id == biweekly.Id));
+        Assert.IsFalse(jun16.StandaloneHabits.Any(h => h.Id == secondFri.Id));
+
+        // Check Today plan on June 21 (21st -> Pay Rent scheduled)
+        var jun21 = await _client.GetFromJsonAsync<TodayPlanDto>("/api/today?date=2026-06-21");
+        Assert.IsTrue(jun21!.StandaloneHabits.Any(h => h.Id == monthly21.Id));
     }
 }

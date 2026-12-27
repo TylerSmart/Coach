@@ -328,74 +328,6 @@ namespace App.Data.Migrations
                     b.ToTable("CoachProposals", (string)null);
                 });
 
-            modelBuilder.Entity("App.Data.Entities.DailyCheckIn", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("AiEveningBriefing")
-                        .HasMaxLength(4000)
-                        .HasColumnType("nvarchar(4000)");
-
-                    b.Property<string>("AiMorningBriefing")
-                        .HasMaxLength(4000)
-                        .HasColumnType("nvarchar(4000)");
-
-                    b.Property<string>("ClientMutationId")
-                        .HasMaxLength(128)
-                        .HasColumnType("nvarchar(128)");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("CreatedBy")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
-                    b.Property<int?>("EveningEnergyPulse")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("EveningMoodPulse")
-                        .HasColumnType("int");
-
-                    b.Property<string>("EveningReflection")
-                        .HasMaxLength(2000)
-                        .HasColumnType("nvarchar(2000)");
-
-                    b.Property<DateOnly>("LocalDate")
-                        .HasColumnType("date");
-
-                    b.Property<DateTimeOffset>("ModifiedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<string>("ModifiedBy")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
-                    b.Property<int?>("MorningEnergyPulse")
-                        .HasColumnType("int");
-
-                    b.Property<string>("MorningIntention")
-                        .HasMaxLength(1500)
-                        .HasColumnType("nvarchar(1500)");
-
-                    b.Property<int?>("MorningMoodPulse")
-                        .HasColumnType("int");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserId", "LocalDate")
-                        .IsUnique();
-
-                    b.ToTable("DailyCheckIns", (string)null);
-                });
-
             modelBuilder.Entity("App.Data.Entities.DataProtectionKeyRecord", b =>
                 {
                     b.Property<int>("Id")
@@ -801,6 +733,24 @@ namespace App.Data.Migrations
                     b.Property<decimal?>("RampStepDelta")
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
+
+                    b.Property<int?>("RecurrenceDayOfMonth")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RecurrenceInterval")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RecurrenceMonthOfYear")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RecurrenceMonthlyDayType")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RecurrenceMonthlyOrdinal")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RecurrenceMonthlyPattern")
+                        .HasColumnType("int");
 
                     b.Property<int?>("RoutineOrder")
                         .HasColumnType("int");
@@ -2057,12 +2007,6 @@ namespace App.Data.Migrations
                     b.Property<bool>("EnableCalendarConflictPush")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("EnableEveningPush")
-                        .HasColumnType("bit");
-
-                    b.Property<bool>("EnableMorningPush")
-                        .HasColumnType("bit");
-
                     b.Property<bool>("EnableOverdueBlockReminders")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -2073,11 +2017,6 @@ namespace App.Data.Migrations
 
                     b.Property<int>("EnergyPeakWindow")
                         .HasColumnType("int");
-
-                    b.Property<string>("EveningRitualTimeLocal")
-                        .IsRequired()
-                        .HasMaxLength(5)
-                        .HasColumnType("nvarchar(5)");
 
                     b.Property<DateTimeOffset?>("LastAutoProposedAtUtc")
                         .HasColumnType("datetimeoffset");
@@ -2092,11 +2031,6 @@ namespace App.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
-
-                    b.Property<string>("MorningRitualTimeLocal")
-                        .IsRequired()
-                        .HasMaxLength(5)
-                        .HasColumnType("nvarchar(5)");
 
                     b.Property<int>("OverdueBlockGraceMinutes")
                         .ValueGeneratedOnAdd()
@@ -2516,17 +2450,6 @@ namespace App.Data.Migrations
                     b.Navigation("SourceBrief");
 
                     b.Navigation("SourceMessage");
-
-                    b.Navigation("User");
-                });
-
-            modelBuilder.Entity("App.Data.Entities.DailyCheckIn", b =>
-                {
-                    b.HasOne("App.Data.Entities.User", "User")
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
 
                     b.Navigation("User");
                 });

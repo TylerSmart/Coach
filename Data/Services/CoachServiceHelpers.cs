@@ -311,7 +311,13 @@ internal static class CoachServiceHelpers
             h.StartDate,
             h.TargetValue,
             h.MaxAllowedValue,
-            h.AutoCleanMode
+            h.AutoCleanMode,
+            h.RecurrenceInterval,
+            h.RecurrenceDayOfMonth,
+            h.RecurrenceMonthOfYear,
+            h.RecurrenceMonthlyPattern,
+            h.RecurrenceMonthlyOrdinal,
+            h.RecurrenceMonthlyDayType
         );
 
     internal static HabitDto MapHabitDto(
@@ -392,7 +398,13 @@ internal static class CoachServiceHelpers
             isShared,
             acceptedCount,
             sharedMembers,
-            participantStatuses
+            participantStatuses,
+            habit.RecurrenceInterval,
+            habit.RecurrenceDayOfMonth,
+            habit.RecurrenceMonthOfYear,
+            habit.RecurrenceMonthlyPattern,
+            habit.RecurrenceMonthlyOrdinal,
+            habit.RecurrenceMonthlyDayType
         );
     }
 

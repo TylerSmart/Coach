@@ -400,7 +400,7 @@ public sealed class CoachAiIntegrationTests
         );
         Assert.IsNull(habitUnchanged!.PreferredWindowStartLocal);
 
-        // 4. Offline deterministic fallbacks for SOS, Ritual Briefing (persisted on DailyCheckIn), & Schedule Advice
+        // 4. Offline deterministic fallback for SOS; removed ritual/check-in endpoints return 404
         _factory.FakeLlmClient.SimulateOffline = true;
         var sos = await (
             await _adminClient.PostAsJsonAsync(
@@ -410,16 +410,17 @@ public sealed class CoachAiIntegrationTests
         ).Content.ReadFromJsonAsync<SosPepTalkResponseDto>();
         Assert.IsTrue(sos!.UsedFallback);
 
-        var morning = await (
-            await _adminClient.PostAsJsonAsync(
-                "/api/coach/ritual-briefing",
-                new RitualBriefingRequest("Morning")
-            )
-        ).Content.ReadFromJsonAsync<RitualBriefingResponseDto>();
-        Assert.IsTrue(morning!.UsedFallback);
+        var removedRitualResp = await _adminClient.PostAsJsonAsync(
+            "/api/coach/ritual-briefing",
+            new { period = "Morning" }
+        );
+        Assert.AreEqual(HttpStatusCode.NotFound, removedRitualResp.StatusCode);
 
-        var todayPlan = await _adminClient.GetFromJsonAsync<TodayPlanDto>("/api/today");
-        Assert.AreEqual(morning.Briefing, todayPlan!.CheckIn.AiMorningBriefing);
+        var removedCheckInResp = await _adminClient.PutAsJsonAsync(
+            "/api/today/check-in",
+            new { morningIntention = "Removed" }
+        );
+        Assert.AreEqual(HttpStatusCode.NotFound, removedCheckInResp.StatusCode);
 
         // 5. MCP tools: get_weekly_brief, list_coach_proposals, respond_to_coach_proposal
         var patResp = await _adminClient.PostAsJsonAsync(

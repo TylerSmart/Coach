@@ -64,14 +64,6 @@ public sealed class CoachPreferencesService(
             );
         }
 
-        var morningTime = CoachServiceHelpers.ParseRequiredTime(
-            request.MorningRitualTimeLocal,
-            nameof(request.MorningRitualTimeLocal)
-        );
-        var eveningTime = CoachServiceHelpers.ParseRequiredTime(
-            request.EveningRitualTimeLocal,
-            nameof(request.EveningRitualTimeLocal)
-        );
         var autoProposeTime = CoachServiceHelpers.ParseRequiredTime(
             request.AutoProposeTimeLocal,
             nameof(request.AutoProposeTimeLocal)
@@ -92,10 +84,6 @@ public sealed class CoachPreferencesService(
         prefs.PersonalContextNote = string.IsNullOrWhiteSpace(request.PersonalContextNote)
             ? null
             : request.PersonalContextNote.Trim();
-        prefs.MorningRitualTimeLocal = morningTime.ToString("HH:mm", CultureInfo.InvariantCulture);
-        prefs.EveningRitualTimeLocal = eveningTime.ToString("HH:mm", CultureInfo.InvariantCulture);
-        prefs.EnableMorningPush = request.EnableMorningPush;
-        prefs.EnableEveningPush = request.EnableEveningPush;
         prefs.EnableAtRiskNudgePush = request.EnableAtRiskNudgePush;
         prefs.EnableCalendarConflictPush = request.EnableCalendarConflictPush;
         prefs.EnableWeeklyBriefPush = request.EnableWeeklyBriefPush;
@@ -247,10 +235,6 @@ public sealed class CoachPreferencesService(
             p.AiEnabled,
             p.PersonaPreset,
             p.PersonalContextNote,
-            p.MorningRitualTimeLocal,
-            p.EveningRitualTimeLocal,
-            p.EnableMorningPush,
-            p.EnableEveningPush,
             p.EnableAtRiskNudgePush,
             p.EnableCalendarConflictPush,
             p.EnableWeeklyBriefPush,

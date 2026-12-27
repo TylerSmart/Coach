@@ -44,6 +44,42 @@ public enum HabitCadenceType
     SpecificWeekdays = 1,
     TimesPerWeek = 2,
     EveryNDays = 3,
+    Unscheduled = 4,
+    EveryNWeeks = 5,
+    Monthly = 6,
+    Yearly = 7,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum RecurrenceMonthlyPattern
+{
+    DayOfMonth = 0,
+    OrdinalWeekday = 1,
+    LastDayOfMonth = 2,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum RecurrenceMonthlyOrdinal
+{
+    First = 1,
+    Second = 2,
+    Third = 3,
+    Fourth = 4,
+    Last = 5,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum RecurrenceMonthlyDayType
+{
+    Sunday = 0,
+    Monday = 1,
+    Tuesday = 2,
+    Wednesday = 3,
+    Thursday = 4,
+    Friday = 5,
+    Saturday = 6,
+    Weekday = 7,
+    WeekendDay = 8,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

@@ -34,22 +34,18 @@ describe('OfflineCheckInQueueService', () => {
     service = TestBed.inject(OfflineCheckInQueueService);
   });
 
-  it('enqueues offline habit and daily check-in mutations and flushes succeeded items', async () => {
+  it('enqueues offline habit log mutations and flushes succeeded items', async () => {
     const id1 = await service.enqueueHabitLog('h-1', { status: 'Full' });
-    const id2 = await service.enqueueDailyCheckIn({ morningIntention: 'Stay calm' });
-    expect(service.pendingCount()).toBe(2);
+    expect(service.pendingCount()).toBe(1);
 
     mockTodayService.syncOfflineBatch.mockReturnValue(
       of({
-        results: [
-          { clientMutationId: id1, succeeded: true, wasDuplicate: false, error: null },
-          { clientMutationId: id2, succeeded: true, wasDuplicate: false, error: null },
-        ],
+        results: [{ clientMutationId: id1, succeeded: true, wasDuplicate: false, error: null }],
       }),
     );
 
     const synced = await service.flushPending();
-    expect(synced).toBe(2);
+    expect(synced).toBe(1);
     expect(service.pendingCount()).toBe(0);
     expect(mockTodayService.requestRefresh).toHaveBeenCalledTimes(1);
   });

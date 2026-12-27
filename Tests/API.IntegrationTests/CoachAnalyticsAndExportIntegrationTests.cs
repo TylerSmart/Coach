@@ -44,7 +44,7 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
     }
 
     [TestMethod]
-    public async Task AnalyticsOverview_ProgressiveRampProposal_SafeExport_AndAll17McpToolsWork()
+    public async Task AnalyticsOverview_ProgressiveRampProposal_SafeExport_AndAll16McpToolsWork()
     {
         await RegisterAndAuthorizeAsync(_client, "analytics1@example.com", "anauser1");
         await RegisterAndAuthorizeAsync(_otherUserClient, "analytics2@example.com", "anauser2");
@@ -93,18 +93,7 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
             Assert.AreEqual(HttpStatusCode.OK, logResp.StatusCode);
         }
 
-        // Check-in energy pulse
-        await _client.PutAsJsonAsync(
-            "/api/today/check-in",
-            new UpsertDailyCheckInRequest(
-                LocalDate: today.AddDays(-1),
-                MorningIntention: "Protect cardio",
-                MorningEnergyPulse: 4,
-                MorningMoodPulse: 4
-            )
-        );
-
-        // 2. Analytics overview reflects logs, timeframe-synced heatmap, friction tags, time-of-day, and energy correlation
+        // 2. Analytics overview reflects logs, timeframe-synced heatmap, friction tags, and time-of-day
         var overview = await _client.GetFromJsonAsync<HabitAnalyticsOverviewDto>(
             "/api/analytics/overview?days=30"
         );
@@ -260,7 +249,7 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
         StringAssert.Contains(csvText, "HabitTitle,HabitKind");
         StringAssert.Contains(csvText, "'=HYPERLINK");
 
-        // 5. Verify ALL 17 PRD MCP tools are registered and get_habit_analytics executes cleanly
+        // 5. Verify ALL 16 MCP tools are registered and get_habit_analytics executes cleanly
         var expectedTools = new[]
         {
             "get_today_plan",
@@ -275,7 +264,6 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
             "list_schedule_conflicts",
             "resolve_schedule_conflict",
             "propose_daily_schedule",
-            "record_daily_checkin",
             "get_weekly_brief",
             "list_coach_proposals",
             "respond_to_coach_proposal",
@@ -337,9 +325,6 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
                 ActiveDayEndLocal: "22:30",
                 QuietHoursStartLocal: "22:30",
                 QuietHoursEndLocal: "06:30",
-                EveningRitualTimeLocal: "20:30",
-                EnableMorningPush: false,
-                EnableEveningPush: false,
                 EnableAtRiskNudgePush: true
             )
         );

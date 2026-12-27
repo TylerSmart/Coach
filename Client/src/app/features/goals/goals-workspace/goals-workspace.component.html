@@ -383,7 +383,9 @@
                 <div class="card-head">
                   <div class="badges-row">
                     <span class="pill-chip">{{ habit.kind }}</span>
-                    <span class="pill-chip">{{ habit.cadenceType }}</span>
+                    <span class="pill-chip" [attr.data-testid]="'habit-cadence-badge-' + habit.id">
+                      {{ formatHabitCadence(habit) }}
+                    </span>
                     @if (habitShareBadge(habit); as shareLabel) {
                       <span
                         class="pill-chip shared-pill"
@@ -487,11 +489,19 @@
                   <p class="card-meta">Windows: {{ windowsLabel }}</p>
                 }
                 <div class="stats-line">
-                  <span
-                    >{{ habit.adherence.rolling30DayConsistency | number: '1.0-0' }}% (30d)</span
-                  >
-                  <span>Strength {{ habit.adherence.habitStrength | number: '1.0-0' }}</span>
-                  <span>Streak {{ habit.adherence.currentStreak }}</span>
+                  @if (habit.cadenceType === 'Unscheduled') {
+                    <span>{{ habit.adherence.weeklyCompletedCount }} this wk</span>
+                    <span>
+                      {{ habit.adherence.totalFullCount + habit.adherence.totalMinimumViableCount }}
+                      total
+                    </span>
+                  } @else {
+                    <span
+                      >{{ habit.adherence.rolling30DayConsistency | number: '1.0-0' }}% (30d)</span
+                    >
+                    <span>Strength {{ habit.adherence.habitStrength | number: '1.0-0' }}</span>
+                    <span>Streak {{ habit.adherence.currentStreak }}</span>
+                  }
                 </div>
                 @if ((habit.participantStatuses?.length ?? 0) > 1) {
                   <div class="participants-strip" data-testid="workspace-habit-participants">

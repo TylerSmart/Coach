@@ -19,23 +19,6 @@ public sealed class TodayController(ITodayService todayService) : CoachApiContro
             Ok(await todayService.GetTodayPlanAsync(CurrentUserId, date, cancellationToken))
         );
 
-    [HttpPut("check-in")]
-    [ProducesResponseType(typeof(DailyCheckInDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-    public Task<IActionResult> UpsertCheckIn(
-        [FromBody] UpsertDailyCheckInRequest request,
-        CancellationToken cancellationToken
-    ) =>
-        ExecuteDomainAsync(async () =>
-            Ok(
-                await todayService.UpsertDailyCheckInAsync(
-                    CurrentUserId,
-                    request,
-                    cancellationToken
-                )
-            )
-        );
-
     [HttpGet("sos")]
     [ProducesResponseType(typeof(SosRescueContextDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

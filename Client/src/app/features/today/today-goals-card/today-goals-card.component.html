@@ -1,0 +1,157 @@
+<mat-card class="today-goals-card" data-testid="today-goals-card">
+  <div class="goals-card-head">
+    <div class="goals-head-title">
+      <mat-icon aria-hidden="true">flag</mat-icon>
+      <h2>Active Goals</h2>
+      @if (goals().length > 0) {
+        <span class="count-pill">{{ goals().length }}</span>
+      }
+    </div>
+    <div class="goals-head-actions">
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn"
+        aria-label="New goal"
+        matTooltip="New goal"
+        data-testid="today-new-goal-btn"
+        (click)="createGoal.emit()"
+      >
+        <mat-icon>add</mat-icon>
+      </button>
+      <a mat-button routerLink="/goals">All Goals</a>
+    </div>
+  </div>
+
+  @if (goals().length === 0) {
+    <div class="goals-empty">
+      <p>Keep your long-term targets in sight every day alongside your habits.</p>
+      <button mat-stroked-button type="button" (click)="createGoal.emit()">
+        <mat-icon>add</mat-icon>
+        <span>Create Goal</span>
+      </button>
+    </div>
+  } @else {
+    <div class="goals-list">
+      @for (goal of goals(); track goal.id) {
+        <div class="goal-item" [attr.data-testid]="'today-goal-item-' + goal.id">
+          <div class="goal-item-top">
+            <div class="goal-item-title-wrap">
+              <strong class="goal-item-title">{{ goal.title }}</strong>
+              <div class="goal-pills">
+                @if (goal.lifeAreaName) {
+                  <span class="goal-chip">
+                    <mat-icon aria-hidden="true">{{ goal.lifeAreaIcon || 'category' }}</mat-icon>
+                    <span>{{ goal.lifeAreaName }}</span>
+                  </span>
+                }
+                @if (shareBadge(goal); as badge) {
+                  <span class="goal-chip shared-chip">
+                    <mat-icon aria-hidden="true">group</mat-icon>
+                    <span>{{ badge }}</span>
+                  </span>
+                }
+              </div>
+            </div>
+            @if ((goal.accessRole ?? 'Owner') !== 'Viewer') {
+              <button
+                mat-icon-button
+                type="button"
+                class="compact-icon-btn"
+                [attr.aria-label]="'Edit goal ' + goal.title"
+                (click)="editGoal.emit(goal)"
+              >
+                <mat-icon>edit</mat-icon>
+              </button>
+            }
+          </div>
+
+          @if (goal.whyStatement) {
+            <p class="goal-why">{{ goal.whyStatement }}</p>
+          }
+
+          <div class="goal-progress-row">
+            <mat-progress-bar
+              mode="determinate"
+              [value]="goal.progressPercent"
+              [attr.aria-label]="goal.title + ' progress'"
+            />
+            <span class="goal-pct">{{ goal.progressPercent | number: '1.0-0' }}%</span>
+          </div>
+
+          <div class="goal-meta-row">
+            @if (goal.targetValue !== null && goal.targetValue !== undefined) {
+              <div class="goal-numeric-wrap">
+                <span class="goal-numeric-text">
+                  {{ goal.currentValue ?? 0 | number: '1.0-2' }} /
+                  {{ goal.targetValue | number: '1.0-2' }} {{ goal.targetUnit }}
+                </span>
+                @if ((goal.accessRole ?? 'Owner') !== 'Viewer') {
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    class="goal-inc-btn"
+                    [disabled]="busyGoalIds().has(goal.id)"
+                    [attr.data-testid]="'today-goal-inc-' + goal.id"
+                    [attr.aria-label]="'Increment ' + goal.title + ' by 1'"
+                    (click)="incrementGoalValue.emit({ goal, delta: 1 })"
+                  >
+                    +1
+                  </button>
+                }
+              </div>
+            }
+
+            @if (goal.targetDate) {
+              <span class="goal-chip">Target {{ goal.targetDate }}</span>
+            }
+
+            @if (goal.linkedHabits.length > 0) {
+              <span class="goal-chip">{{ goal.linkedHabits.length }} habit(s)</span>
+            }
+
+            @if (goal.totalMilestoneCount > 0) {
+              <button
+                type="button"
+                class="milestones-toggle-btn"
+                [attr.aria-expanded]="isExpanded(goal.id)"
+                [attr.data-testid]="'today-goal-ms-toggle-' + goal.id"
+                (click)="toggleExpanded(goal.id)"
+              >
+                <mat-icon aria-hidden="true">{{
+                  isExpanded(goal.id) ? 'expand_less' : 'expand_more'
+                }}</mat-icon>
+                <span
+                  >{{ goal.completedMilestoneCount }}/{{
+                    goal.totalMilestoneCount
+                  }}
+                  milestones</span
+                >
+              </button>
+            }
+          </div>
+
+          @if (isExpanded(goal.id) && goal.milestones.length > 0) {
+            <div class="goal-milestones-drawer">
+              @for (m of goal.milestones; track m.id) {
+                <div class="goal-ms-row">
+                  <mat-checkbox
+                    [checked]="m.isCompleted"
+                    [disabled]="(goal.accessRole ?? 'Owner') === 'Viewer'"
+                    [attr.data-testid]="'today-goal-ms-checkbox-' + m.id"
+                    (change)="toggleMilestone.emit(m)"
+                  >
+                    <span class="ms-text" [class.ms-done]="m.isCompleted">{{ m.title }}</span>
+                  </mat-checkbox>
+                  @if (m.dueDate) {
+                    <span class="ms-due">{{ m.dueDate }}</span>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+</mat-card>

@@ -99,7 +99,13 @@ public sealed record HabitDto(
     bool IsShared = false,
     int SharedMemberCount = 0,
     IReadOnlyList<SharedMemberDto>? SharedMembers = null,
-    IReadOnlyList<HabitParticipantStatusDto>? ParticipantStatuses = null
+    IReadOnlyList<HabitParticipantStatusDto>? ParticipantStatuses = null,
+    int? RecurrenceInterval = null,
+    int? RecurrenceDayOfMonth = null,
+    int? RecurrenceMonthOfYear = null,
+    RecurrenceMonthlyPattern? RecurrenceMonthlyPattern = null,
+    RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
 );
 
 public sealed record UpsertHabitRequest(
@@ -111,9 +117,9 @@ public sealed record UpsertHabitRequest(
     [Range(0, 1000)] int? RoutineOrder = null,
     [MaxLength(1500)] string? Description = null,
     HabitCadenceType CadenceType = HabitCadenceType.Daily,
-    [Range(1, 127)] int? WeekdaysMask = CoachWeekdayMask.AllDays,
+    [Range(0, 127)] int? WeekdaysMask = CoachWeekdayMask.AllDays,
     [Range(1, 7)] int? TimesPerWeekTarget = null,
-    [Range(2, 90)] int? EveryNDaysInterval = null,
+    [Range(2, 365)] int? EveryNDaysInterval = null,
     DateOnly? StartDate = null,
     [Range(0, 1000000)] decimal? TargetValue = null,
     [MaxLength(40)] string? TargetUnit = null,
@@ -141,7 +147,13 @@ public sealed record UpsertHabitRequest(
     IReadOnlyList<string>? ConflictCalendarIds = null,
     CalendarReminderMode? CalendarReminderMode = null,
     [Range(0, 40320)] int? CalendarReminderMinutes = null,
-    HabitSharingMode? SharingMode = null
+    HabitSharingMode? SharingMode = null,
+    [Range(1, 365)] int? RecurrenceInterval = null,
+    [Range(1, 31)] int? RecurrenceDayOfMonth = null,
+    [Range(1, 12)] int? RecurrenceMonthOfYear = null,
+    RecurrenceMonthlyPattern? RecurrenceMonthlyPattern = null,
+    RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
 );
 
 public sealed record RecordHabitLogRequest(

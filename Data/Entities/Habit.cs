@@ -33,6 +33,18 @@ public sealed class Habit : IAuditable
 
     public int? EveryNDaysInterval { get; set; }
 
+    public int? RecurrenceInterval { get; set; }
+
+    public int? RecurrenceDayOfMonth { get; set; }
+
+    public int? RecurrenceMonthOfYear { get; set; }
+
+    public RecurrenceMonthlyPattern? RecurrenceMonthlyPattern { get; set; }
+
+    public RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal { get; set; }
+
+    public RecurrenceMonthlyDayType? RecurrenceMonthlyDayType { get; set; }
+
     public DateOnly StartDate { get; set; }
 
     public decimal? TargetValue { get; set; }

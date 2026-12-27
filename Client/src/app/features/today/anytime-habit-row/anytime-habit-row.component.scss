@@ -1,0 +1,134 @@
+:host {
+  display: block;
+}
+
+.anytime-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.75rem;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+
+  &.is-checked {
+    border-color: color-mix(in srgb, var(--app-success) 50%, var(--mat-sys-outline-variant));
+    background: color-mix(in srgb, var(--app-success-container) 24%, var(--mat-sys-surface));
+  }
+}
+
+.row-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.anytime-title {
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+
+  &.checked-title {
+    text-decoration: line-through;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.row-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.12rem 0.48rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: var(--mat-sys-surface-container);
+  color: var(--mat-sys-on-surface-variant);
+  max-width: 170px;
+
+  mat-icon {
+    font-size: 13px;
+    width: 13px;
+    height: 13px;
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &.shared-pill {
+    background: var(--mat-sys-primary-container);
+    color: var(--mat-sys-on-primary-container);
+  }
+}
+
+.row-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.quant-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.quant-val {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.compact-inc-btn {
+  min-height: 28px;
+  min-width: 0;
+  padding: 0 0.5rem;
+  font-size: 0.74rem;
+}
+
+.count-meta {
+  font-size: 0.75rem;
+  color: var(--mat-sys-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.compact-icon-btn {
+  width: 32px;
+  height: 32px;
+  line-height: 32px;
+}
+
+@media (max-width: 480px) {
+  .anytime-row {
+    gap: 0.35rem;
+    padding: 0.4rem 0.5rem;
+  }
+
+  .row-right {
+    width: 100%;
+    justify-content: space-between;
+    padding-left: 2.35rem;
+  }
+}

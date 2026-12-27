@@ -11,7 +11,6 @@ import {
   CoachProposalStatus,
   GoalArchitectRequest,
   RespondToProposalResultDto,
-  RitualBriefingResponseDto,
   ScheduleAdviceResponseDto,
   SendCoachMessageResponseDto,
   SosPepTalkResponseDto,
@@ -108,16 +107,6 @@ export class CoachAiService {
     return this.http.post<SosPepTalkResponseDto>(apiUrl('/coach/sos-pep-talk'), {
       habitId: habitId ?? null,
       currentUrgeNote: currentUrgeNote ?? null,
-    });
-  }
-
-  getRitualBriefing(
-    period: 'Morning' | 'Evening',
-    localDate?: string | null,
-  ): Observable<RitualBriefingResponseDto> {
-    return this.http.post<RitualBriefingResponseDto>(apiUrl('/coach/ritual-briefing'), {
-      period,
-      localDate: localDate ?? null,
     });
   }
 }

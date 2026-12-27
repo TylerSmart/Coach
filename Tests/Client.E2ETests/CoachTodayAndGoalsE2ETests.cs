@@ -154,6 +154,72 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await habitDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(habitDialog).Not.ToBeVisibleAsync();
 
+        // Create an Unscheduled (Daily checkbox) habit
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Take Vitamins");
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Unscheduled (Daily checkbox)" })
+            .ClickAsync();
+        await Expect(habitDialog.GetByTestId("habit-cadence-preview"))
+            .ToContainTextAsync("Optional daily checkbox");
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        // Create enhanced recurrence habits: Every 2 weeks, Monthly on the 21st, Monthly on the 2nd Friday
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Biweekly Laundry");
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Every N Weeks" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-recurrence-interval-input").FillAsync("2");
+        await Expect(habitDialog.GetByTestId("habit-cadence-preview"))
+            .ToContainTextAsync("Every 2 weeks");
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Pay Monthly Bill");
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Monthly" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-day-of-month-input").FillAsync("21");
+        await Expect(habitDialog.GetByTestId("habit-cadence-preview"))
+            .ToContainTextAsync("Monthly on the 21st");
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        await Page.GetByTestId("create-habit-btn").ClickAsync();
+        await Expect(habitDialog).ToBeVisibleAsync();
+        await habitDialog.Locator("input[formcontrolname='title']").FillAsync("Budget Review");
+        await habitDialog.Locator(".mat-step-header", new() { HasText = "Cadence" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-cadence-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Monthly" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-monthly-pattern-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Weekday of month" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-monthly-ordinal-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Second" }).ClickAsync();
+        await habitDialog.GetByTestId("habit-monthly-day-type-select").ClickAsync();
+        await Page.Locator("mat-option", new() { HasText = "Friday" }).ClickAsync();
+        await Expect(habitDialog.GetByTestId("habit-cadence-preview"))
+            .ToContainTextAsync("Monthly on the 2nd Friday");
+        await habitDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(habitDialog).Not.ToBeVisibleAsync();
+
+        // Verify formatted cadence badges appear on Habits tab
+        await Page.Locator(".mat-mdc-tab", new() { HasText = "Habits" }).ClickAsync();
+        await Expect(Page.Locator("mat-card.item-card", new() { HasText = "Biweekly Laundry" }))
+            .ToContainTextAsync("Every 2 weeks");
+        await Expect(Page.Locator("mat-card.item-card", new() { HasText = "Pay Monthly Bill" }))
+            .ToContainTextAsync("Monthly on the 21st");
+        await Expect(Page.Locator("mat-card.item-card", new() { HasText = "Budget Review" }))
+            .ToContainTextAsync("Monthly on the 2nd Friday");
+        await Expect(Page.Locator("mat-card.item-card", new() { HasText = "Take Vitamins" }))
+            .ToContainTextAsync("Unscheduled");
+
         // Capture /goals in Light mode (Desktop)
         await CaptureVisualQaAsync("02-goals-desktop-light");
 
@@ -265,25 +331,34 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await Expect(slipDialog).Not.ToBeVisibleAsync();
         await Expect(caffeineCard.Locator(".status-pill")).ToContainTextAsync("Slipped");
 
-        // d) Save Morning Intention + Pulses and verify persistence after reload
-        await Page.Locator("textarea[placeholder*='Set a clear']")
-            .FillAsync("Protect deep focus block before noon");
-        await Page.Locator("div[aria-label='Morning energy level'] button", new() { HasText = "4" })
-            .ClickAsync();
-        await Page.Locator("div[aria-label='Morning mood level'] button", new() { HasText = "5" })
-            .ClickAsync();
-        await Page.Locator("button", new() { HasText = "Save Morning Plan" }).ClickAsync();
-        await Expect(
-                Page.Locator(
-                    ".mat-mdc-snack-bar-container",
-                    new() { HasText = "Morning plan saved" }
-                )
-            )
-            .ToBeVisibleAsync();
+        // d) Verify Morning Plan and Evening Reflection cards are removed
+        await Expect(Page.Locator("body")).Not.ToContainTextAsync("Morning Plan");
+        await Expect(Page.Locator("body")).Not.ToContainTextAsync("Evening Reflection");
+
+        // e) Verify Active Goals card on Today shows the goal, increments numeric progress, and persists across reload
+        var todayGoalsCard = Page.GetByTestId("today-goals-card");
+        await Expect(todayGoalsCard).ToBeVisibleAsync();
+        await Expect(todayGoalsCard).ToContainTextAsync("Run Half Marathon Comfortably");
+        var goalIncBtn = todayGoalsCard.Locator("button", new() { HasText = "+1" }).First;
+        await goalIncBtn.ClickAsync();
+        await Expect(todayGoalsCard).ToContainTextAsync("1 / 100 miles");
+
+        // f) Verify Unscheduled Anytime Habits checkbox persists across reload and can be unchecked
+        var anytimeCard = Page.GetByTestId("today-anytime-habits-card");
+        await Expect(anytimeCard).ToBeVisibleAsync();
+        await Expect(anytimeCard).ToContainTextAsync("Take Vitamins");
+        var vitaminCheckbox = anytimeCard.Locator("mat-checkbox input[type='checkbox']").First;
+        await vitaminCheckbox.CheckAsync(new() { Force = true });
+        await Expect(anytimeCard).ToContainTextAsync("1/1 done");
 
         await Page.ReloadAsync();
-        await Expect(Page.Locator("textarea[placeholder*='Set a clear']"))
-            .ToHaveValueAsync("Protect deep focus block before noon");
+        await Expect(Page.GetByTestId("today-goals-card")).ToContainTextAsync("1 / 100 miles");
+        await Expect(Page.GetByTestId("today-anytime-habits-card")).ToContainTextAsync("1/1 done");
+
+        await Page.GetByTestId("today-anytime-habits-card")
+            .Locator("mat-checkbox input[type='checkbox']")
+            .First.UncheckAsync(new() { Force = true });
+        await Expect(Page.GetByTestId("today-anytime-habits-card")).ToContainTextAsync("0/1 done");
 
         // e) Open Focus Timer dialog from habit card menu, start countdown, verify top-bar pill and screenshot
         var timerHabitCard = Page.Locator(

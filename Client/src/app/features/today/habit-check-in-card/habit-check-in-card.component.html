@@ -164,18 +164,25 @@
   </div>
 
   <div class="card-stats">
-    <span class="stat-chip" matTooltip="Rolling 30-day consistency">
-      <mat-icon aria-hidden="true">percent</mat-icon>
-      {{ habit().adherence.rolling30DayConsistency | number: '1.0-0' }}% (30d)
-    </span>
-    <span class="stat-chip" matTooltip="Habit strength (0-100)">
-      <mat-icon aria-hidden="true">fitness_center</mat-icon>
-      Strength {{ habit().adherence.habitStrength | number: '1.0-0' }}
-    </span>
-    <span class="stat-chip" matTooltip="Current active streak">
-      <mat-icon aria-hidden="true">local_fire_department</mat-icon>
-      {{ habit().adherence.currentStreak }}{{ habit().cadenceType === 'TimesPerWeek' ? 'w' : 'd' }}
-    </span>
+    @if (habit().cadenceType === 'Unscheduled') {
+      <span class="stat-chip">
+        <mat-icon aria-hidden="true">check_box</mat-icon>
+        Unscheduled · {{ habit().adherence.weeklyCompletedCount }} this wk
+      </span>
+    } @else {
+      <span class="stat-chip" matTooltip="Rolling 30-day consistency">
+        <mat-icon aria-hidden="true">percent</mat-icon>
+        {{ habit().adherence.rolling30DayConsistency | number: '1.0-0' }}% (30d)
+      </span>
+      <span class="stat-chip" matTooltip="Habit strength (0-100)">
+        <mat-icon aria-hidden="true">fitness_center</mat-icon>
+        Strength {{ habit().adherence.habitStrength | number: '1.0-0' }}
+      </span>
+      <span class="stat-chip" matTooltip="Current active streak">
+        <mat-icon aria-hidden="true">local_fire_department</mat-icon>
+        {{ habit().adherence.currentStreak }}{{ streakUnit() }}
+      </span>
+    }
   </div>
 
   @if ((habit().participantStatuses?.length ?? 0) > 1) {

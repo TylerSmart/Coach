@@ -26,14 +26,6 @@ public sealed class UserCoachPreferences : IAuditable
 
     public string? PersonalContextNote { get; set; }
 
-    public string MorningRitualTimeLocal { get; set; } = "07:30";
-
-    public string EveningRitualTimeLocal { get; set; } = "20:30";
-
-    public bool EnableMorningPush { get; set; } = true;
-
-    public bool EnableEveningPush { get; set; } = true;
-
     public bool EnableAtRiskNudgePush { get; set; } = true;
 
     public bool EnableCalendarConflictPush { get; set; } = true;

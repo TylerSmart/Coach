@@ -3,12 +3,10 @@ import { Service, inject } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
 import {
-  DailyCheckInDto,
   OfflineSyncBatchRequest,
   OfflineSyncBatchResponse,
   SosRescueContextDto,
   TodayPlanDto,
-  UpsertDailyCheckInRequest,
 } from '../../models/coach.models';
 
 @Service()
@@ -27,10 +25,6 @@ export class TodayService {
       params = params.set('date', date);
     }
     return this.http.get<TodayPlanDto>(apiUrl('/today'), { params });
-  }
-
-  upsertCheckIn(request: UpsertDailyCheckInRequest): Observable<DailyCheckInDto> {
-    return this.http.put<DailyCheckInDto>(apiUrl('/today/check-in'), request);
   }
 
   getSosContext(habitId?: string): Observable<SosRescueContextDto> {

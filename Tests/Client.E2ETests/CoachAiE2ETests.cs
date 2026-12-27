@@ -12,11 +12,8 @@ public sealed class CoachAiE2ETests : E2ETestBase
         await Page.SetViewportSizeAsync(1280, 800);
         await RegisterAndLoginAsync();
 
-        // 1. Seed a habit via Goals workspace and generate Morning Coach Briefing + SOS Pep Talk on Today Hub
+        // 1. Seed a habit via Goals workspace and test SOS Pep Talk on Today Hub
         await CreateHabitViaGoalsAsync("Deep Work Anchor");
-
-        await Page.Locator("button", new() { HasText = "Coach Briefing" }).First.ClickAsync();
-        await Expect(Page.GetByTestId("morning-ai-briefing")).ToBeVisibleAsync();
 
         // SOS Pep Talk fallback check
         await Page.GetByTestId("today-sos-btn").ClickAsync();

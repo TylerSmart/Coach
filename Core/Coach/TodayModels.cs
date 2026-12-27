@@ -2,31 +2,6 @@ using System.ComponentModel.DataAnnotations;
 
 namespace App.Core.Coach;
 
-public sealed record DailyCheckInDto(
-    Guid? Id,
-    DateOnly LocalDate,
-    string? MorningIntention,
-    int? MorningEnergyPulse,
-    int? MorningMoodPulse,
-    string? EveningReflection,
-    int? EveningEnergyPulse,
-    int? EveningMoodPulse,
-    string? AiMorningBriefing,
-    string? AiEveningBriefing,
-    DateTimeOffset? ModifiedAt
-);
-
-public sealed record UpsertDailyCheckInRequest(
-    DateOnly? LocalDate = null,
-    [MaxLength(1500)] string? MorningIntention = null,
-    [Range(1, 5)] int? MorningEnergyPulse = null,
-    [Range(1, 5)] int? MorningMoodPulse = null,
-    [MaxLength(2000)] string? EveningReflection = null,
-    [Range(1, 5)] int? EveningEnergyPulse = null,
-    [Range(1, 5)] int? EveningMoodPulse = null,
-    [MaxLength(128)] string? ClientMutationId = null
-);
-
 public sealed record TodayMilestoneItemDto(
     Guid MilestoneId,
     Guid GoalId,
@@ -59,19 +34,22 @@ public sealed record TodaySummaryCountsDto(
     int SlippedToday,
     int RemainingToday,
     int NeverMissTwiceCount,
-    double AverageConsistency30Day
+    double AverageConsistency30Day,
+    int TotalAnytimeHabits = 0,
+    int CompletedAnytimeToday = 0
 );
 
 public sealed record TodayPlanDto(
     DateOnly LocalDate,
     string TimeZoneId,
-    DailyCheckInDto CheckIn,
     TodaySummaryCountsDto Summary,
     IReadOnlyList<HabitDto> NeverMissTwiceHabits,
     IReadOnlyList<TodayRoutineGroupDto> Routines,
     IReadOnlyList<HabitDto> StandaloneHabits,
+    IReadOnlyList<HabitDto> AnytimeHabits,
     IReadOnlyList<HabitDto> UnscheduledActiveHabits,
     IReadOnlyList<TodayMilestoneItemDto> DueMilestones,
+    IReadOnlyList<GoalDto> ActiveGoals,
     IReadOnlyList<HabitDto>? FollowingHabits = null
 );
 
@@ -96,8 +74,7 @@ public sealed record OfflineCheckInMutationRequest(
     [Required, MaxLength(128)] string ClientMutationId,
     [Required, MaxLength(40)] string MutationType,
     Guid? HabitId = null,
-    RecordHabitLogRequest? HabitLog = null,
-    UpsertDailyCheckInRequest? DailyCheckIn = null
+    RecordHabitLogRequest? HabitLog = null
 );
 
 public sealed record OfflineSyncBatchRequest(
@@ -118,12 +95,6 @@ public interface ITodayService
     Task<TodayPlanDto> GetTodayPlanAsync(
         Guid userId,
         DateOnly? localDate = null,
-        CancellationToken cancellationToken = default
-    );
-
-    Task<DailyCheckInDto> UpsertDailyCheckInAsync(
-        Guid userId,
-        UpsertDailyCheckInRequest request,
         CancellationToken cancellationToken = default
     );
 

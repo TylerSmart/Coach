@@ -32,7 +32,7 @@ public sealed class CoachMcpTools(
         OpenWorld = false
     )]
     [Description(
-        "Get today's Coach plan including daily check-in, summary counts, Never-Miss-Twice habits, routines, standalone habits, and due milestones."
+        "Get today's Coach plan including active goals, summary counts, Never-Miss-Twice habits, routines, scheduled habits, anytime checkbox habits, and due milestones."
     )]
     public Task<CallToolResult> GetTodayPlanAsync(
         [Description("Optional local date in yyyy-MM-dd format (defaults to user's today)")]
@@ -98,13 +98,30 @@ public sealed class CoachMcpTools(
         [Description("Existing habit ID to update (omit to create new)")] Guid? habitId = null,
         [Description("Optional goal ID to link this habit to")] Guid? goalId = null,
         [Description("Optional life area ID")] Guid? lifeAreaId = null,
-        [Description("Cadence: Daily, SpecificWeekdays, TimesPerWeek, or EveryNDays")]
+        [Description(
+            "Cadence: Unscheduled, Daily, SpecificWeekdays, EveryNWeeks, TimesPerWeek, EveryNDays, Monthly, or Yearly"
+        )]
             HabitCadenceType cadenceType = HabitCadenceType.Daily,
         [Description("Weekday bitmask (Mon=1..Sun=64, default 127)")] int? weekdaysMask = null,
         [Description("Times per week target (1-7) for TimesPerWeek cadence")]
             int? timesPerWeekTarget = null,
-        [Description("Interval in days (>=2) for EveryNDays cadence")]
+        [Description("Interval in days (2-365) for EveryNDays cadence")]
             int? everyNDaysInterval = null,
+        [Description(
+            "Interval for EveryNWeeks (1-52), Monthly (1-24), or Yearly (1-10) recurrence"
+        )]
+            int? recurrenceInterval = null,
+        [Description("Day of month (1-31) for Monthly/Yearly DayOfMonth pattern")]
+            int? recurrenceDayOfMonth = null,
+        [Description("Month of year (1-12) for Yearly cadence")] int? recurrenceMonthOfYear = null,
+        [Description("Monthly/Yearly pattern: DayOfMonth, OrdinalWeekday, or LastDayOfMonth")]
+            RecurrenceMonthlyPattern? recurrenceMonthlyPattern = null,
+        [Description("Ordinal for OrdinalWeekday pattern: First, Second, Third, Fourth, or Last")]
+            RecurrenceMonthlyOrdinal? recurrenceMonthlyOrdinal = null,
+        [Description(
+            "Day type for OrdinalWeekday pattern: Sunday..Saturday, Weekday, or WeekendDay"
+        )]
+            RecurrenceMonthlyDayType? recurrenceMonthlyDayType = null,
         [Description("Numeric target value for Quantitative habits")] decimal? targetValue = null,
         [Description("Unit label (e.g. minutes, pages, glasses)")] string? targetUnit = null,
         [Description("Fallback Minimum Viable version title for hard days")]
@@ -171,7 +188,13 @@ public sealed class CoachMcpTools(
                     PreferredWindows: preferredWindows,
                     CalendarReminderMode: resolvedHabitReminderMode,
                     CalendarReminderMinutes: calendarReminderMinutes,
-                    SharingMode: sharingMode
+                    SharingMode: sharingMode,
+                    RecurrenceInterval: recurrenceInterval,
+                    RecurrenceDayOfMonth: recurrenceDayOfMonth,
+                    RecurrenceMonthOfYear: recurrenceMonthOfYear,
+                    RecurrenceMonthlyPattern: recurrenceMonthlyPattern,
+                    RecurrenceMonthlyOrdinal: recurrenceMonthlyOrdinal,
+                    RecurrenceMonthlyDayType: recurrenceMonthlyDayType
                 );
 
                 if (habitId.HasValue)
@@ -483,46 +506,6 @@ public sealed class CoachMcpTools(
         );
 
     [McpServerTool(
-        Name = "record_daily_checkin",
-        ReadOnly = false,
-        Destructive = false,
-        Idempotent = true,
-        OpenWorld = false
-    )]
-    [Description(
-        "Record morning intention, evening reflection, and optional energy/mood pulse (1-5)."
-    )]
-    public Task<CallToolResult> RecordDailyCheckInAsync(
-        [Description("Optional local date yyyy-MM-dd (defaults to user's today)")]
-            string? localDate = null,
-        [Description("Morning intention text")] string? morningIntention = null,
-        [Description("Morning energy pulse 1-5")] int? morningEnergyPulse = null,
-        [Description("Morning mood pulse 1-5")] int? morningMoodPulse = null,
-        [Description("Evening reflection text")] string? eveningReflection = null,
-        [Description("Evening energy pulse 1-5")] int? eveningEnergyPulse = null,
-        [Description("Evening mood pulse 1-5")] int? eveningMoodPulse = null,
-        ClaimsPrincipal? user = null,
-        CancellationToken cancellationToken = default
-    ) =>
-        McpToolResultHelper.ExecuteAsync(
-            user,
-            async () =>
-                await todayService.UpsertDailyCheckInAsync(
-                    CurrentUserId,
-                    new UpsertDailyCheckInRequest(
-                        LocalDate: ParseOptionalDate(localDate, nameof(localDate)),
-                        MorningIntention: morningIntention,
-                        MorningEnergyPulse: morningEnergyPulse,
-                        MorningMoodPulse: morningMoodPulse,
-                        EveningReflection: eveningReflection,
-                        EveningEnergyPulse: eveningEnergyPulse,
-                        EveningMoodPulse: eveningMoodPulse
-                    ),
-                    cancellationToken
-                )
-        );
-
-    [McpServerTool(
         Name = "list_schedule_conflicts",
         ReadOnly = true,
         Destructive = false,
@@ -684,7 +667,7 @@ public sealed class CoachMcpTools(
         OpenWorld = false
     )]
     [Description(
-        "Get habit adherence overview, consistency heatmap, Habit Strength trends, slip friction breakdown, energy correlation, and goal timelines."
+        "Get habit adherence overview, consistency heatmap, Habit Strength trends, slip friction breakdown, and goal timelines."
     )]
     public Task<CallToolResult> GetHabitAnalyticsAsync(
         [Description("Window length in days (7-365, default 90)")] int days = 90,

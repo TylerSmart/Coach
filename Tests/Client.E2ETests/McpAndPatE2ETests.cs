@@ -66,7 +66,7 @@ public sealed class McpAndPatE2ETests : E2ETestBase
         Assert.Contains("get_goals", toolNames);
         Assert.Contains("create_or_update_goal", toolNames);
         Assert.Contains("complete_milestone", toolNames);
-        Assert.Contains("record_daily_checkin", toolNames);
+        Assert.DoesNotContain("record_daily_checkin", toolNames);
 
         var habitTitle = $"MCP Habit {Guid.NewGuid():N}"[..20];
         var createResult = await mcpClient.CallToolAsync(

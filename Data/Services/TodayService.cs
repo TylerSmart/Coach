@@ -10,7 +10,7 @@ public sealed class TodayService(
     ICoachPreferencesService preferencesService,
     ILifeAreaService lifeAreaService,
     IHabitService habitService,
-    ICoachRealtimeNotifier realtimeNotifier
+    IGoalService goalService
 ) : ITodayService
 {
     public async Task<TodayPlanDto> GetTodayPlanAsync(
@@ -30,19 +30,19 @@ public sealed class TodayService(
             cancellationToken: cancellationToken
         );
 
+        var activeGoals = await goalService.GetGoalsAsync(
+            userId,
+            status: GoalStatus.Active,
+            includeArchived: false,
+            cancellationToken: cancellationToken
+        );
+
         var routineStacks = await dbContext
             .RoutineStacks.AsNoTracking()
             .Where(r => r.UserId == userId && !r.IsArchived)
             .OrderBy(r => r.SortOrder)
             .ThenBy(r => r.Name)
             .ToListAsync(cancellationToken);
-
-        var checkInEntity = await dbContext
-            .DailyCheckIns.AsNoTracking()
-            .FirstOrDefaultAsync(
-                c => c.UserId == userId && c.LocalDate == targetDate,
-                cancellationToken
-            );
 
         var dueMilestones = await dbContext
             .GoalMilestones.AsNoTracking()
@@ -78,10 +78,21 @@ public sealed class TodayService(
         var actionableHabits = habits.Where(h => h.AccessRole != ShareAccessRole.Viewer).ToList();
         var followingHabits = habits.Where(h => h.AccessRole == ShareAccessRole.Viewer).ToList();
 
-        var scheduledHabits = actionableHabits
+        var anytimeHabits = actionableHabits
+            .Where(h =>
+                h.CadenceType == HabitCadenceType.Unscheduled
+                && (h.StartDate <= targetDate || h.Adherence.TodayLog is not null)
+            )
+            .ToList();
+
+        var scheduledPool = actionableHabits
+            .Where(h => h.CadenceType != HabitCadenceType.Unscheduled)
+            .ToList();
+
+        var scheduledHabits = scheduledPool
             .Where(h => h.Adherence.IsScheduledToday || h.Adherence.TodayLog is not null)
             .ToList();
-        var unscheduledActiveHabits = actionableHabits
+        var unscheduledActiveHabits = scheduledPool
             .Where(h => !h.Adherence.IsScheduledToday && h.Adherence.TodayLog is null)
             .ToList();
 
@@ -117,7 +128,7 @@ public sealed class TodayService(
             .ToList();
 
         var standaloneHabits = scheduledHabits.Where(h => !h.RoutineStackId.HasValue).ToList();
-        var neverMissTwice = actionableHabits
+        var neverMissTwice = scheduledPool
             .Where(h => h.Adherence.IsNeverMissTwiceActive)
             .OrderByDescending(h => h.Adherence.HabitStrength)
             .ToList();
@@ -136,30 +147,17 @@ public sealed class TodayService(
         );
         var remaining = scheduledHabits.Count(h => h.Adherence.TodayLog is null);
         var avgConsistency =
-            actionableHabits.Count == 0
+            scheduledPool.Count == 0
                 ? 0.0
-                : Math.Round(actionableHabits.Average(h => h.Adherence.Rolling30DayConsistency), 1);
+                : Math.Round(scheduledPool.Average(h => h.Adherence.Rolling30DayConsistency), 1);
 
-        var checkInDto = checkInEntity is null
-            ? new DailyCheckInDto(
-                null,
-                targetDate,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
-            )
-            : MapCheckInDto(checkInEntity);
+        var completedAnytime = anytimeHabits.Count(h =>
+            h.Adherence.TodayLog?.Status is HabitLogStatus.Full or HabitLogStatus.MinimumViable
+        );
 
         return new TodayPlanDto(
             targetDate,
             prefs.TimeZoneId,
-            checkInDto,
             new TodaySummaryCountsDto(
                 scheduledHabits.Count,
                 completedFull,
@@ -168,114 +166,19 @@ public sealed class TodayService(
                 slipped,
                 remaining,
                 neverMissTwice.Count,
-                avgConsistency
+                avgConsistency,
+                anytimeHabits.Count,
+                completedAnytime
             ),
             neverMissTwice,
             routines,
             standaloneHabits,
+            anytimeHabits,
             unscheduledActiveHabits,
             dueMilestones,
+            activeGoals,
             followingHabits
         );
-    }
-
-    public async Task<DailyCheckInDto> UpsertDailyCheckInAsync(
-        Guid userId,
-        UpsertDailyCheckInRequest request,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var localDate =
-            request.LocalDate
-            ?? await preferencesService.GetUserLocalDateAsync(
-                userId,
-                cancellationToken: cancellationToken
-            );
-
-        var mutationId = string.IsNullOrWhiteSpace(request.ClientMutationId)
-            ? null
-            : request.ClientMutationId.Trim();
-
-        if (mutationId is not null)
-        {
-            var existingByMutation = await dbContext
-                .DailyCheckIns.AsNoTracking()
-                .FirstOrDefaultAsync(
-                    c => c.UserId == userId && c.ClientMutationId == mutationId,
-                    cancellationToken
-                );
-            if (existingByMutation is not null)
-            {
-                return MapCheckInDto(existingByMutation);
-            }
-        }
-
-        var entity = await dbContext.DailyCheckIns.FirstOrDefaultAsync(
-            c => c.UserId == userId && c.LocalDate == localDate,
-            cancellationToken
-        );
-
-        var isNew = entity is null;
-        entity ??= new DailyCheckIn
-        {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            LocalDate = localDate,
-        };
-
-        if (request.MorningIntention is not null)
-        {
-            entity.MorningIntention = string.IsNullOrWhiteSpace(request.MorningIntention)
-                ? null
-                : request.MorningIntention.Trim();
-        }
-
-        if (request.MorningEnergyPulse.HasValue)
-        {
-            entity.MorningEnergyPulse = request.MorningEnergyPulse.Value;
-        }
-
-        if (request.MorningMoodPulse.HasValue)
-        {
-            entity.MorningMoodPulse = request.MorningMoodPulse.Value;
-        }
-
-        if (request.EveningReflection is not null)
-        {
-            entity.EveningReflection = string.IsNullOrWhiteSpace(request.EveningReflection)
-                ? null
-                : request.EveningReflection.Trim();
-        }
-
-        if (request.EveningEnergyPulse.HasValue)
-        {
-            entity.EveningEnergyPulse = request.EveningEnergyPulse.Value;
-        }
-
-        if (request.EveningMoodPulse.HasValue)
-        {
-            entity.EveningMoodPulse = request.EveningMoodPulse.Value;
-        }
-
-        entity.ClientMutationId = mutationId;
-
-        if (isNew)
-        {
-            dbContext.DailyCheckIns.Add(entity);
-        }
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
-            CoachRealtimeEvents.CheckInUpdated,
-            new { localDate },
-            cancellationToken
-        );
-
-        return MapCheckInDto(entity);
     }
 
     public async Task<SosRescueContextDto> GetSosRescueContextAsync(
@@ -405,47 +308,6 @@ public sealed class TodayService(
                         new OfflineSyncResultItemDto(mutationId, true, alreadyExists, null)
                     );
                 }
-                else if (
-                    string.Equals(
-                        mutation.MutationType,
-                        "DailyCheckIn",
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                )
-                {
-                    if (mutation.DailyCheckIn is null)
-                    {
-                        results.Add(
-                            new OfflineSyncResultItemDto(
-                                mutationId,
-                                false,
-                                false,
-                                "DailyCheckIn payload is required."
-                            )
-                        );
-                        continue;
-                    }
-
-                    var alreadyExists = await dbContext
-                        .DailyCheckIns.AsNoTracking()
-                        .AnyAsync(
-                            c => c.UserId == userId && c.ClientMutationId == mutationId,
-                            cancellationToken
-                        );
-
-                    await UpsertDailyCheckInAsync(
-                        userId,
-                        mutation.DailyCheckIn with
-                        {
-                            ClientMutationId = mutationId,
-                        },
-                        cancellationToken
-                    );
-
-                    results.Add(
-                        new OfflineSyncResultItemDto(mutationId, true, alreadyExists, null)
-                    );
-                }
                 else
                 {
                     results.Add(
@@ -494,19 +356,4 @@ public sealed class TodayService(
             guidance
         );
     }
-
-    private static DailyCheckInDto MapCheckInDto(DailyCheckIn c) =>
-        new(
-            c.Id,
-            c.LocalDate,
-            c.MorningIntention,
-            c.MorningEnergyPulse,
-            c.MorningMoodPulse,
-            c.EveningReflection,
-            c.EveningEnergyPulse,
-            c.EveningMoodPulse,
-            c.AiMorningBriefing,
-            c.AiEveningBriefing,
-            c.ModifiedAt
-        );
 }

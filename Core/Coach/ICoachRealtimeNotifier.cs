@@ -23,7 +23,6 @@ public static class CoachRealtimeEvents
     public const string HabitChanged = "habit.changed";
     public const string GoalChanged = "goal.changed";
     public const string RoutineChanged = "routine.changed";
-    public const string CheckInUpdated = "checkin.updated";
     public const string ScheduleUpdated = "schedule.updated";
     public const string ConflictDetected = "schedule.conflict";
     public const string AiJobUpdated = "ai.job.updated";

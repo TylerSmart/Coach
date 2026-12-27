@@ -157,18 +157,6 @@ public sealed record SosPepTalkResponseDto(
     bool UsedFallback
 );
 
-public sealed record RitualBriefingRequest(
-    [Required, MaxLength(20)] string Period,
-    DateOnly? LocalDate = null
-);
-
-public sealed record RitualBriefingResponseDto(
-    string Period,
-    string Briefing,
-    IReadOnlyList<string> FocusPrompts,
-    bool UsedFallback
-);
-
 public interface ICoachAiService
 {
     Task<CoachAiStatusDto> GetStatusAsync(
@@ -266,12 +254,6 @@ public interface ICoachAiService
     Task<SosPepTalkResponseDto> GetSosPepTalkAsync(
         Guid userId,
         SosPepTalkRequest request,
-        CancellationToken cancellationToken = default
-    );
-
-    Task<RitualBriefingResponseDto> GetRitualBriefingAsync(
-        Guid userId,
-        RitualBriefingRequest request,
         CancellationToken cancellationToken = default
     );
 }

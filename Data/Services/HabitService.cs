@@ -931,35 +931,7 @@ public sealed class HabitService(
             throw new DomainValidationException("Habit title is required.", "Invalid habit");
         }
 
-        if (
-            request.CadenceType == HabitCadenceType.SpecificWeekdays
-            && (request.WeekdaysMask ?? 0) <= 0
-        )
-        {
-            throw new DomainValidationException(
-                "Select at least one weekday for specific-weekday cadence.",
-                "Invalid cadence"
-            );
-        }
-
-        if (
-            request.CadenceType == HabitCadenceType.TimesPerWeek
-            && request.TimesPerWeekTarget is null
-        )
-        {
-            throw new DomainValidationException("Specify times per week (1–7).", "Invalid cadence");
-        }
-
-        if (
-            request.CadenceType == HabitCadenceType.EveryNDays
-            && request.EveryNDaysInterval is null
-        )
-        {
-            throw new DomainValidationException(
-                "Specify the day interval (>= 2).",
-                "Invalid cadence"
-            );
-        }
+        ValidateCadence(request);
 
         CoachServiceHelpers.NormalizePreferredWindows(
             request.PreferredWindows,
@@ -1116,20 +1088,8 @@ public sealed class HabitService(
         entity.Title = request.Title.Trim();
         entity.Description = TrimOrNull(request.Description);
         entity.Kind = request.Kind;
-        entity.CadenceType = request.CadenceType;
-        entity.WeekdaysMask =
-            request.CadenceType == HabitCadenceType.SpecificWeekdays
-                ? (request.WeekdaysMask ?? CoachWeekdayMask.Weekdays)
-                : CoachWeekdayMask.AllDays;
-        entity.TimesPerWeekTarget =
-            request.CadenceType == HabitCadenceType.TimesPerWeek
-                ? (request.TimesPerWeekTarget ?? 3)
-                : null;
-        entity.EveryNDaysInterval =
-            request.CadenceType == HabitCadenceType.EveryNDays
-                ? (request.EveryNDaysInterval ?? 2)
-                : null;
         entity.StartDate = request.StartDate ?? defaultStartDate;
+        ApplyCadence(entity, request, entity.StartDate);
         entity.TargetValue = request.TargetValue;
         entity.TargetUnit = TrimOrNull(request.TargetUnit);
         entity.MinimumViableTitle = TrimOrNull(request.MinimumViableTitle);
@@ -1162,8 +1122,10 @@ public sealed class HabitService(
             request.CalendarReminderMode,
             request.CalendarReminderMinutes
         );
-        entity.AutoScheduleEnabled = request.AutoScheduleEnabled;
-        entity.RampEnabled = request.RampEnabled;
+        entity.AutoScheduleEnabled =
+            request.CadenceType != HabitCadenceType.Unscheduled && request.AutoScheduleEnabled;
+        entity.RampEnabled =
+            request.CadenceType != HabitCadenceType.Unscheduled && request.RampEnabled;
         entity.RampStepDelta = request.RampEnabled ? request.RampStepDelta : null;
         entity.RampIntervalWeeks = request.RampEnabled ? (request.RampIntervalWeeks ?? 2) : null;
         entity.RampMaxTarget = request.RampEnabled ? request.RampMaxTarget : null;
@@ -1221,34 +1183,235 @@ public sealed class HabitService(
             throw new DomainValidationException("Habit title is required.", "Invalid habit");
         }
 
-        if (
-            request.CadenceType == HabitCadenceType.SpecificWeekdays
-            && (request.WeekdaysMask ?? 0) <= 0
-        )
+        ValidateCadence(request);
+    }
+
+    private static void ValidateCadence(UpsertHabitRequest request)
+    {
+        switch (request.CadenceType)
+        {
+            case HabitCadenceType.Unscheduled:
+            case HabitCadenceType.Daily:
+                break;
+
+            case HabitCadenceType.SpecificWeekdays:
+                if ((request.WeekdaysMask ?? 0) <= 0)
+                {
+                    throw new DomainValidationException(
+                        "Select at least one weekday for specific-weekday cadence.",
+                        "Invalid cadence"
+                    );
+                }
+                break;
+
+            case HabitCadenceType.TimesPerWeek:
+                if (request.TimesPerWeekTarget is null or < 1 or > 7)
+                {
+                    throw new DomainValidationException(
+                        "Specify times per week (1–7).",
+                        "Invalid cadence"
+                    );
+                }
+                break;
+
+            case HabitCadenceType.EveryNDays:
+            {
+                var interval = request.EveryNDaysInterval ?? request.RecurrenceInterval;
+                if (interval is null or < 2 or > 365)
+                {
+                    throw new DomainValidationException(
+                        "Specify the day interval (2–365).",
+                        "Invalid cadence"
+                    );
+                }
+                break;
+            }
+
+            case HabitCadenceType.EveryNWeeks:
+                if (request.RecurrenceInterval is < 1 or > 52)
+                {
+                    throw new DomainValidationException(
+                        "Specify the week interval (1–52).",
+                        "Invalid cadence"
+                    );
+                }
+                break;
+
+            case HabitCadenceType.Monthly:
+                if (request.RecurrenceInterval is < 1 or > 24)
+                {
+                    throw new DomainValidationException(
+                        "Specify the month interval (1–24).",
+                        "Invalid cadence"
+                    );
+                }
+                ValidateMonthlyPatternFields(request);
+                break;
+
+            case HabitCadenceType.Yearly:
+                if (request.RecurrenceInterval is < 1 or > 10)
+                {
+                    throw new DomainValidationException(
+                        "Specify the year interval (1–10).",
+                        "Invalid cadence"
+                    );
+                }
+                if (request.RecurrenceMonthOfYear is < 1 or > 12)
+                {
+                    throw new DomainValidationException(
+                        "Specify a valid month of year (1–12).",
+                        "Invalid cadence"
+                    );
+                }
+                ValidateMonthlyPatternFields(request);
+                break;
+        }
+    }
+
+    private static void ValidateMonthlyPatternFields(UpsertHabitRequest request)
+    {
+        var pattern = request.RecurrenceMonthlyPattern ?? RecurrenceMonthlyPattern.DayOfMonth;
+        if (!Enum.IsDefined(pattern))
         {
             throw new DomainValidationException(
-                "Select at least one weekday for specific-weekday cadence.",
+                "Invalid monthly recurrence pattern.",
                 "Invalid cadence"
             );
         }
 
-        if (
-            request.CadenceType == HabitCadenceType.TimesPerWeek
-            && request.TimesPerWeekTarget is null
-        )
+        if (pattern == RecurrenceMonthlyPattern.DayOfMonth)
         {
-            throw new DomainValidationException("Specify times per week (1–7).", "Invalid cadence");
+            if (request.RecurrenceDayOfMonth is < 1 or > 31)
+            {
+                throw new DomainValidationException(
+                    "Specify a valid day of month (1–31).",
+                    "Invalid cadence"
+                );
+            }
         }
-
-        if (
-            request.CadenceType == HabitCadenceType.EveryNDays
-            && request.EveryNDaysInterval is null
-        )
+        else if (pattern == RecurrenceMonthlyPattern.OrdinalWeekday)
         {
-            throw new DomainValidationException(
-                "Specify the day interval (>= 2).",
-                "Invalid cadence"
-            );
+            if (
+                request.RecurrenceMonthlyOrdinal.HasValue
+                && !Enum.IsDefined(request.RecurrenceMonthlyOrdinal.Value)
+            )
+            {
+                throw new DomainValidationException("Invalid monthly ordinal.", "Invalid cadence");
+            }
+
+            if (
+                request.RecurrenceMonthlyDayType.HasValue
+                && !Enum.IsDefined(request.RecurrenceMonthlyDayType.Value)
+            )
+            {
+                throw new DomainValidationException("Invalid monthly day type.", "Invalid cadence");
+            }
+        }
+    }
+
+    private static void ApplyCadence(
+        Habit entity,
+        UpsertHabitRequest request,
+        DateOnly effectiveStartDate
+    )
+    {
+        entity.CadenceType = request.CadenceType;
+        entity.WeekdaysMask = null;
+        entity.TimesPerWeekTarget = null;
+        entity.EveryNDaysInterval = null;
+        entity.RecurrenceInterval = null;
+        entity.RecurrenceDayOfMonth = null;
+        entity.RecurrenceMonthOfYear = null;
+        entity.RecurrenceMonthlyPattern = null;
+        entity.RecurrenceMonthlyOrdinal = null;
+        entity.RecurrenceMonthlyDayType = null;
+
+        switch (request.CadenceType)
+        {
+            case HabitCadenceType.Unscheduled:
+                break;
+
+            case HabitCadenceType.Daily:
+                entity.WeekdaysMask = CoachWeekdayMask.AllDays;
+                break;
+
+            case HabitCadenceType.SpecificWeekdays:
+                entity.WeekdaysMask =
+                    (request.WeekdaysMask ?? CoachWeekdayMask.Weekdays) & CoachWeekdayMask.AllDays;
+                break;
+
+            case HabitCadenceType.TimesPerWeek:
+                entity.WeekdaysMask = CoachWeekdayMask.AllDays;
+                entity.TimesPerWeekTarget = Math.Clamp(request.TimesPerWeekTarget ?? 3, 1, 7);
+                break;
+
+            case HabitCadenceType.EveryNDays:
+                entity.WeekdaysMask = CoachWeekdayMask.AllDays;
+                entity.EveryNDaysInterval = Math.Clamp(
+                    request.EveryNDaysInterval ?? request.RecurrenceInterval ?? 2,
+                    2,
+                    365
+                );
+                break;
+
+            case HabitCadenceType.EveryNWeeks:
+                entity.RecurrenceInterval = Math.Clamp(request.RecurrenceInterval ?? 2, 1, 52);
+                entity.WeekdaysMask = request.WeekdaysMask is > 0
+                    ? request.WeekdaysMask.Value & CoachWeekdayMask.AllDays
+                    : null;
+                break;
+
+            case HabitCadenceType.Monthly:
+                entity.RecurrenceInterval = Math.Clamp(request.RecurrenceInterval ?? 1, 1, 24);
+                ApplyMonthlyPattern(entity, request, effectiveStartDate.Day);
+                break;
+
+            case HabitCadenceType.Yearly:
+                entity.RecurrenceInterval = Math.Clamp(request.RecurrenceInterval ?? 1, 1, 10);
+                entity.RecurrenceMonthOfYear = Math.Clamp(
+                    request.RecurrenceMonthOfYear ?? effectiveStartDate.Month,
+                    1,
+                    12
+                );
+                ApplyMonthlyPattern(entity, request, effectiveStartDate.Day);
+                break;
+        }
+    }
+
+    private static void ApplyMonthlyPattern(
+        Habit entity,
+        UpsertHabitRequest request,
+        int fallbackDay
+    )
+    {
+        var pattern = request.RecurrenceMonthlyPattern ?? RecurrenceMonthlyPattern.DayOfMonth;
+        entity.RecurrenceMonthlyPattern = pattern;
+
+        switch (pattern)
+        {
+            case RecurrenceMonthlyPattern.LastDayOfMonth:
+                entity.RecurrenceDayOfMonth = null;
+                entity.RecurrenceMonthlyOrdinal = null;
+                entity.RecurrenceMonthlyDayType = null;
+                break;
+
+            case RecurrenceMonthlyPattern.OrdinalWeekday:
+                entity.RecurrenceDayOfMonth = null;
+                entity.RecurrenceMonthlyOrdinal =
+                    request.RecurrenceMonthlyOrdinal ?? RecurrenceMonthlyOrdinal.First;
+                entity.RecurrenceMonthlyDayType =
+                    request.RecurrenceMonthlyDayType ?? RecurrenceMonthlyDayType.Monday;
+                break;
+
+            default:
+                entity.RecurrenceDayOfMonth = Math.Clamp(
+                    request.RecurrenceDayOfMonth ?? fallbackDay,
+                    1,
+                    31
+                );
+                entity.RecurrenceMonthlyOrdinal = null;
+                entity.RecurrenceMonthlyDayType = null;
+                break;
         }
     }
 
@@ -1261,20 +1424,8 @@ public sealed class HabitService(
         entity.Title = request.Title.Trim();
         entity.Description = TrimOrNull(request.Description);
         entity.Kind = request.Kind;
-        entity.CadenceType = request.CadenceType;
-        entity.WeekdaysMask =
-            request.CadenceType == HabitCadenceType.SpecificWeekdays
-                ? (request.WeekdaysMask ?? CoachWeekdayMask.Weekdays)
-                : CoachWeekdayMask.AllDays;
-        entity.TimesPerWeekTarget =
-            request.CadenceType == HabitCadenceType.TimesPerWeek
-                ? (request.TimesPerWeekTarget ?? 3)
-                : null;
-        entity.EveryNDaysInterval =
-            request.CadenceType == HabitCadenceType.EveryNDays
-                ? (request.EveryNDaysInterval ?? 2)
-                : null;
         entity.StartDate = request.StartDate ?? defaultStartDate;
+        ApplyCadence(entity, request, entity.StartDate);
         entity.TargetValue = request.TargetValue;
         entity.TargetUnit = TrimOrNull(request.TargetUnit);
         entity.MinimumViableTitle = TrimOrNull(request.MinimumViableTitle);

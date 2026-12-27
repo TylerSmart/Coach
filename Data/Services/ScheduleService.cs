@@ -2577,18 +2577,12 @@ public sealed class ScheduleService(
         Dictionary<(Guid HabitId, DateOnly WeekMonday), HashSet<DateOnly>> timesPerWeekCovered
     )
     {
-        var spec = new HabitScheduleSpec(
-            habit.Id,
-            habit.Kind,
-            habit.CadenceType,
-            habit.WeekdaysMask,
-            habit.TimesPerWeekTarget,
-            habit.EveryNDaysInterval,
-            habit.StartDate,
-            habit.TargetValue,
-            habit.MaxAllowedValue,
-            habit.AutoCleanMode
-        );
+        if (habit.CadenceType == HabitCadenceType.Unscheduled)
+        {
+            return false;
+        }
+
+        var spec = CoachServiceHelpers.ToScheduleSpec(habit);
         if (!AdherenceCalculator.IsScheduledOnDate(spec, date))
         {
             return false;

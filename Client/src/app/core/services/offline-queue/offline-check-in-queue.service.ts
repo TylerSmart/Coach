@@ -1,10 +1,6 @@
 import { DestroyRef, Service, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import {
-  OfflineCheckInMutationRequest,
-  RecordHabitLogRequest,
-  UpsertDailyCheckInRequest,
-} from '../../models/coach.models';
+import { OfflineCheckInMutationRequest, RecordHabitLogRequest } from '../../models/coach.models';
 import { AuthService } from '../auth/auth.service';
 import { TodayService } from '../today/today.service';
 
@@ -68,18 +64,6 @@ export class OfflineCheckInQueueService {
       mutationType: 'HabitLog',
       habitId,
       habitLog: { ...request, clientMutationId: mutationId },
-    };
-    await this.putMutation(mutation);
-    await this.refreshCount();
-    return mutationId;
-  }
-
-  async enqueueDailyCheckIn(request: UpsertDailyCheckInRequest): Promise<string> {
-    const mutationId = request.clientMutationId ?? OfflineCheckInQueueService.generateMutationId();
-    const mutation: OfflineCheckInMutationRequest = {
-      clientMutationId: mutationId,
-      mutationType: 'DailyCheckIn',
-      dailyCheckIn: { ...request, clientMutationId: mutationId },
     };
     await this.putMutation(mutation);
     await this.refreshCount();

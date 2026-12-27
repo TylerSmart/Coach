@@ -7,7 +7,6 @@ import { of, Subject } from 'rxjs';
 import { TodayPlanDto } from '../../../core/models/coach.models';
 import { AnalyticsService } from '../../../core/services/analytics/analytics.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
-import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
@@ -32,19 +31,6 @@ describe('TodayHubComponent', () => {
   const samplePlan: TodayPlanDto = {
     localDate: '2026-12-22',
     timeZoneId: 'America/Denver',
-    checkIn: {
-      id: 'ci-1',
-      localDate: '2026-12-22',
-      morningIntention: 'Focus on one deep block',
-      morningEnergyPulse: 4,
-      morningMoodPulse: 4,
-      eveningReflection: null,
-      eveningEnergyPulse: null,
-      eveningMoodPulse: null,
-      aiMorningBriefing: null,
-      aiEveningBriefing: null,
-      modifiedAt: null,
-    },
     summary: {
       totalScheduledToday: 2,
       completedFullToday: 1,
@@ -54,12 +40,16 @@ describe('TodayHubComponent', () => {
       remainingToday: 1,
       neverMissTwiceCount: 0,
       averageConsistency30Day: 84,
+      totalAnytimeHabits: 0,
+      completedAnytimeToday: 0,
     },
     neverMissTwiceHabits: [],
     routines: [],
     standaloneHabits: [],
+    anytimeHabits: [],
     unscheduledActiveHabits: [],
     dueMilestones: [],
+    activeGoals: [],
   };
 
   beforeEach(async () => {
@@ -115,7 +105,6 @@ describe('TodayHubComponent', () => {
           useValue: {
             todayRefresh$: new Subject<void>(),
             getTodayPlan: vi.fn().mockReturnValue(of(samplePlan)),
-            upsertCheckIn: vi.fn().mockReturnValue(of(samplePlan.checkIn)),
           },
         },
         {
@@ -150,10 +139,6 @@ describe('TodayHubComponent', () => {
           useValue: mockScheduleService,
         },
         {
-          provide: CoachAiService,
-          useValue: { getRitualBriefing: vi.fn() },
-        },
-        {
           provide: CoachRealtimeService,
           useValue: { events$: new Subject(), isConnected: signal(false) },
         },
@@ -163,7 +148,6 @@ describe('TodayHubComponent', () => {
             pendingCount: signal(0),
             isSyncing: signal(false),
             enqueueHabitLog: vi.fn(),
-            enqueueDailyCheckIn: vi.fn(),
             flushPending: vi.fn(),
           },
         },
@@ -183,14 +167,17 @@ describe('TodayHubComponent', () => {
     fixture.detectChanges();
   });
 
-  it('loads Today plan summary and morning intention', () => {
+  it('loads Today plan summary and active goals card without morning/evening ritual cards', () => {
     expect(component).toBeTruthy();
-    const text = fixture.nativeElement.textContent;
+    const el: HTMLElement = fixture.nativeElement;
+    const text = el.textContent;
     expect(text).toContain('Today');
     expect(text).toContain('1 / 2');
     expect(text).toContain('1 remaining');
     expect(text).toContain('84%');
-    expect(component['morningIntention']).toBe('Focus on one deep block');
+    expect(text).not.toContain('Morning Plan');
+    expect(text).not.toContain('Evening Reflection');
+    expect(el.querySelector('[data-testid="today-goals-card"]')).not.toBeNull();
   });
 
   it('shows date navigation and SOS Rescue without header New Habit or Focus Timer buttons', () => {

@@ -10,8 +10,6 @@ public sealed class CoachNudgeEvaluatorTests
     private static UserCoachPreferencesDto CreatePrefs(
         string? quietStart = "22:30",
         string? quietEnd = "06:30",
-        bool enableMorning = true,
-        bool enableEvening = true,
         bool enableAtRisk = true
     ) =>
         new(
@@ -24,10 +22,6 @@ public sealed class CoachNudgeEvaluatorTests
             AiEnabled: true,
             PersonaPreset: CoachPersonaPreset.SupportivePragmatic,
             PersonalContextNote: null,
-            MorningRitualTimeLocal: "07:30",
-            EveningRitualTimeLocal: "20:30",
-            EnableMorningPush: enableMorning,
-            EnableEveningPush: enableEvening,
             EnableAtRiskNudgePush: enableAtRisk,
             EnableCalendarConflictPush: true,
             EnableWeeklyBriefPush: true,
@@ -82,27 +76,20 @@ public sealed class CoachNudgeEvaluatorTests
             today,
             new TimeOnly(23, 0),
             CreatePrefs("22:30", "06:30"),
-            false,
-            false,
             habits
         );
         Assert.IsEmpty(suppressed);
 
-        // Outside quiet hours: muted habit skipped, unmuted Never-Miss-Twice + Evening push fire
+        // Outside quiet hours: muted habit skipped, unmuted Never-Miss-Twice fires
         var due = CoachNudgeEvaluator.DetermineDueNudges(
             userId,
             today,
             new TimeOnly(20, 40),
             CreatePrefs("22:30", "06:30"),
-            hasMorningCheckInToday: true,
-            hasEveningCheckInToday: false,
             habits
         );
 
-        Assert.HasCount(2, due);
-        Assert.IsTrue(
-            due.Any(d => d.Title.Contains("Evening Reflection", StringComparison.Ordinal))
-        );
+        Assert.HasCount(1, due);
         Assert.IsTrue(due.Any(d => d.Title.Contains("Active Reading", StringComparison.Ordinal)));
         Assert.IsFalse(due.Any(d => d.Title.Contains("Muted", StringComparison.Ordinal)));
     }
@@ -112,7 +99,7 @@ public sealed class CoachNudgeEvaluatorTests
     {
         var userId = Guid.NewGuid();
         var today = new DateOnly(2026, 12, 24);
-        var prefs = CreatePrefs("22:30", "06:30", enableMorning: false, enableEvening: false);
+        var prefs = CreatePrefs("22:30", "06:30");
 
         // At 7:05 PM, both habits are scheduled at 9:45 PM later tonight -> zero nudges
         var scheduledOnly = new List<HabitNudgeCandidate>
@@ -142,8 +129,6 @@ public sealed class CoachNudgeEvaluatorTests
             today,
             new TimeOnly(19, 5),
             prefs,
-            hasMorningCheckInToday: true,
-            hasEveningCheckInToday: true,
             scheduledOnly
         );
         Assert.IsEmpty(suppressedAll);
@@ -168,14 +153,22 @@ public sealed class CoachNudgeEvaluatorTests
             today,
             new TimeOnly(19, 5),
             prefs,
-            hasMorningCheckInToday: true,
-            hasEveningCheckInToday: true,
             mixed
         );
         Assert.HasCount(1, mixedDue);
         Assert.AreEqual("At-Risk Habits Today", mixedDue[0].Title);
         StringAssert.Contains(mixedDue[0].Body, "Hydrate 8 Cups");
         Assert.IsFalse(mixedDue[0].Body.Contains("Evening Stretch", StringComparison.Ordinal));
+
+        // Before 19:00 without Never-Miss-Twice -> no general at-risk nudge yet
+        var earlyDue = CoachNudgeEvaluator.DetermineDueNudges(
+            userId,
+            today,
+            new TimeOnly(18, 30),
+            prefs,
+            mixed
+        );
+        Assert.IsEmpty(earlyDue);
 
         // Once the scheduled block has ended unlogged (HasUpcomingScheduledBlockToday == false), nudges trigger again
         var endedWithoutLog = scheduledOnly
@@ -186,8 +179,6 @@ public sealed class CoachNudgeEvaluatorTests
             today,
             new TimeOnly(22, 18),
             prefs,
-            hasMorningCheckInToday: true,
-            hasEveningCheckInToday: true,
             endedWithoutLog
         );
         Assert.HasCount(1, afterEndDue);

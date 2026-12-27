@@ -100,7 +100,7 @@ export class GlobalSearchDialogComponent implements OnInit {
       type: 'action',
       actionId: 'today',
       title: 'Today Hub',
-      subtitle: 'View daily check-ins, rituals, and routines',
+      subtitle: 'View daily habits, goals, and routines',
       icon: 'today',
     },
     {

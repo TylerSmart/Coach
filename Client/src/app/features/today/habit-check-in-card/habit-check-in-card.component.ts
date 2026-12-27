@@ -87,6 +87,9 @@ export class HabitCheckInCardComponent {
       if (this.habit().adherence.isOnVacationToday) {
         return 'Rest Pass';
       }
+      if (this.habit().cadenceType === 'Unscheduled') {
+        return 'Not checked';
+      }
       if (this.habit().kind === 'QuitAvoid' && this.habit().autoCleanMode) {
         return 'Auto-Clean';
       }
@@ -103,6 +106,22 @@ export class HabitCheckInCardComponent {
         return 'Slipped';
       case 'Missed':
         return 'Missed';
+    }
+  });
+
+  protected readonly streakUnit = computed(() => {
+    switch (this.habit().cadenceType) {
+      case 'TimesPerWeek':
+        return 'w';
+      case 'Monthly':
+        return 'mo';
+      case 'Yearly':
+        return 'yr';
+      case 'EveryNWeeks':
+      case 'EveryNDays':
+        return '×';
+      default:
+        return 'd';
     }
   });
 

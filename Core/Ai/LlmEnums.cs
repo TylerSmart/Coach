@@ -22,8 +22,6 @@ public enum CoachAiJobType
     GoalArchitect = 0,
     WeeklyBrief = 1,
     ScheduleAdvice = 2,
-    MorningBriefing = 3,
-    EveningBriefing = 4,
     SosPepTalk = 5,
     ChatReply = 6,
 }

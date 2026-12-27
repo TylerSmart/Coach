@@ -20,7 +20,30 @@ export const CALENDAR_REMINDER_PRESETS: readonly { minutes: number; label: strin
 
 export type HabitKind = 'Build' | 'QuitAvoid' | 'Quantitative';
 
-export type HabitCadenceType = 'Daily' | 'SpecificWeekdays' | 'TimesPerWeek' | 'EveryNDays';
+export type HabitCadenceType =
+  | 'Daily'
+  | 'SpecificWeekdays'
+  | 'TimesPerWeek'
+  | 'EveryNDays'
+  | 'Unscheduled'
+  | 'EveryNWeeks'
+  | 'Monthly'
+  | 'Yearly';
+
+export type RecurrenceMonthlyPattern = 'DayOfMonth' | 'OrdinalWeekday' | 'LastDayOfMonth';
+
+export type RecurrenceMonthlyOrdinal = 'First' | 'Second' | 'Third' | 'Fourth' | 'Last';
+
+export type RecurrenceMonthlyDayType =
+  | 'Sunday'
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday'
+  | 'Weekday'
+  | 'WeekendDay';
 
 export type HabitLogStatus = 'Full' | 'MinimumViable' | 'PlannedSkip' | 'Slipped' | 'Missed';
 
@@ -135,10 +158,6 @@ export interface UserCoachPreferencesDto {
   aiEnabled: boolean;
   personaPreset: CoachPersonaPreset;
   personalContextNote: string | null;
-  morningRitualTimeLocal: string;
-  eveningRitualTimeLocal: string;
-  enableMorningPush: boolean;
-  enableEveningPush: boolean;
   enableAtRiskNudgePush: boolean;
   enableCalendarConflictPush: boolean;
   enableWeeklyBriefPush: boolean;
@@ -164,10 +183,6 @@ export interface UpdateCoachPreferencesRequest {
   aiEnabled: boolean;
   personaPreset: CoachPersonaPreset;
   personalContextNote: string | null;
-  morningRitualTimeLocal: string;
-  eveningRitualTimeLocal: string;
-  enableMorningPush: boolean;
-  enableEveningPush: boolean;
   enableAtRiskNudgePush: boolean;
   enableCalendarConflictPush: boolean;
   enableWeeklyBriefPush: boolean;
@@ -416,6 +431,12 @@ export interface HabitDto {
   sharedMemberCount?: number;
   sharedMembers?: SharedMemberDto[];
   participantStatuses?: HabitParticipantStatusDto[];
+  recurrenceInterval?: number | null;
+  recurrenceDayOfMonth?: number | null;
+  recurrenceMonthOfYear?: number | null;
+  recurrenceMonthlyPattern?: RecurrenceMonthlyPattern | null;
+  recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
 }
 
 export interface UpsertHabitRequest {
@@ -458,6 +479,12 @@ export interface UpsertHabitRequest {
   calendarReminderMode?: CalendarReminderMode | null;
   calendarReminderMinutes?: number | null;
   sharingMode?: HabitSharingMode | null;
+  recurrenceInterval?: number | null;
+  recurrenceDayOfMonth?: number | null;
+  recurrenceMonthOfYear?: number | null;
+  recurrenceMonthlyPattern?: RecurrenceMonthlyPattern | null;
+  recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
 }
 
 export interface RecordHabitLogRequest {
@@ -488,31 +515,6 @@ export interface UpsertVacationPassRequest {
   endDate: string;
   appliesToAllHabits: boolean;
   habitIds?: string[] | null;
-}
-
-export interface DailyCheckInDto {
-  id: string | null;
-  localDate: string;
-  morningIntention: string | null;
-  morningEnergyPulse: number | null;
-  morningMoodPulse: number | null;
-  eveningReflection: string | null;
-  eveningEnergyPulse: number | null;
-  eveningMoodPulse: number | null;
-  aiMorningBriefing: string | null;
-  aiEveningBriefing: string | null;
-  modifiedAt: string | null;
-}
-
-export interface UpsertDailyCheckInRequest {
-  localDate?: string | null;
-  morningIntention?: string | null;
-  morningEnergyPulse?: number | null;
-  morningMoodPulse?: number | null;
-  eveningReflection?: string | null;
-  eveningEnergyPulse?: number | null;
-  eveningMoodPulse?: number | null;
-  clientMutationId?: string | null;
 }
 
 export interface TodayMilestoneItemDto {
@@ -548,18 +550,21 @@ export interface TodaySummaryCountsDto {
   remainingToday: number;
   neverMissTwiceCount: number;
   averageConsistency30Day: number;
+  totalAnytimeHabits?: number;
+  completedAnytimeToday?: number;
 }
 
 export interface TodayPlanDto {
   localDate: string;
   timeZoneId: string;
-  checkIn: DailyCheckInDto;
   summary: TodaySummaryCountsDto;
   neverMissTwiceHabits: HabitDto[];
   routines: TodayRoutineGroupDto[];
   standaloneHabits: HabitDto[];
+  anytimeHabits: HabitDto[];
   unscheduledActiveHabits: HabitDto[];
   dueMilestones: TodayMilestoneItemDto[];
+  activeGoals: GoalDto[];
   followingHabits?: HabitDto[];
 }
 
@@ -582,10 +587,9 @@ export interface SosRescueContextDto {
 
 export interface OfflineCheckInMutationRequest {
   clientMutationId: string;
-  mutationType: 'HabitLog' | 'DailyCheckIn';
+  mutationType: 'HabitLog';
   habitId?: string | null;
   habitLog?: RecordHabitLogRequest | null;
-  dailyCheckIn?: UpsertDailyCheckInRequest | null;
 }
 
 export interface OfflineSyncBatchRequest {
@@ -803,13 +807,7 @@ export type LlmProvider = 'Ollama' | 'OpenAiCompatible';
 export type CoachLlmWorkflow = 'Fast' | 'Reasoning';
 
 export type CoachAiJobType =
-  | 'GoalArchitect'
-  | 'WeeklyBrief'
-  | 'ScheduleAdvice'
-  | 'MorningBriefing'
-  | 'EveningBriefing'
-  | 'SosPepTalk'
-  | 'ChatReply';
+  'GoalArchitect' | 'WeeklyBrief' | 'ScheduleAdvice' | 'SosPepTalk' | 'ChatReply';
 
 export type CoachAiJobStatus =
   'Queued' | 'WaitingForLlmHost' | 'Processing' | 'Succeeded' | 'Failed' | 'Cancelled';
@@ -1093,13 +1091,6 @@ export interface SosPepTalkResponseDto {
   usedFallback: boolean;
 }
 
-export interface RitualBriefingResponseDto {
-  period: string;
-  briefing: string;
-  focusPrompts: string[];
-  usedFallback: boolean;
-}
-
 export interface HeatmapCellDto {
   date: string;
   level: 'none' | 'rest' | 'missed' | 'slipped' | 'partial' | 'full' | string;
@@ -1148,12 +1139,6 @@ export interface WeekdayBreakdownItemDto {
   completionRate: number;
 }
 
-export interface EnergyCorrelationPointDto {
-  pulseLevel: number;
-  daysCount: number;
-  averageCompletionRate: number;
-}
-
 export interface GoalTimelineSummaryDto {
   goalId: string;
   title: string;
@@ -1179,7 +1164,6 @@ export interface HabitAnalyticsOverviewDto {
   frictionTags: FrictionBreakdownItemDto[];
   byTimeOfDay: TimeOfDayBreakdownItemDto[];
   byWeekday: WeekdayBreakdownItemDto[];
-  byEnergyPulse: EnergyCorrelationPointDto[];
   goalTimelines: GoalTimelineSummaryDto[];
   heatmapStartDate?: string;
   heatmapEndDate?: string;

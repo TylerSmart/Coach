@@ -29,7 +29,6 @@ describe('AnalyticsDashboardComponent', () => {
         frictionTags: [{ tag: 'TooTired', count: 2, percentage: 66.7 }],
         byTimeOfDay: [],
         byWeekday: [],
-        byEnergyPulse: [],
         goalTimelines: [],
       }),
     );

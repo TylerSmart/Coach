@@ -1,0 +1,94 @@
+<div
+  class="anytime-row"
+  [class.is-checked]="isDoneToday()"
+  [attr.data-testid]="'anytime-habit-' + habit().id"
+>
+  <div class="row-main">
+    <mat-checkbox
+      [checked]="isDoneToday()"
+      [disabled]="busy() || isViewer()"
+      [attr.data-testid]="'anytime-checkbox-' + habit().id"
+      [attr.aria-label]="'Mark ' + habit().title + ' done for today'"
+      (change)="onCheckboxChange($event.checked)"
+    >
+      <span class="anytime-title" [class.checked-title]="isDoneToday()">
+        {{ habit().title }}
+      </span>
+    </mat-checkbox>
+
+    <div class="row-pills">
+      @if (habit().lifeAreaName) {
+        <span class="meta-pill">
+          <mat-icon aria-hidden="true">{{ habit().lifeAreaIcon || 'category' }}</mat-icon>
+          <span>{{ habit().lifeAreaName }}</span>
+        </span>
+      }
+      @if (habit().goalTitle) {
+        <span class="meta-pill goal-pill" [matTooltip]="'Linked to goal: ' + habit().goalTitle">
+          <mat-icon aria-hidden="true">flag</mat-icon>
+          <span>{{ habit().goalTitle }}</span>
+        </span>
+      }
+      @if (sharedBadgeLabel(); as shareLabel) {
+        <span class="meta-pill shared-pill">
+          <mat-icon aria-hidden="true">group</mat-icon>
+          <span>{{ shareLabel }}</span>
+        </span>
+      }
+    </div>
+  </div>
+
+  <div class="row-right">
+    @if (habit().kind === 'Quantitative') {
+      <div class="quant-inline">
+        <span class="quant-val">
+          {{ loggedValue() | number: '1.0-2' }}
+          @if (habit().targetValue !== null) {
+            / {{ habit().targetValue | number: '1.0-2' }} {{ habit().targetUnit }}
+          }
+        </span>
+        @if (!isViewer()) {
+          <button
+            mat-stroked-button
+            type="button"
+            class="compact-inc-btn"
+            [disabled]="busy()"
+            (click)="incrementValue.emit({ habit: habit(), delta: 1 })"
+          >
+            +1
+          </button>
+        }
+      </div>
+    }
+
+    <span class="count-meta" matTooltip="Completions this week and all-time total">
+      {{ habit().adherence.weeklyCompletedCount }} this wk · {{ totalCompleted() }} total
+    </span>
+
+    <button
+      mat-icon-button
+      type="button"
+      class="compact-icon-btn"
+      [matMenuTriggerFor]="anytimeMenu"
+      [attr.aria-label]="'More options for ' + habit().title"
+    >
+      <mat-icon>more_vert</mat-icon>
+    </button>
+    <mat-menu #anytimeMenu="matMenu">
+      <button mat-menu-item (click)="shareHabit.emit(habit())">
+        <mat-icon>group_add</mat-icon>
+        <span>Share &amp; Members</span>
+      </button>
+      @if (!isViewer()) {
+        <button mat-menu-item (click)="openTimer.emit(habit())">
+          <mat-icon>timer</mat-icon>
+          <span>Focus Timer</span>
+        </button>
+        <button mat-menu-item (click)="editHabit.emit(habit())">
+          <mat-icon>edit</mat-icon>
+          <span>Edit Habit</span>
+        </button>
+      }
+    </mat-menu>
+  </div>
+</div>

@@ -70,8 +70,6 @@ public sealed class CoachAiService(
 
     private sealed record AiSosOutput(string? Message, List<string>? ActionSteps);
 
-    private sealed record AiRitualOutput(string? Briefing, List<string>? FocusPrompts);
-
     private sealed record AiProposalOutput(
         string? Type,
         string? Title,
@@ -1058,160 +1056,6 @@ public sealed class CoachAiService(
         );
     }
 
-    public async Task<RitualBriefingResponseDto> GetRitualBriefingAsync(
-        Guid userId,
-        RitualBriefingRequest request,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
-        var localToday =
-            request.LocalDate ?? CoachServiceHelpers.ResolveUserLocalDate(prefs.TimeZoneId);
-        var todayPlan = await todayService.GetTodayPlanAsync(userId, localToday, cancellationToken);
-        var conflicts = await scheduleService.ListConflictsAsync(userId, cancellationToken);
-
-        var isEvening = string.Equals(
-            request.Period,
-            "Evening",
-            StringComparison.OrdinalIgnoreCase
-        );
-        var normalizedPeriod = isEvening ? "Evening" : "Morning";
-
-        RitualBriefingResponseDto result;
-        var config = prefs.AiEnabled
-            ? await llmSettingsService.ResolveWorkflowConfigAsync(
-                CoachLlmWorkflow.Fast,
-                cancellationToken
-            )
-            : null;
-
-        if (!prefs.AiEnabled || config is null)
-        {
-            result = CoachPromptBuilder.BuildFallbackRitualBriefing(
-                normalizedPeriod,
-                prefs.PersonaPreset,
-                todayPlan.Summary.TotalScheduledToday,
-                todayPlan.NeverMissTwiceHabits.Count,
-                conflicts.Count,
-                todayPlan.DueMilestones.Count
-            );
-        }
-        else
-        {
-            try
-            {
-                var snapshot = JsonSerializer.Serialize(
-                    new
-                    {
-                        Period = normalizedPeriod,
-                        LocalDate = localToday,
-                        todayPlan.Summary.TotalScheduledToday,
-                        todayPlan.Summary.CompletedFullToday,
-                        todayPlan.Summary.CompletedMinimumViableToday,
-                        todayPlan.Summary.RemainingToday,
-                        NeverMissTwice = todayPlan.NeverMissTwiceHabits.Select(h => new
-                        {
-                            h.Title,
-                            h.MinimumViableTitle,
-                        }),
-                        ConflictsCount = conflicts.Count,
-                        DueMilestones = todayPlan.DueMilestones.Select(m => new
-                        {
-                            m.Title,
-                            m.GoalTitle,
-                            m.IsOverdue,
-                        }),
-                    },
-                    JsonOptions
-                );
-
-                var systemPrompt = CoachPromptBuilder.BuildBaseSystemPrompt(
-                    prefs.PersonaPreset,
-                    prefs.PersonalContextNote,
-                    $"Write a calm, practical {normalizedPeriod} ritual briefing (2-3 sentences + 2-3 bullet focus prompts). "
-                        + "Respond strictly as JSON: { \"briefing\": \"string\", \"focusPrompts\": [\"string\"] }"
-                );
-
-                var llmRes = await llmClient.SendChatAsync(
-                    config,
-                    [
-                        new LlmChatMessage("system", systemPrompt),
-                        new LlmChatMessage("user", snapshot),
-                    ],
-                    expectJson: true,
-                    cancellationToken: cancellationToken
-                );
-
-                var parsed = JsonSerializer.Deserialize<AiRitualOutput>(
-                    CoachPromptBuilder.StripMarkdownCodeFences(llmRes.Content),
-                    JsonOptions
-                );
-                if (parsed is not null && !string.IsNullOrWhiteSpace(parsed.Briefing))
-                {
-                    result = new RitualBriefingResponseDto(
-                        normalizedPeriod,
-                        parsed.Briefing.Trim(),
-                        parsed.FocusPrompts?.Where(s => !string.IsNullOrWhiteSpace(s)).ToList()
-                            ?? [],
-                        UsedFallback: false
-                    );
-                }
-                else
-                {
-                    result = CoachPromptBuilder.BuildFallbackRitualBriefing(
-                        normalizedPeriod,
-                        prefs.PersonaPreset,
-                        todayPlan.Summary.TotalScheduledToday,
-                        todayPlan.NeverMissTwiceHabits.Count,
-                        conflicts.Count,
-                        todayPlan.DueMilestones.Count
-                    );
-                }
-            }
-            catch (Exception ex) when (ex is LlmHostUnavailableException or JsonException)
-            {
-                result = CoachPromptBuilder.BuildFallbackRitualBriefing(
-                    normalizedPeriod,
-                    prefs.PersonaPreset,
-                    todayPlan.Summary.TotalScheduledToday,
-                    todayPlan.NeverMissTwiceHabits.Count,
-                    conflicts.Count,
-                    todayPlan.DueMilestones.Count
-                );
-            }
-        }
-
-        var checkIn = await dbContext.DailyCheckIns.FirstOrDefaultAsync(
-            c => c.UserId == userId && c.LocalDate == localToday,
-            cancellationToken
-        );
-        if (checkIn is null)
-        {
-            checkIn = new DailyCheckIn { UserId = userId, LocalDate = localToday };
-            dbContext.DailyCheckIns.Add(checkIn);
-        }
-
-        if (isEvening)
-        {
-            checkIn.AiEveningBriefing = result.Briefing;
-        }
-        else
-        {
-            checkIn.AiMorningBriefing = result.Briefing;
-        }
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await realtimeNotifier.NotifyUserAsync(
-            userId,
-            CoachRealtimeEvents.CheckInUpdated,
-            new { localDate = localToday, period = normalizedPeriod },
-            cancellationToken
-        );
-
-        return result;
-    }
-
     private async Task<GoalArchitectDraftDto> RunLlmGoalArchitectAsync(
         Guid userId,
         UserCoachPreferencesDto prefs,
@@ -1355,10 +1199,6 @@ public sealed class CoachAiService(
             .HabitLogs.AsNoTracking()
             .Where(l => l.UserId == userId && l.LocalDate >= weekStart && l.LocalDate <= localToday)
             .ToListAsync(cancellationToken);
-        var checkIns = await dbContext
-            .DailyCheckIns.AsNoTracking()
-            .Where(c => c.UserId == userId && c.LocalDate >= weekStart && c.LocalDate <= localToday)
-            .ToListAsync(cancellationToken);
 
         var snapshot = JsonSerializer.Serialize(
             new
@@ -1385,13 +1225,6 @@ public sealed class CoachAiService(
                         Tags = CoachServiceHelpers.DeserializeTags(l.SlipReasonTagsJson),
                         l.Note,
                     }),
-                CheckIns = checkIns.Select(c => new
-                {
-                    c.LocalDate,
-                    c.MorningEnergyPulse,
-                    c.EveningEnergyPulse,
-                    c.EveningReflection,
-                }),
             },
             JsonOptions
         );

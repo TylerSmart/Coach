@@ -256,27 +256,6 @@
           }
         </div>
       </mat-card>
-
-      <mat-card class="analytics-card">
-        <h2>Energy Pulse vs. Completion</h2>
-        <p class="meta-hint">Daily adherence segmented by Morning/Evening 1–5 Energy Pulse</p>
-        <div class="bars-list">
-          @for (ep of data.byEnergyPulse; track ep.pulseLevel) {
-            <div class="bar-row">
-              <div class="bar-labels">
-                <strong>Energy {{ ep.pulseLevel }}/5</strong>
-                <span
-                  >{{ ep.daysCount }} day(s) ·
-                  {{ ep.averageCompletionRate | number: '1.0-0' }}%</span
-                >
-              </div>
-              <div class="bar-track">
-                <div class="bar-fill is-plum" [style.width.%]="ep.averageCompletionRate"></div>
-              </div>
-            </div>
-          }
-        </div>
-      </mat-card>
     </div>
 
     <!-- Goal Milestone Timelines -->

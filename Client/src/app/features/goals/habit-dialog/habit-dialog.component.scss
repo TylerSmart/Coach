@@ -221,6 +221,28 @@
   width: min(240px, 100%);
 }
 
+.cadence-sub-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.cadence-sub-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.cadence-preview-note {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--mat-sys-on-surface-variant);
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.55rem;
+  background: var(--mat-sys-surface-container);
+}
+
 .toggles-col {
   display: flex;
   flex-direction: column;

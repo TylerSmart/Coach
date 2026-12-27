@@ -37,6 +37,7 @@ import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
 import { RoutinesService } from '../../../core/services/routines/routines.service';
 import { SharingService } from '../../../core/services/sharing/sharing.service';
+import { formatHabitCadence } from '../../../core/utils/habit-recurrence';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { RoutineRunnerDialogComponent } from '../../today/routine-runner-dialog/routine-runner-dialog.component';
 import { GoalDialogComponent } from '../goal-dialog/goal-dialog.component';
@@ -88,6 +89,7 @@ export class GoalsWorkspaceComponent implements OnInit {
   protected readonly selectedScopeFilter = signal<'all' | 'personal' | 'shared'>('all');
   protected readonly pendingInvitations = this.sharingService?.pendingInvitations ?? signal([]);
   protected readonly respondingShareId = signal<string | null>(null);
+  protected readonly formatHabitCadence = formatHabitCadence;
 
   protected readonly lifeAreas = signal<LifeAreaDto[]>([]);
   protected readonly calendarSources = signal<AvailableCalendarSourceDto[]>([]);

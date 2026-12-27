@@ -1,14 +1,12 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
-import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -19,6 +17,7 @@ import {
   ConsistencyHeatmapDto,
   DayScheduleDto,
   GoalDto,
+  GoalMilestoneDto,
   HabitDto,
   HabitLogStatus,
   LifeAreaDto,
@@ -34,7 +33,6 @@ import {
   parseAnalyticsScope,
 } from '../../../core/services/analytics/analytics.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
-import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
@@ -44,6 +42,7 @@ import { ScheduleService } from '../../../core/services/schedule/schedule.servic
 import { SharingService } from '../../../core/services/sharing/sharing.service';
 import { TodayService } from '../../../core/services/today/today.service';
 import { ConsistencyHeatmapComponent } from '../../analytics/consistency-heatmap/consistency-heatmap.component';
+import { GoalDialogComponent, GoalDialogData } from '../../goals/goal-dialog/goal-dialog.component';
 import {
   HabitDialogComponent,
   HabitDialogData,
@@ -52,6 +51,7 @@ import {
   ShareItemDialogComponent,
   ShareItemDialogData,
 } from '../../goals/share-item-dialog/share-item-dialog.component';
+import { AnytimeHabitRowComponent } from '../anytime-habit-row/anytime-habit-row.component';
 import { FocusTimerDialogComponent } from '../focus-timer-dialog/focus-timer-dialog.component';
 import { HabitCheckInCardComponent } from '../habit-check-in-card/habit-check-in-card.component';
 import { RoutineRunnerDialogComponent } from '../routine-runner-dialog/routine-runner-dialog.component';
@@ -60,23 +60,24 @@ import {
   SlipLogDialogResult,
 } from '../slip-log-dialog/slip-log-dialog.component';
 import { SosRescueDialogComponent } from '../sos-rescue-dialog/sos-rescue-dialog.component';
+import { TodayGoalsCardComponent } from '../today-goals-card/today-goals-card.component';
 
 @Component({
   selector: 'app-today-hub',
   imports: [
     DecimalPipe,
-    FormsModule,
     RouterLink,
     MatButtonModule,
     MatCardModule,
     MatCheckboxModule,
     MatFormFieldModule,
     MatIconModule,
-    MatInputModule,
     MatProgressSpinnerModule,
     MatSelectModule,
     ConsistencyHeatmapComponent,
     HabitCheckInCardComponent,
+    AnytimeHabitRowComponent,
+    TodayGoalsCardComponent,
   ],
   templateUrl: './today-hub.component.html',
   styleUrl: './today-hub.component.scss',
@@ -89,7 +90,6 @@ export class TodayHubComponent implements OnInit {
   private readonly lifeAreasService = inject(LifeAreasService);
   private readonly routinesService = inject(RoutinesService);
   private readonly scheduleService = inject(ScheduleService);
-  private readonly coachAiService = inject(CoachAiService);
   private readonly realtimeService = inject(CoachRealtimeService);
   private readonly sharingService = inject(SharingService, { optional: true });
   protected readonly offlineQueue = inject(OfflineCheckInQueueService);
@@ -105,6 +105,7 @@ export class TodayHubComponent implements OnInit {
   protected readonly isLoading = signal<boolean>(true);
   protected readonly loadError = signal<string | null>(null);
   protected readonly busyHabitIds = signal<Set<string>>(new Set());
+  protected readonly busyGoalIds = signal<Set<string>>(new Set());
   protected readonly showUnscheduled = signal<boolean>(false);
 
   protected readonly goals = signal<GoalDto[]>([]);
@@ -113,15 +114,6 @@ export class TodayHubComponent implements OnInit {
   protected readonly isLoadingHeatmap = signal<boolean>(true);
   protected readonly todayHeatmapScope = signal<string>('all');
   protected readonly todayHeatmapYear = signal<'rolling' | number>('rolling');
-
-  protected morningIntention = '';
-  protected morningEnergyPulse = signal<number | null>(null);
-  protected morningMoodPulse = signal<number | null>(null);
-  protected eveningReflection = '';
-  protected eveningEnergyPulse = signal<number | null>(null);
-  protected eveningMoodPulse = signal<number | null>(null);
-  protected readonly isSavingRitual = signal<boolean>(false);
-  protected readonly isLoadingBriefing = signal<'Morning' | 'Evening' | null>(null);
 
   private lifeAreasCache: LifeAreaDto[] = [];
   private routinesCache: RoutineStackDto[] = [];
@@ -152,7 +144,7 @@ export class TodayHubComponent implements OnInit {
     for (const r of p.routines) {
       list.push(...r.habits);
     }
-    list.push(...p.standaloneHabits, ...p.unscheduledActiveHabits);
+    list.push(...p.standaloneHabits, ...(p.anytimeHabits ?? []), ...p.unscheduledActiveHabits);
     return list;
   });
 
@@ -201,12 +193,6 @@ export class TodayHubComponent implements OnInit {
     this.todayService.getTodayPlan(this.selectedDate()).subscribe({
       next: (dto) => {
         this.plan.set(dto);
-        this.morningIntention = dto.checkIn.morningIntention ?? '';
-        this.morningEnergyPulse.set(dto.checkIn.morningEnergyPulse);
-        this.morningMoodPulse.set(dto.checkIn.morningMoodPulse);
-        this.eveningReflection = dto.checkIn.eveningReflection ?? '';
-        this.eveningEnergyPulse.set(dto.checkIn.eveningEnergyPulse);
-        this.eveningMoodPulse.set(dto.checkIn.eveningMoodPulse);
         this.isLoading.set(false);
         this.loadTodaySchedule(dto.localDate);
         if (refreshHeatmap) {
@@ -267,6 +253,14 @@ export class TodayHubComponent implements OnInit {
   protected resetToToday(): void {
     this.selectedDate.set(undefined);
     this.loadToday();
+  }
+
+  protected onToggleAnytimeHabit(event: { habit: HabitDto; checked: boolean }): void {
+    if (event.checked) {
+      this.onLogStatus({ habit: event.habit, status: 'Full' });
+    } else {
+      this.onClearLog(event.habit);
+    }
   }
 
   protected onLogStatus(event: { habit: HabitDto; status: HabitLogStatus }): void {
@@ -333,9 +327,16 @@ export class TodayHubComponent implements OnInit {
     if (!targetDate) {
       return;
     }
+    this.setHabitBusy(habit.id, true);
     this.habitsService.deleteLog(habit.id, targetDate).subscribe({
-      next: () => this.loadToday(false),
-      error: () => this.snackBar.open('Could not clear log.', 'Close', { duration: 3000 }),
+      next: () => {
+        this.setHabitBusy(habit.id, false);
+        this.loadToday(false);
+      },
+      error: () => {
+        this.setHabitBusy(habit.id, false);
+        this.snackBar.open('Could not clear log.', 'Close', { duration: 3000 });
+      },
     });
   }
 
@@ -394,6 +395,65 @@ export class TodayHubComponent implements OnInit {
     this.openHabitDialog(habit);
   }
 
+  protected openGoalDialog(goal?: GoalDto): void {
+    const ref = this.dialog.open<GoalDialogComponent, GoalDialogData, GoalDto>(
+      GoalDialogComponent,
+      {
+        width: '580px',
+        maxWidth: '95vw',
+        data: { goal, lifeAreas: this.lifeAreasCache },
+      },
+    );
+
+    ref.afterClosed().subscribe((saved) => {
+      if (!saved) {
+        return;
+      }
+      this.snackBar.open(goal ? 'Goal updated.' : 'Goal created.', 'Close', { duration: 2500 });
+      this.loadToday(false);
+    });
+  }
+
+  protected onIncrementGoalValue(event: { goal: GoalDto; delta: number }): void {
+    const g = event.goal;
+    const nextValue = Math.max(0, (g.currentValue ?? 0) + event.delta);
+    this.setGoalBusy(g.id, true);
+    this.goalsService
+      .updateGoal(g.id, {
+        title: g.title,
+        lifeAreaId: g.lifeAreaId,
+        description: g.description,
+        whyStatement: g.whyStatement,
+        status: g.status,
+        targetDate: g.targetDate,
+        targetValue: g.targetValue,
+        targetUnit: g.targetUnit,
+        currentValue: nextValue,
+        sortOrder: g.sortOrder,
+        calendarConflictMode: g.calendarConflictMode,
+        conflictCalendarIds: g.conflictCalendarIds,
+        calendarReminderMode: g.calendarReminderMode,
+        calendarReminderMinutes: g.calendarReminderMinutes,
+      })
+      .subscribe({
+        next: () => {
+          this.setGoalBusy(g.id, false);
+          this.loadToday(false);
+        },
+        error: () => {
+          this.setGoalBusy(g.id, false);
+          this.snackBar.open('Could not update goal progress.', 'Close', { duration: 3000 });
+        },
+      });
+  }
+
+  protected onToggleGoalMilestone(milestone: GoalMilestoneDto): void {
+    this.goalsService.toggleMilestone(milestone.id, !milestone.isCompleted).subscribe({
+      next: () => this.loadToday(false),
+      error: () => this.snackBar.open('Could not update milestone.', 'Close', { duration: 3000 }),
+    });
+  }
+
   protected openShareHabit(habit: HabitDto): void {
     const data: ShareItemDialogData = {
       itemType: 'Habit',
@@ -442,101 +502,6 @@ export class TodayHubComponent implements OnInit {
       next: () => this.loadToday(false),
       error: () => this.snackBar.open('Could not update milestone.', 'Close', { duration: 3000 }),
     });
-  }
-
-  protected generateRitualBriefing(period: 'Morning' | 'Evening'): void {
-    const targetDate = this.plan()?.localDate;
-    this.isLoadingBriefing.set(period);
-    this.coachAiService.getRitualBriefing(period, targetDate).subscribe({
-      next: () => {
-        this.isLoadingBriefing.set(null);
-        this.loadToday(false);
-        this.snackBar.open(`${period} Coach briefing ready.`, 'Close', { duration: 2500 });
-      },
-      error: () => {
-        this.isLoadingBriefing.set(null);
-      },
-    });
-  }
-
-  protected saveMorningRitual(): void {
-    const targetDate = this.plan()?.localDate;
-    this.isSavingRitual.set(true);
-    const mutationId = `chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-    this.todayService
-      .upsertCheckIn({
-        localDate: targetDate,
-        morningIntention: this.morningIntention,
-        morningEnergyPulse: this.morningEnergyPulse(),
-        morningMoodPulse: this.morningMoodPulse(),
-        clientMutationId: mutationId,
-      })
-      .subscribe({
-        next: () => {
-          this.isSavingRitual.set(false);
-          this.snackBar.open('Morning plan saved.', 'Close', { duration: 2500 });
-          this.loadToday(false);
-        },
-        error: async (err) => {
-          this.isSavingRitual.set(false);
-          if (
-            err?.status === 0 ||
-            (typeof navigator !== 'undefined' && navigator.onLine === false)
-          ) {
-            await this.offlineQueue.enqueueDailyCheckIn({
-              localDate: targetDate,
-              morningIntention: this.morningIntention,
-              morningEnergyPulse: this.morningEnergyPulse(),
-              morningMoodPulse: this.morningMoodPulse(),
-              clientMutationId: mutationId,
-            });
-            this.snackBar.open('Morning check-in queued offline.', 'Close', { duration: 3000 });
-          } else {
-            this.snackBar.open('Failed to save morning plan.', 'Close', { duration: 3000 });
-          }
-        },
-      });
-  }
-
-  protected saveEveningRitual(): void {
-    const targetDate = this.plan()?.localDate;
-    this.isSavingRitual.set(true);
-    const mutationId = `chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-    this.todayService
-      .upsertCheckIn({
-        localDate: targetDate,
-        eveningReflection: this.eveningReflection,
-        eveningEnergyPulse: this.eveningEnergyPulse(),
-        eveningMoodPulse: this.eveningMoodPulse(),
-        clientMutationId: mutationId,
-      })
-      .subscribe({
-        next: () => {
-          this.isSavingRitual.set(false);
-          this.snackBar.open('Evening reflection saved.', 'Close', { duration: 2500 });
-          this.loadToday(false);
-        },
-        error: async (err) => {
-          this.isSavingRitual.set(false);
-          if (
-            err?.status === 0 ||
-            (typeof navigator !== 'undefined' && navigator.onLine === false)
-          ) {
-            await this.offlineQueue.enqueueDailyCheckIn({
-              localDate: targetDate,
-              eveningReflection: this.eveningReflection,
-              eveningEnergyPulse: this.eveningEnergyPulse(),
-              eveningMoodPulse: this.eveningMoodPulse(),
-              clientMutationId: mutationId,
-            });
-            this.snackBar.open('Evening reflection queued offline.', 'Close', { duration: 3000 });
-          } else {
-            this.snackBar.open('Failed to save reflection.', 'Close', { duration: 3000 });
-          }
-        },
-      });
   }
 
   private openHabitDialog(habit: HabitDto): void {
@@ -658,6 +623,18 @@ export class TodayHubComponent implements OnInit {
         next.add(habitId);
       } else {
         next.delete(habitId);
+      }
+      return next;
+    });
+  }
+
+  private setGoalBusy(goalId: string, busy: boolean): void {
+    this.busyGoalIds.update((curr) => {
+      const next = new Set(curr);
+      if (busy) {
+        next.add(goalId);
+      } else {
+        next.delete(goalId);
       }
       return next;
     });

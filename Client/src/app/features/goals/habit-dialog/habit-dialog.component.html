@@ -276,11 +276,10 @@
 
               <mat-form-field appearance="outline" class="full-width">
                 <mat-label>Frequency</mat-label>
-                <mat-select formControlName="cadenceType">
-                  <mat-option value="Daily">Daily</mat-option>
-                  <mat-option value="SpecificWeekdays">Specific Weekdays</mat-option>
-                  <mat-option value="TimesPerWeek">X Times per Week</mat-option>
-                  <mat-option value="EveryNDays">Every N Days</mat-option>
+                <mat-select formControlName="cadenceType" data-testid="habit-cadence-select">
+                  @for (opt of cadenceOptions; track opt.value) {
+                    <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                  }
                 </mat-select>
               </mat-form-field>
 
@@ -296,6 +295,36 @@
                       {{ day.short }}
                     </button>
                   }
+                </div>
+              } @else if (form.controls.cadenceType.value === 'EveryNWeeks') {
+                <mat-form-field appearance="outline" class="compact-num">
+                  <mat-label>Repeat every N weeks</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="1"
+                    max="52"
+                    formControlName="recurrenceInterval"
+                    data-testid="habit-recurrence-interval-input"
+                  />
+                </mat-form-field>
+                <div class="cadence-sub-group">
+                  <span class="cadence-sub-label"
+                    >Repeat on (optional — defaults to start date weekday)</span
+                  >
+                  <div class="weekday-pills" role="group" aria-label="Select biweekly weekdays">
+                    @for (day of weekdayOptions; track day.bit) {
+                      <button
+                        type="button"
+                        class="weekday-pill"
+                        [class.selected]="isEveryNWeeksDaySelected(day.bit)"
+                        [attr.data-testid]="'habit-biweekly-day-' + day.short"
+                        (click)="toggleEveryNWeeksDay(day.bit)"
+                      >
+                        {{ day.short }}
+                      </button>
+                    }
+                  </div>
                 </div>
               } @else if (form.controls.cadenceType.value === 'TimesPerWeek') {
                 <mat-form-field appearance="outline" class="compact-num">
@@ -315,11 +344,103 @@
                     matInput
                     type="number"
                     min="2"
-                    max="90"
+                    max="365"
                     formControlName="everyNDaysInterval"
                   />
                 </mat-form-field>
+              } @else if (
+                form.controls.cadenceType.value === 'Monthly' ||
+                form.controls.cadenceType.value === 'Yearly'
+              ) {
+                <div class="two-col">
+                  <mat-form-field appearance="outline">
+                    <mat-label>{{
+                      form.controls.cadenceType.value === 'Yearly'
+                        ? 'Repeat every N years'
+                        : 'Repeat every N months'
+                    }}</mat-label>
+                    <input
+                      matInput
+                      type="number"
+                      min="1"
+                      [max]="form.controls.cadenceType.value === 'Yearly' ? 10 : 24"
+                      formControlName="recurrenceInterval"
+                      data-testid="habit-recurrence-interval-input"
+                    />
+                  </mat-form-field>
+
+                  @if (form.controls.cadenceType.value === 'Yearly') {
+                    <mat-form-field appearance="outline">
+                      <mat-label>Month</mat-label>
+                      <mat-select
+                        formControlName="recurrenceMonthOfYear"
+                        data-testid="habit-month-of-year-select"
+                      >
+                        @for (m of monthOptions; track m.value) {
+                          <mat-option [value]="m.value">{{ m.label }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  }
+
+                  <mat-form-field appearance="outline">
+                    <mat-label>{{
+                      form.controls.cadenceType.value === 'Yearly' ? 'Yearly on' : 'Monthly on'
+                    }}</mat-label>
+                    <mat-select
+                      formControlName="recurrenceMonthlyPattern"
+                      data-testid="habit-monthly-pattern-select"
+                    >
+                      @for (opt of monthlyPatternOptions; track opt.value) {
+                        <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                </div>
+
+                @if (form.controls.recurrenceMonthlyPattern.value === 'DayOfMonth') {
+                  <mat-form-field appearance="outline" class="compact-num">
+                    <mat-label>Day of month (1-31)</mat-label>
+                    <input
+                      matInput
+                      type="number"
+                      min="1"
+                      max="31"
+                      formControlName="recurrenceDayOfMonth"
+                      data-testid="habit-day-of-month-input"
+                    />
+                  </mat-form-field>
+                } @else if (form.controls.recurrenceMonthlyPattern.value === 'OrdinalWeekday') {
+                  <div class="two-col">
+                    <mat-form-field appearance="outline">
+                      <mat-label>Week</mat-label>
+                      <mat-select
+                        formControlName="recurrenceMonthlyOrdinal"
+                        data-testid="habit-monthly-ordinal-select"
+                      >
+                        @for (ord of monthlyOrdinalOptions; track ord.value) {
+                          <mat-option [value]="ord.value">{{ ord.label }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field appearance="outline">
+                      <mat-label>Day</mat-label>
+                      <mat-select
+                        formControlName="recurrenceMonthlyDayType"
+                        data-testid="habit-monthly-day-type-select"
+                      >
+                        @for (dt of monthlyDayTypeOptions; track dt.value) {
+                          <mat-option [value]="dt.value">{{ dt.label }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  </div>
+                }
               }
+
+              <p class="cadence-preview-note" data-testid="habit-cadence-preview">
+                {{ cadencePreviewText() }}
+              </p>
             </div>
 
             <div class="field-group section-box">
@@ -692,9 +813,16 @@
                 </div>
               }
               @if (isOwner) {
-                <mat-slide-toggle formControlName="autoScheduleEnabled">
-                  Include in Propose &amp; Confirm calendar planner
-                </mat-slide-toggle>
+                @if (form.controls.cadenceType.value === 'Unscheduled') {
+                  <p class="cadence-preview-note">
+                    Unscheduled habits are optional daily checkboxes and are not auto-scheduled onto
+                    your calendar.
+                  </p>
+                } @else {
+                  <mat-slide-toggle formControlName="autoScheduleEnabled">
+                    Include in Propose &amp; Confirm calendar planner
+                  </mat-slide-toggle>
+                }
               }
 
               <div class="field-label-row toggle-help-row">

@@ -158,11 +158,6 @@ public sealed class AnalyticsService(
             )
             .ToListAsync(cancellationToken);
 
-        var checkIns = await dbContext
-            .DailyCheckIns.AsNoTracking()
-            .Where(c => c.UserId == userId && c.LocalDate >= startDate && c.LocalDate <= today)
-            .ToDictionaryAsync(c => c.LocalDate, cancellationToken);
-
         var logsByHabit = allLogs
             .GroupBy(l => l.HabitId)
             .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.LocalDate));
@@ -191,8 +186,11 @@ public sealed class AnalyticsService(
                     kv.Value.ToDictionary(x => x.LocalDate)
         );
 
-        // Current snapshot KPIs across selected habits
-        var currentSnapshots = habitEntities
+        // Current snapshot KPIs across scheduled habits (exclude Unscheduled checkbox habits from percentages)
+        var scheduledHabits = habitEntities
+            .Where(h => h.CadenceType != HabitCadenceType.Unscheduled)
+            .ToList();
+        var currentSnapshots = scheduledHabits
             .Select(h =>
                 AdherenceCalculator.EvaluateHabit(
                     specsByHabit[h.Id],
@@ -225,7 +223,7 @@ public sealed class AnalyticsService(
             l.Status is HabitLogStatus.Slipped or HabitLogStatus.Missed
         );
 
-        // TimeOfDay + Weekday + Energy Pulse accumulation across selected window
+        // TimeOfDay + Weekday accumulation across selected window
         var windowBuckets = new Dictionary<string, (int Due, int Completed)>
         {
             ["Morning"] = (0, 0),
@@ -245,16 +243,9 @@ public sealed class AnalyticsService(
             DayOfWeek.Sunday,
         };
         var weekdayBuckets = weekdayOrder.ToDictionary(d => d, _ => (Due: 0, Completed: 0));
-        var energyRatesByLevel = Enumerable
-            .Range(1, 5)
-            .ToDictionary(lvl => lvl, _ => new List<double>());
 
         for (var d = startDate; d <= today; d = d.AddDays(1))
         {
-            var dayFull = 0;
-            var dayMin = 0;
-            var dayDue = 0;
-
             foreach (var h in habitEntities)
             {
                 var spec = specsByHabit[h.Id];
@@ -280,7 +271,6 @@ public sealed class AnalyticsService(
                     var countAsDue = scheduled && !(d == today && eff is null);
                     if (countAsDue || eff is not null)
                     {
-                        dayDue++;
                         var completed = eff is HabitLogStatus.Full or HabitLogStatus.MinimumViable;
                         var window = ClassifyTimeWindow(h.PreferredWindowStartLocal);
                         var wb = windowBuckets[window];
@@ -292,25 +282,6 @@ public sealed class AnalyticsService(
                             wdb.Completed + (completed ? 1 : 0)
                         );
                     }
-
-                    if (eff == HabitLogStatus.Full)
-                    {
-                        dayFull++;
-                    }
-                    else if (eff == HabitLogStatus.MinimumViable)
-                    {
-                        dayMin++;
-                    }
-                }
-            }
-
-            if (dayDue > 0 && checkIns.TryGetValue(d, out var chk))
-            {
-                var pulse = chk.MorningEnergyPulse ?? chk.EveningEnergyPulse;
-                if (pulse is >= 1 and <= 5)
-                {
-                    var dayRate = Math.Round(((dayFull + dayMin) / (double)dayDue) * 100.0, 1);
-                    energyRatesByLevel[pulse.Value].Add(dayRate);
                 }
             }
         }
@@ -339,13 +310,13 @@ public sealed class AnalyticsService(
         var trend = new List<StrengthTrendPointDto>(sampleDates.Count);
         foreach (var pt in sampleDates)
         {
-            if (habitEntities.Count == 0)
+            if (scheduledHabits.Count == 0)
             {
                 trend.Add(new StrengthTrendPointDto(pt, 0, 0));
                 continue;
             }
 
-            var snaps = habitEntities
+            var snaps = scheduledHabits
                 .Select(h =>
                     AdherenceCalculator.EvaluateHabit(
                         specsByHabit[h.Id],
@@ -419,19 +390,6 @@ public sealed class AnalyticsService(
             })
             .ToList();
 
-        var byEnergyPulse = Enumerable
-            .Range(1, 5)
-            .Select(lvl =>
-            {
-                var list = energyRatesByLevel[lvl];
-                return new EnergyCorrelationPointDto(
-                    lvl,
-                    list.Count,
-                    list.Count == 0 ? 0 : Math.Round(list.Average(), 1)
-                );
-            })
-            .ToList();
-
         var goals = await goalService.GetGoalsAsync(
             userId,
             includeArchived: false,
@@ -467,7 +425,6 @@ public sealed class AnalyticsService(
             FrictionTags: frictionTags,
             ByTimeOfDay: byTimeOfDay,
             ByWeekday: byWeekday,
-            ByEnergyPulse: byEnergyPulse,
             GoalTimelines: goalTimelines,
             HeatmapStartDate: heatmapStartDate,
             HeatmapEndDate: heatmapEndDate,
@@ -820,13 +777,6 @@ public sealed class AnalyticsService(
             var localDate = DateOnly.FromDateTime(localDt);
             var localTime = TimeOnly.FromDateTime(localDt);
 
-            var checkIn = await dbContext
-                .DailyCheckIns.AsNoTracking()
-                .FirstOrDefaultAsync(
-                    c => c.UserId == userId && c.LocalDate == localDate,
-                    cancellationToken
-                );
-
             var habits = await habitService.GetHabitsAsync(
                 userId,
                 includeArchived: false,
@@ -877,10 +827,6 @@ public sealed class AnalyticsService(
                 localDate,
                 localTime,
                 prefs,
-                hasMorningCheckInToday: !string.IsNullOrWhiteSpace(checkIn?.MorningIntention)
-                    || checkIn?.MorningEnergyPulse is not null,
-                hasEveningCheckInToday: !string.IsNullOrWhiteSpace(checkIn?.EveningReflection)
-                    || checkIn?.EveningEnergyPulse is not null,
                 candidates
             );
 
@@ -976,25 +922,6 @@ public sealed class AnalyticsService(
             })
             .ToListAsync(cancellationToken);
 
-        var checkIns = await dbContext
-            .DailyCheckIns.AsNoTracking()
-            .Where(c => c.UserId == userId)
-            .OrderByDescending(c => c.LocalDate)
-            .Select(c => new
-            {
-                c.Id,
-                c.LocalDate,
-                c.MorningIntention,
-                c.MorningEnergyPulse,
-                c.MorningMoodPulse,
-                c.EveningReflection,
-                c.EveningEnergyPulse,
-                c.EveningMoodPulse,
-                c.AiMorningBriefing,
-                c.AiEveningBriefing,
-            })
-            .ToListAsync(cancellationToken);
-
         var vacationPasses = await habitService.GetVacationPassesAsync(userId, cancellationToken);
 
         var briefs = await dbContext
@@ -1021,7 +948,6 @@ public sealed class AnalyticsService(
             RoutineStacks = routines,
             Habits = habits,
             HabitLogs = logs,
-            DailyCheckIns = checkIns,
             VacationPasses = vacationPasses,
             WeeklyBriefs = briefs,
         };

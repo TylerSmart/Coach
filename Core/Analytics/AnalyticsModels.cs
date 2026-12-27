@@ -47,12 +47,6 @@ public sealed record WeekdayBreakdownItemDto(
     double CompletionRate
 );
 
-public sealed record EnergyCorrelationPointDto(
-    int PulseLevel,
-    int DaysCount,
-    double AverageCompletionRate
-);
-
 public sealed record GoalTimelineSummaryDto(
     Guid GoalId,
     string Title,
@@ -78,7 +72,6 @@ public sealed record HabitAnalyticsOverviewDto(
     IReadOnlyList<FrictionBreakdownItemDto> FrictionTags,
     IReadOnlyList<TimeOfDayBreakdownItemDto> ByTimeOfDay,
     IReadOnlyList<WeekdayBreakdownItemDto> ByWeekday,
-    IReadOnlyList<EnergyCorrelationPointDto> ByEnergyPulse,
     IReadOnlyList<GoalTimelineSummaryDto> GoalTimelines,
     DateOnly HeatmapStartDate,
     DateOnly HeatmapEndDate,

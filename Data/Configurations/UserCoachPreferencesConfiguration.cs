@@ -18,8 +18,6 @@ public sealed class UserCoachPreferencesConfiguration
         builder.Property(p => p.QuietHoursStartLocal).HasMaxLength(5);
         builder.Property(p => p.QuietHoursEndLocal).HasMaxLength(5);
         builder.Property(p => p.PersonalContextNote).HasMaxLength(2000);
-        builder.Property(p => p.MorningRitualTimeLocal).IsRequired().HasMaxLength(5);
-        builder.Property(p => p.EveningRitualTimeLocal).IsRequired().HasMaxLength(5);
         builder.Property(p => p.AutoProposeScheduleEnabled).HasDefaultValue(true);
         builder.Property(p => p.AutoProposeHorizonDays).HasDefaultValue(7);
         builder

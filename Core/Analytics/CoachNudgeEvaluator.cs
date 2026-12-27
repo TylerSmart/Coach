@@ -72,8 +72,6 @@ public static class CoachNudgeEvaluator
         DateOnly localDate,
         TimeOnly localTime,
         UserCoachPreferencesDto prefs,
-        bool hasMorningCheckInToday,
-        bool hasEveningCheckInToday,
         IReadOnlyList<HabitNudgeCandidate> habits
     )
     {
@@ -86,42 +84,6 @@ public static class CoachNudgeEvaluator
         }
 
         var due = new List<DueCoachNudge>();
-
-        if (
-            prefs.EnableMorningPush
-            && !hasMorningCheckInToday
-            && TryParseHm(prefs.MorningRitualTimeLocal, out var morningTime)
-            && IsWithinWindow(localTime, morningTime, windowMinutes: 45)
-        )
-        {
-            due.Add(
-                new DueCoachNudge(
-                    Type: NotificationType.General,
-                    Title: "Morning Coach Plan",
-                    Body: "Take 60 seconds to set your intention and check your calendar blocks.",
-                    ActionUrl: "/today",
-                    DeduplicationKey: $"coach-morning-{userId:N}-{localDate:yyyyMMdd}"
-                )
-            );
-        }
-
-        if (
-            prefs.EnableEveningPush
-            && !hasEveningCheckInToday
-            && TryParseHm(prefs.EveningRitualTimeLocal, out var eveningTime)
-            && IsWithinWindow(localTime, eveningTime, windowMinutes: 45)
-        )
-        {
-            due.Add(
-                new DueCoachNudge(
-                    Type: NotificationType.General,
-                    Title: "Evening Reflection Check-In",
-                    Body: "Close out today calmly, log any Minimum Viable wins, and note friction.",
-                    ActionUrl: "/today",
-                    DeduplicationKey: $"coach-evening-{userId:N}-{localDate:yyyyMMdd}"
-                )
-            );
-        }
 
         if (prefs.EnableAtRiskNudgePush && localTime >= new TimeOnly(17, 0))
         {
@@ -149,12 +111,7 @@ public static class CoachNudgeEvaluator
                     )
                 );
             }
-            else if (
-                eligibleAtRisk.Count > 0
-                && TryParseHm(prefs.EveningRitualTimeLocal, out var eveTime)
-                && localTime >= eveTime.AddMinutes(-90)
-                && localTime <= eveTime.AddMinutes(45)
-            )
+            else if (eligibleAtRisk.Count > 0 && localTime >= new TimeOnly(19, 0))
             {
                 var names = string.Join(", ", eligibleAtRisk.Take(2).Select(h => h.Title));
                 due.Add(
@@ -170,20 +127,5 @@ public static class CoachNudgeEvaluator
         }
 
         return due;
-    }
-
-    private static bool TryParseHm(string? raw, out TimeOnly time) =>
-        TimeOnly.TryParseExact(
-            raw?.Trim(),
-            "HH:mm",
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out time
-        );
-
-    private static bool IsWithinWindow(TimeOnly current, TimeOnly target, int windowMinutes)
-    {
-        var diff = (current.ToTimeSpan() - target.ToTimeSpan()).TotalMinutes;
-        return diff >= 0 && diff <= windowMinutes;
     }
 }
