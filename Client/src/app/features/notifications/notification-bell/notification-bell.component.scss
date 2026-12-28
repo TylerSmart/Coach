@@ -80,9 +80,12 @@
 .notif-settings-btn {
   --compact-btn-size: 32px;
   --mat-icon-button-state-layer-size: 32px;
+  --mdc-icon-button-state-layer-size: 32px;
   width: 32px;
   height: 32px;
-  padding: 4px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
   color: var(--mat-sys-on-surface-variant);
 
   mat-icon {

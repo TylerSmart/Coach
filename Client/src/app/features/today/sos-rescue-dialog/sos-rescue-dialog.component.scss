@@ -171,3 +171,16 @@
   font-variant-numeric: tabular-nums;
   color: var(--mat-sys-on-surface);
 }
+
+@media (max-width: 480px) {
+  .dialog-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 0.5rem;
+
+    button {
+      width: 100%;
+      margin-left: 0 !important;
+    }
+  }
+}

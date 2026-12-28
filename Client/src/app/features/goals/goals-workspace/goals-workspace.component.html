@@ -79,7 +79,11 @@
 
   <!-- Filter Bar -->
   <div class="filter-bar">
-    <mat-form-field appearance="outline" class="search-field compact-mat-field">
+    <mat-form-field
+      appearance="outline"
+      subscriptSizing="dynamic"
+      class="search-field compact-mat-field"
+    >
       <mat-label>Filter goals or habits</mat-label>
       <mat-icon matPrefix aria-hidden="true">search</mat-icon>
       <input
@@ -372,7 +376,7 @@
                 [class.active]="selectedKindFilter() === k"
                 (click)="selectedKindFilter.set($any(k))"
               >
-                {{ k ?? 'All Kinds' }}
+                {{ k === null ? 'All Kinds' : k === 'QuitAvoid' ? 'Quit / Avoid' : k }}
               </button>
             }
           </div>
@@ -382,7 +386,9 @@
               <mat-card class="item-card" [attr.data-testid]="'workspace-habit-' + habit.id">
                 <div class="card-head">
                   <div class="badges-row">
-                    <span class="pill-chip">{{ habit.kind }}</span>
+                    <span class="pill-chip">{{
+                      habit.kind === 'QuitAvoid' ? 'Quit / Avoid' : habit.kind
+                    }}</span>
                     <span class="pill-chip" [attr.data-testid]="'habit-cadence-badge-' + habit.id">
                       {{ formatHabitCadence(habit) }}
                     </span>

@@ -1,6 +1,6 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import {
@@ -63,6 +63,7 @@ export class ShareItemDialogComponent implements OnInit {
   private readonly snackBar = inject(MatSnackBar);
   private readonly dialogRef = inject(MatDialogRef<ShareItemDialogComponent, boolean>);
   protected readonly data = inject<ShareItemDialogData>(MAT_DIALOG_DATA);
+  private readonly inviteFormDir = viewChild<FormGroupDirective>('inviteFormDir');
 
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isSubmitting = signal<boolean>(false);
@@ -185,11 +186,17 @@ export class ShareItemDialogComponent implements OnInit {
       next: (member) => {
         this.isSubmitting.set(false);
         this.didChange.set(true);
-        this.inviteForm.reset({
+        const resetValues = {
           identifier: '',
           role: v.role,
           includeLinkedHabits: false,
-        });
+        };
+        const formDir = this.inviteFormDir();
+        if (formDir) {
+          formDir.resetForm(resetValues);
+        } else {
+          this.inviteForm.reset(resetValues);
+        }
         this.snackBar.open(`Invitation sent to ${member.username}.`, 'Close', { duration: 2500 });
         this.loadMembers(false);
       },

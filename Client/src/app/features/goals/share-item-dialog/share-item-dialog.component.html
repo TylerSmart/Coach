@@ -70,7 +70,12 @@
       @if (isOwner()) {
         <section class="section-box">
           <h3 class="section-title">Invite a collaborator or viewer</h3>
-          <form [formGroup]="inviteForm" (ngSubmit)="sendInvite()" class="invite-form">
+          <form
+            [formGroup]="inviteForm"
+            #inviteFormDir="ngForm"
+            (ngSubmit)="sendInvite()"
+            class="invite-form"
+          >
             <div class="invite-row">
               <app-user-search-field
                 class="identifier-field"

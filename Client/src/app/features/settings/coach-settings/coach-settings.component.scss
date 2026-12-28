@@ -38,12 +38,16 @@
 
 .tz-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 0.65rem;
 
   .tz-field {
     flex: 1 1 240px;
+  }
+
+  > button {
+    margin-top: 8px;
   }
 }
 
@@ -130,5 +134,9 @@
 @media (max-width: 600px) {
   .two-col {
     grid-template-columns: 1fr;
+  }
+
+  .tz-row > button {
+    margin-top: 0;
   }
 }

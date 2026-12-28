@@ -6,8 +6,9 @@ import {
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -63,6 +64,7 @@ export class PersonalAccessTokensPanelComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly tokenService = inject(PersonalAccessTokenService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly formDirective = viewChild(FormGroupDirective);
 
   protected readonly appName = APP_NAME;
   protected readonly mcpDescription = APP_MCP_DESCRIPTION;
@@ -157,7 +159,12 @@ export class PersonalAccessTokensPanelComponent implements OnInit {
           result.token,
           ...list.filter((t) => t.id !== result.token.id),
         ]);
-        this.tokenForm.reset({ name: '', expirationDays: 0 });
+        const formDir = this.formDirective();
+        if (formDir) {
+          formDir.resetForm({ name: '', expirationDays: 0 });
+        } else {
+          this.tokenForm.reset({ name: '', expirationDays: 0 });
+        }
         this.snackBar.open('Personal access token generated successfully.', 'Close', {
           duration: 4000,
         });

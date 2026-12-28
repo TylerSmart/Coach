@@ -16,6 +16,10 @@
 }
 
 .user-search-clear-btn {
+  --compact-btn-size: 32px;
+  --mat-icon-button-state-layer-size: 32px;
+  --mdc-icon-button-state-layer-size: 32px;
+  --mat-icon-button-touch-target-display: none;
   width: 32px;
   height: 32px;
   min-width: 32px;
