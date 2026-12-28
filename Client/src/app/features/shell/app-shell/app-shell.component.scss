@@ -3,13 +3,15 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
 }
 
 .shell-layout {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
   min-width: 0;
   background: var(--mat-sys-surface-container-lowest);
   color: var(--mat-sys-on-surface);
@@ -419,6 +421,8 @@
     border-top: 1px solid var(--mat-sys-outline-variant);
     z-index: 100;
     gap: 0.15rem;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
 
     .mobile-tab {
       display: flex;

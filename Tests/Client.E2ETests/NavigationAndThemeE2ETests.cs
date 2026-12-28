@@ -170,6 +170,127 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         await Expect(searchDialog).Not.ToBeVisibleAsync();
     }
 
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task MobileBottomNav_StaysPinnedToViewportBottomAcrossScrollDialogInputCloseAndKeyboardShrink()
+    {
+        await Page.SetViewportSizeAsync(390, 844);
+        await RegisterAndLoginAsync();
+
+        await Page.Locator("nav.mobile-bottom-nav a[routerlink='/schedule']").ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/schedule.*"));
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Schedule");
+
+        var mobileNav = Page.Locator("nav.mobile-bottom-nav");
+        var topBar = Page.Locator("header.top-bar");
+        await Expect(mobileNav).ToBeVisibleAsync();
+        await Expect(topBar).ToBeVisibleAsync();
+
+        // Scroll page vertically (if scrollable) and verify bottom nav stays flush at bottom and top bar at top
+        await Page.EvaluateAsync("() => window.scrollTo(0, 400)");
+        await Page.WaitForTimeoutAsync(100);
+        var navBoxAfterScroll = await mobileNav.BoundingBoxAsync();
+        var topBoxAfterScroll = await topBar.BoundingBoxAsync();
+        Assert.IsNotNull(navBoxAfterScroll);
+        Assert.IsNotNull(topBoxAfterScroll);
+        Assert.IsLessThanOrEqualTo(
+            1.5f,
+            Math.Abs(navBoxAfterScroll.Y + navBoxAfterScroll.Height - 844f),
+            $"Mobile bottom nav drifted from viewport bottom after scroll (bottom={navBoxAfterScroll.Y + navBoxAfterScroll.Height})."
+        );
+        Assert.IsLessThanOrEqualTo(
+            1.5f,
+            Math.Abs(topBoxAfterScroll.Y),
+            $"Top bar drifted from viewport top after scroll (top={topBoxAfterScroll.Y})."
+        );
+
+        // Open Global Search dialog, focus and type in its input, then close while input is focused
+        await Page.GetByTestId("global-search-btn").ClickAsync();
+        var searchDialog = Page.GetByTestId("global-search-dialog");
+        await Expect(searchDialog).ToBeVisibleAsync();
+        var searchInput = searchDialog.GetByTestId("global-search-input");
+        await searchInput.FocusAsync();
+        await searchInput.FillAsync("Morning");
+        await Expect(searchInput).ToBeFocusedAsync();
+
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(searchDialog).Not.ToBeVisibleAsync();
+        await Page.WaitForTimeoutAsync(150);
+
+        var postDialogState = await Page.EvaluateAsync<string>(
+            @"() => {
+                const activeTag = document.activeElement?.tagName ?? '';
+                const hasScrollBlock = document.documentElement.classList.contains('cdk-global-scrollblock');
+                return `${activeTag}|${hasScrollBlock}`;
+            }"
+        );
+        var stateParts = postDialogState.Split('|');
+        Assert.AreNotEqual(
+            "INPUT",
+            stateParts[0],
+            "Search input should blur cleanly when closing the dialog."
+        );
+        Assert.AreEqual(
+            "false",
+            stateParts[1],
+            "cdk-global-scrollblock should be removed after closing dialog."
+        );
+
+        var navBoxAfterDialog = await mobileNav.BoundingBoxAsync();
+        var topBoxAfterDialog = await topBar.BoundingBoxAsync();
+        Assert.IsNotNull(navBoxAfterDialog);
+        Assert.IsNotNull(topBoxAfterDialog);
+        Assert.IsLessThanOrEqualTo(
+            1.5f,
+            Math.Abs(navBoxAfterDialog.Y + navBoxAfterDialog.Height - 844f),
+            $"Mobile bottom nav stuck off bottom after closing dialog with focused input (bottom={navBoxAfterDialog.Y + navBoxAfterDialog.Height})."
+        );
+        Assert.IsLessThanOrEqualTo(
+            1.5f,
+            Math.Abs(topBoxAfterDialog.Y),
+            $"Top bar shifted after closing dialog with focused input (top={topBoxAfterDialog.Y})."
+        );
+
+        // Verify virtual keyboard class hides mobile bottom nav while typing and restores cleanly
+        await Page.EvaluateAsync(
+            "() => document.documentElement.classList.add('app-virtual-keyboard-open')"
+        );
+        await Expect(mobileNav).Not.ToBeVisibleAsync();
+        await Page.EvaluateAsync(
+            "() => document.documentElement.classList.remove('app-virtual-keyboard-open')"
+        );
+        await Expect(mobileNav).ToBeVisibleAsync();
+        var navBoxAfterKeyboard = await mobileNav.BoundingBoxAsync();
+        Assert.IsNotNull(navBoxAfterKeyboard);
+        Assert.IsLessThanOrEqualTo(
+            1.5f,
+            Math.Abs(navBoxAfterKeyboard.Y + navBoxAfterKeyboard.Height - 844f),
+            $"Mobile bottom nav did not restore to bottom after keyboard class removal (bottom={navBoxAfterKeyboard.Y + navBoxAfterKeyboard.Height})."
+        );
+
+        // Verify data-vv-offset fallback shifts mobile bottom nav by --app-vv-bottom-offset
+        await Page.EvaluateAsync(
+            @"() => {
+                document.documentElement.setAttribute('data-vv-offset', 'true');
+                document.documentElement.style.setProperty('--app-vv-bottom-offset', '320px');
+            }"
+        );
+        var shiftedNavTop = await mobileNav.EvaluateAsync<double>(
+            "el => el.getBoundingClientRect().top"
+        );
+        Assert.IsLessThanOrEqualTo(
+            1.5,
+            Math.Abs(shiftedNavTop - (navBoxAfterKeyboard.Y + 320)),
+            $"Expected data-vv-offset to shift bottom nav down by 320px (got {shiftedNavTop}, base {navBoxAfterKeyboard.Y})."
+        );
+        await Page.EvaluateAsync(
+            @"() => {
+                document.documentElement.removeAttribute('data-vv-offset');
+                document.documentElement.style.removeProperty('--app-vv-bottom-offset');
+            }"
+        );
+    }
+
     private async Task AssertNoHorizontalOverflowAsync(string context)
     {
         var hasOverflow = await Page.EvaluateAsync<bool>(
