@@ -1,4 +1,3 @@
-import { DecimalPipe } from '@angular/common';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
@@ -89,7 +88,6 @@ export type TodayTimelineEntry =
 @Component({
   selector: 'app-today-hub',
   imports: [
-    DecimalPipe,
     RouterLink,
     MatButtonModule,
     MatCardModule,

@@ -2012,6 +2012,11 @@ namespace App.Data.Migrations
                     b.Property<bool>("EnableCalendarConflictPush")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("EnableMorningMotivationPush")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("EnableOverdueBlockReminders")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -2037,6 +2042,9 @@ namespace App.Data.Migrations
                     b.Property<DateOnly?>("LastAutoWeeklyBriefLocalDate")
                         .HasColumnType("date");
 
+                    b.Property<DateOnly?>("LastMorningMotivationLocalDate")
+                        .HasColumnType("date");
+
                     b.Property<DateTimeOffset>("ModifiedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -2044,6 +2052,13 @@ namespace App.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("MorningMotivationTimeLocal")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasDefaultValue("07:00");
 
                     b.Property<int>("OverdueBlockGraceMinutes")
                         .ValueGeneratedOnAdd()

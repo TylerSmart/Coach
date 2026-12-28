@@ -1,0 +1,92 @@
+<div class="external-event-detail-dialog-container">
+  <div class="dialog-header">
+    <div class="dialog-header-main">
+      <div class="dialog-icon-badge" [class]="'cal-tone-' + data.sourceToneIndex">
+        <mat-icon aria-hidden="true">event_note</mat-icon>
+      </div>
+      <div class="dialog-title-group">
+        <h2 mat-dialog-title class="dialog-title">{{ data.event.title }}</h2>
+        <p class="dialog-subtitle">
+          {{ data.event.sourceType }} &middot; {{ data.event.sourceLabel }}
+        </p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      aria-label="Close calendar event details"
+      (click)="close()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content">
+    <div class="detail-stack">
+      <div class="meta-pills">
+        <span class="meta-pill source-pill" [class]="'cal-tone-' + data.sourceToneIndex">
+          {{ data.event.sourceLabel }}
+        </span>
+        <span class="meta-pill">{{ data.event.busyState }} &middot; Read-only</span>
+        @if (data.event.isGoalOnlySource) {
+          <span class="meta-pill">Goal-only calendar</span>
+        }
+      </div>
+
+      <div class="time-card">
+        <div class="time-row">
+          <mat-icon aria-hidden="true">calendar_today</mat-icon>
+          <span>{{ data.localDateLabel }}</span>
+        </div>
+        <div class="time-row">
+          <mat-icon aria-hidden="true">schedule</mat-icon>
+          <strong>{{ data.timeRangeLabel }}</strong>
+        </div>
+      </div>
+
+      @if (data.overlappingEvents.length > 0 || data.overlappingBlocks.length > 0) {
+        <div class="overlap-section" data-testid="external-detail-overlaps">
+          <h3>Overlapping at this time</h3>
+          <div class="overlap-list">
+            @for (item of data.overlappingEvents; track item.event.id) {
+              <div class="overlap-row is-external">
+                <div class="overlap-info">
+                  <span class="overlap-source" [class]="'cal-tone-' + item.toneIndex">
+                    {{ item.event.sourceLabel }}
+                  </span>
+                  <strong>{{ item.event.title }}</strong>
+                  <span class="overlap-time">{{ item.timeLabel }}</span>
+                </div>
+              </div>
+            }
+
+            @for (item of data.overlappingBlocks; track item.block.id) {
+              <div class="overlap-row is-block">
+                <div class="overlap-info">
+                  <span class="overlap-source is-coach"
+                    >Coach &middot; {{ item.block.status }}</span
+                  >
+                  <strong>{{ item.block.title }}</strong>
+                  <span class="overlap-time">{{ item.timeLabel }}</span>
+                </div>
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [attr.data-testid]="'detail-edit-block-' + item.block.id"
+                  (click)="editOverlappingBlock(item.block)"
+                >
+                  Edit
+                </button>
+              </div>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  </mat-dialog-content>
+
+  <mat-dialog-actions class="dialog-actions" align="end">
+    <button mat-flat-button color="primary" type="button" (click)="close()">Close</button>
+  </mat-dialog-actions>
+</div>

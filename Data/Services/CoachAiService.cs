@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using App.Core.Ai;
 using App.Core.Coach;
@@ -71,6 +72,13 @@ public sealed class CoachAiService(
     );
 
     private sealed record AiSosOutput(string? Message, List<string>? ActionSteps);
+
+    private sealed record AiMorningMotivationOutput(string? Title, string? Body);
+
+    private static readonly ConcurrentDictionary<
+        (Guid UserId, DateOnly LocalDate, string BaseUrl),
+        DateTimeOffset
+    > MorningMotivationHostCooldown = new();
 
     private sealed record AiProposalOutput(
         string? Type,
@@ -1056,6 +1064,269 @@ public sealed class CoachAiService(
             habit?.IfThenPlan,
             request.CurrentUrgeNote
         );
+    }
+
+    public async Task<MorningMotivationResultDto> TrySendMorningMotivationAsync(
+        Guid userId,
+        DateOnly? localDate = null,
+        bool isTest = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var effectiveDate = localDate ?? CoachServiceHelpers.ResolveUserLocalDate(prefs.TimeZoneId);
+
+        if (!prefs.AiEnabled)
+        {
+            return new MorningMotivationResultDto(
+                Sent: false,
+                Title: null,
+                Body: null,
+                SkippedReason: "AI coaching is disabled in your preferences."
+            );
+        }
+
+        var config =
+            await llmSettingsService.ResolveWorkflowConfigAsync(
+                CoachLlmWorkflow.Fast,
+                cancellationToken
+            )
+            ?? await llmSettingsService.ResolveWorkflowConfigAsync(
+                CoachLlmWorkflow.Reasoning,
+                cancellationToken
+            );
+
+        if (config is null)
+        {
+            return new MorningMotivationResultDto(
+                Sent: false,
+                Title: null,
+                Body: null,
+                SkippedReason: "No local LLM workflow is configured yet."
+            );
+        }
+
+        var cooldownKey = (userId, effectiveDate, config.BaseUrl);
+        if (
+            !isTest
+            && MorningMotivationHostCooldown.TryGetValue(cooldownKey, out var retryAfter)
+            && DateTimeOffset.UtcNow < retryAfter
+        )
+        {
+            return new MorningMotivationResultDto(
+                Sent: false,
+                Title: null,
+                Body: null,
+                SkippedReason: "Local LLM host was recently unreachable."
+            );
+        }
+
+        var todayPlan = await todayService.GetTodayPlanAsync(
+            userId,
+            effectiveDate,
+            cancellationToken
+        );
+        var activePasses = await dbContext
+            .VacationPasses.AsNoTracking()
+            .Where(v =>
+                v.UserId == userId && v.StartDate <= effectiveDate && v.EndDate >= effectiveDate
+            )
+            .Select(v => new
+            {
+                v.Title,
+                v.StartDate,
+                v.EndDate,
+                v.AppliesToAllHabits,
+            })
+            .ToListAsync(cancellationToken);
+
+        var hasAnyContext =
+            todayPlan.Summary.TotalScheduledToday > 0
+            || todayPlan.AnytimeHabits.Count > 0
+            || todayPlan.ActiveGoals.Count > 0
+            || todayPlan.UnscheduledActiveHabits.Count > 0
+            || activePasses.Count > 0;
+
+        if (!isTest && !hasAnyContext)
+        {
+            return new MorningMotivationResultDto(
+                Sent: false,
+                Title: null,
+                Body: null,
+                SkippedReason: "No active goals or habits yet."
+            );
+        }
+
+        var todaySchedule = await scheduleService.GetScheduleAsync(
+            userId,
+            effectiveDate,
+            1,
+            cancellationToken
+        );
+
+        var scheduledTodayHabits = todayPlan
+            .Routines.SelectMany(r => r.Habits)
+            .Concat(todayPlan.StandaloneHabits)
+            .Take(10)
+            .Select(h => new
+            {
+                h.Title,
+                h.Kind,
+                h.MinimumViableTitle,
+                h.Adherence.CurrentStreak,
+                h.Adherence.Rolling30DayConsistency,
+                h.Adherence.IsNeverMissTwiceActive,
+            })
+            .ToList();
+
+        var contextJson = JsonSerializer.Serialize(
+            new
+            {
+                LocalDate = effectiveDate,
+                DayOfWeek = effectiveDate.DayOfWeek.ToString(),
+                ScheduledHabitsToday = scheduledTodayHabits,
+                NeverMissTwicePriorities = todayPlan
+                    .NeverMissTwiceHabits.Select(h => h.Title)
+                    .Take(5),
+                ActiveGoals = todayPlan
+                    .ActiveGoals.Take(5)
+                    .Select(g => new
+                    {
+                        g.Title,
+                        g.ProgressPercent,
+                        g.WhyStatement,
+                    }),
+                DueMilestones = todayPlan
+                    .DueMilestones.Take(5)
+                    .Select(m => new
+                    {
+                        m.Title,
+                        m.GoalTitle,
+                        m.IsOverdue,
+                    }),
+                ScheduledBlocksToday = todaySchedule
+                    .Blocks.Where(b => b.Status != ScheduledBlockStatus.Skipped)
+                    .Take(8)
+                    .Select(b => new
+                    {
+                        b.Title,
+                        b.StartUtc,
+                        b.EndUtc,
+                    }),
+                ActiveVacationPasses = activePasses,
+            },
+            JsonOptions
+        );
+
+        var systemPrompt = CoachPromptBuilder.BuildBaseSystemPrompt(
+            prefs.PersonaPreset,
+            prefs.PersonalContextNote,
+            "Write a concise, personalized morning motivational notification to start the user's day based strictly on the provided JSON context. "
+                + "Reference 1-2 real items (top streak, Never-Miss-Twice priority, goal why/milestone, scheduled focus, or active rest pass) without inventing facts. "
+                + "Respond strictly as JSON: { \"title\": \"3-7 word morning headline\", \"body\": \"1-2 concise motivating sentences (max 220 chars)\" }"
+        );
+
+        LlmChatResult llmRes;
+        try
+        {
+            llmRes = await llmClient.SendChatAsync(
+                config,
+                [
+                    new LlmChatMessage("system", systemPrompt),
+                    new LlmChatMessage("user", contextJson),
+                ],
+                expectJson: true,
+                cancellationToken: cancellationToken
+            );
+        }
+        catch (LlmHostUnavailableException ex)
+        {
+            if (!isTest)
+            {
+                MorningMotivationHostCooldown[cooldownKey] = DateTimeOffset.UtcNow.AddMinutes(30);
+            }
+
+            return new MorningMotivationResultDto(
+                Sent: false,
+                Title: null,
+                Body: null,
+                SkippedReason: $"Local LLM host unavailable: {ex.Message}"
+            );
+        }
+
+        MorningMotivationHostCooldown.TryRemove(cooldownKey, out _);
+
+        AiMorningMotivationOutput? parsed = null;
+        try
+        {
+            parsed = JsonSerializer.Deserialize<AiMorningMotivationOutput>(
+                CoachPromptBuilder.StripMarkdownCodeFences(llmRes.Content),
+                JsonOptions
+            );
+        }
+        catch (JsonException)
+        {
+            // Strictly skip if model output cannot be parsed into a message.
+        }
+
+        if (parsed is null || string.IsNullOrWhiteSpace(parsed.Body))
+        {
+            return new MorningMotivationResultDto(
+                Sent: false,
+                Title: null,
+                Body: null,
+                SkippedReason: "Local LLM returned an empty or malformed response."
+            );
+        }
+
+        var rawTitle = string.IsNullOrWhiteSpace(parsed.Title)
+            ? "Good morning from Coach"
+            : parsed.Title.Trim();
+        var title = rawTitle.Length <= 100 ? rawTitle : rawTitle[..100];
+        var rawBody = parsed.Body.Trim();
+        var body = rawBody.Length <= 300 ? rawBody : rawBody[..300];
+
+        var sent = await notificationService.NotifyAsync(
+            new CreateNotificationInput(
+                UserId: userId,
+                Type: NotificationType.General,
+                Title: title,
+                Body: body,
+                ActionUrl: "/today",
+                DeduplicationKey: isTest
+                    ? null
+                    : $"coach-morning-motivation-{userId:N}-{effectiveDate:yyyyMMdd}",
+                BridgeToWebPush: true
+            ),
+            cancellationToken
+        );
+
+        if (!isTest)
+        {
+            var trackedPrefs = await dbContext.UserCoachPreferences.FirstOrDefaultAsync(
+                p => p.UserId == userId,
+                cancellationToken
+            );
+            if (trackedPrefs is not null)
+            {
+                trackedPrefs.LastMorningMotivationLocalDate = effectiveDate;
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        return sent
+            ? new MorningMotivationResultDto(
+                Sent: true,
+                Title: title,
+                Body: body,
+                SkippedReason: null
+            )
+            : new MorningMotivationResultDto(
+                Sent: false,
+                Title: null,
+                Body: null,
+                SkippedReason: "Morning notification was suppressed by notification settings or already sent today."
+            );
     }
 
     private async Task<GoalArchitectDraftDto> RunLlmGoalArchitectAsync(

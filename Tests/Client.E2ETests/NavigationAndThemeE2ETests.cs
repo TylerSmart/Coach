@@ -215,7 +215,8 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
 
         await Page.Keyboard.PressAsync("Escape");
         await Expect(searchDialog).Not.ToBeVisibleAsync();
-        await Page.WaitForTimeoutAsync(150);
+        // Wait past PwaService viewport stabilization timers (80/260/420ms) so later assertions don't race them
+        await Page.WaitForTimeoutAsync(520);
 
         var postDialogState = await Page.EvaluateAsync<string>(
             @"() => {

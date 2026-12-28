@@ -29,6 +29,12 @@ public sealed class UserCoachPreferencesConfiguration
         builder.Property(p => p.EnableOverdueBlockReminders).HasDefaultValue(true);
         builder.Property(p => p.OverdueBlockGraceMinutes).HasDefaultValue(30);
         builder.Property(p => p.AutoWeeklyBriefEnabled).HasDefaultValue(true);
+        builder.Property(p => p.EnableMorningMotivationPush).HasDefaultValue(true);
+        builder
+            .Property(p => p.MorningMotivationTimeLocal)
+            .IsRequired()
+            .HasMaxLength(5)
+            .HasDefaultValue("07:00");
         builder.Property(p => p.HasCompletedOnboarding).HasDefaultValue(false);
         builder.Property(p => p.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(p => p.ModifiedBy).IsRequired().HasMaxLength(256);

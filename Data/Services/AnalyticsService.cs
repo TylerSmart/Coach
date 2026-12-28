@@ -873,6 +873,30 @@ public sealed class AnalyticsService(
                 }
             }
 
+            if (
+                coachAiService is not null
+                && CoachNudgeEvaluator.IsDueForMorningMotivation(localDate, localTime, prefs)
+            )
+            {
+                try
+                {
+                    var morningRes = await coachAiService.TrySendMorningMotivationAsync(
+                        userId,
+                        localDate,
+                        isTest: false,
+                        cancellationToken
+                    );
+                    if (morningRes.Sent)
+                    {
+                        nudgesSent++;
+                    }
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Keep nudge pass resilient if morning motivation fails for one user.
+                }
+            }
+
             await EvaluateProgressiveRampUpsAsync(userId, cancellationToken);
 
             if (

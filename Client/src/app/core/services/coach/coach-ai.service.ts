@@ -10,6 +10,7 @@ import {
   CoachProposalDto,
   CoachProposalStatus,
   GoalArchitectRequest,
+  MorningMotivationResultDto,
   RespondToProposalResultDto,
   ScheduleAdviceResponseDto,
   SendCoachMessageResponseDto,
@@ -108,5 +109,9 @@ export class CoachAiService {
       habitId: habitId ?? null,
       currentUrgeNote: currentUrgeNote ?? null,
     });
+  }
+
+  sendTestMorningMotivation(): Observable<MorningMotivationResultDto> {
+    return this.http.post<MorningMotivationResultDto>(apiUrl('/coach/morning-motivation/test'), {});
   }
 }

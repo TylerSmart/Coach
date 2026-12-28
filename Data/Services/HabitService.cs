@@ -913,14 +913,26 @@ public sealed class HabitService(
         dbContext.VacationPasses.Add(pass);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        var removedBlocksCount = await RemovePausedScheduledBlocksAsync(
+            userId,
+            pass,
+            cancellationToken
+        );
+
         await realtimeNotifier.NotifyUserAsync(
             userId,
             CoachRealtimeEvents.HabitChanged,
             new { pass.Id },
             cancellationToken
         );
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { VacationPassId = pass.Id, RemovedBlockCount = removedBlocksCount },
+            cancellationToken
+        );
 
-        return MapVacationPassDto(pass);
+        return MapVacationPassDto(pass, removedBlocksCount);
     }
 
     public async Task<bool> DeleteVacationPassAsync(
@@ -954,8 +966,89 @@ public sealed class HabitService(
             new { passId },
             cancellationToken
         );
+        await realtimeNotifier.NotifyUserAsync(
+            userId,
+            CoachRealtimeEvents.ScheduleUpdated,
+            new { DeletedVacationPassId = passId },
+            cancellationToken
+        );
 
         return true;
+    }
+
+    private async Task<int> RemovePausedScheduledBlocksAsync(
+        Guid userId,
+        VacationPass pass,
+        CancellationToken cancellationToken
+    )
+    {
+        var candidateBlocks = await dbContext
+            .ScheduledBlocks.Where(b =>
+                b.UserId == userId
+                && b.LocalDate >= pass.StartDate
+                && b.LocalDate <= pass.EndDate
+                && b.Status != ScheduledBlockStatus.Completed
+                && b.Status != ScheduledBlockStatus.Skipped
+            )
+            .ToListAsync(cancellationToken);
+
+        if (candidateBlocks.Count == 0)
+        {
+            return 0;
+        }
+
+        var routineIds = candidateBlocks
+            .Where(b => b.RoutineStackId.HasValue)
+            .Select(b => b.RoutineStackId!.Value)
+            .Distinct()
+            .ToList();
+
+        Dictionary<Guid, List<Habit>> routineHabitsById =
+            routineIds.Count == 0
+                ? []
+                : (
+                    await dbContext
+                        .Habits.AsNoTracking()
+                        .Where(h =>
+                            h.UserId == userId
+                            && !h.IsArchived
+                            && h.RoutineStackId != null
+                            && routineIds.Contains(h.RoutineStackId.Value)
+                        )
+                        .ToListAsync(cancellationToken)
+                )
+                    .GroupBy(h => h.RoutineStackId!.Value)
+                    .ToDictionary(g => g.Key, g => g.ToList());
+
+        var overlappingPasses = await dbContext
+            .VacationPasses.AsNoTracking()
+            .Include(v => v.Habits)
+            .Where(v =>
+                v.UserId == userId && v.EndDate >= pass.StartDate && v.StartDate <= pass.EndDate
+            )
+            .ToListAsync(cancellationToken);
+
+        var affectedBlocks = candidateBlocks
+            .Where(b =>
+                CoachServiceHelpers.IsBlockPausedByVacation(
+                    b.HabitId,
+                    b.RoutineStackId,
+                    b.LocalDate,
+                    overlappingPasses,
+                    routineHabitsById
+                )
+            )
+            .ToList();
+
+        if (affectedBlocks.Count == 0)
+        {
+            return 0;
+        }
+
+        await calendarEventSyncer.DeleteBlocksAsync(userId, affectedBlocks, cancellationToken);
+        dbContext.ScheduledBlocks.RemoveRange(affectedBlocks);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return affectedBlocks.Count;
     }
 
     private async Task ValidateUpsertAsync(
@@ -1664,7 +1757,10 @@ public sealed class HabitService(
             .ToList();
     }
 
-    private static VacationPassDto MapVacationPassDto(VacationPass v) =>
+    private static VacationPassDto MapVacationPassDto(
+        VacationPass v,
+        int removedScheduledBlocksCount = 0
+    ) =>
         new(
             v.Id,
             v.Title,
@@ -1673,7 +1769,8 @@ public sealed class HabitService(
             v.AppliesToAllHabits,
             v.Habits.Select(h => h.HabitId).ToList(),
             v.CreatedAt,
-            v.ModifiedAt
+            v.ModifiedAt,
+            removedScheduledBlocksCount
         );
 
     private static string? TrimOrNull(string? value) =>

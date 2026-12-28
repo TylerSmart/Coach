@@ -46,6 +46,7 @@ import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
 import { RoutinesService } from '../../../core/services/routines/routines.service';
+import { ScheduleService } from '../../../core/services/schedule/schedule.service';
 import { SharingService } from '../../../core/services/sharing/sharing.service';
 import { formatHabitCadence } from '../../../core/utils/habit-recurrence';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
@@ -85,6 +86,7 @@ export class GoalsWorkspaceComponent implements OnInit {
   private readonly routinesService = inject(RoutinesService);
   private readonly lifeAreasService = inject(LifeAreasService);
   private readonly calendarService = inject(CalendarService);
+  private readonly scheduleService = inject(ScheduleService, { optional: true });
   private readonly sharingService = inject(SharingService, { optional: true });
   private readonly realtimeService = inject(CoachRealtimeService, { optional: true });
   private readonly route = inject(ActivatedRoute);
@@ -100,9 +102,30 @@ export class GoalsWorkspaceComponent implements OnInit {
   protected readonly selectedAreaId = signal<string | null>(null);
   protected readonly selectedKindFilter = signal<HabitKind | null>(null);
   protected readonly selectedScopeFilter = signal<'all' | 'personal' | 'shared'>('all');
+  protected readonly mobileFiltersExpanded = signal<boolean>(false);
   protected readonly pendingInvitations = this.sharingService?.pendingInvitations ?? signal([]);
   protected readonly respondingShareId = signal<string | null>(null);
   protected readonly formatHabitCadence = formatHabitCadence;
+
+  protected readonly activeFilterCount = computed<number>(() => {
+    let count = 0;
+    if (this.selectedScopeFilter() !== 'all') {
+      count++;
+    }
+    if (this.selectedAreaId() !== null) {
+      count++;
+    }
+    if (this.selectedTab() === 1 && this.selectedKindFilter() !== null) {
+      count++;
+    }
+    return count;
+  });
+
+  protected clearFilters(): void {
+    this.selectedScopeFilter.set('all');
+    this.selectedAreaId.set(null);
+    this.selectedKindFilter.set(null);
+  }
 
   protected readonly lifeAreas = signal<LifeAreaDto[]>([]);
   protected readonly calendarSources = signal<AvailableCalendarSourceDto[]>([]);
@@ -554,7 +577,16 @@ export class GoalsWorkspaceComponent implements OnInit {
       if (!result) {
         return;
       }
-      this.habitsService.createVacationPass(result).subscribe(() => this.loadAll());
+      this.habitsService.createVacationPass(result).subscribe((created) => {
+        this.scheduleService?.notifyScheduleChanged();
+        const removed = created.removedScheduledBlocksCount ?? 0;
+        const msg =
+          removed > 0
+            ? `Rest pass created — removed ${removed} scheduled block(s).`
+            : 'Rest pass created.';
+        this.snackBar.open(msg, 'Close', { duration: 3500 });
+        this.loadAll();
+      });
     });
   }
 

@@ -22,6 +22,7 @@ import {
 } from '../../../core/models/coach.models';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
+import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { AdminLlmPanelComponent } from '../admin-llm-panel/admin-llm-panel.component';
 import { CalendarSettingsPanelComponent } from '../calendar-settings-panel/calendar-settings-panel.component';
 
@@ -50,6 +51,7 @@ import { CalendarSettingsPanelComponent } from '../calendar-settings-panel/calen
 export class CoachSettingsComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly preferencesService = inject(CoachPreferencesService);
+  private readonly coachAiService = inject(CoachAiService);
   private readonly authService = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly snackBar = inject(MatSnackBar);
@@ -58,6 +60,7 @@ export class CoachSettingsComponent implements OnInit {
   protected readonly selectedTab = signal<number>(0);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isSaving = signal<boolean>(false);
+  protected readonly isTestingMorningMotivation = signal<boolean>(false);
   protected readonly browserTimeZone = this.resolveBrowserTimeZone();
   protected readonly lastAutoProposedLocalDate = signal<string | null>(null);
   protected readonly lastAutoProposedAtUtc = signal<string | null>(null);
@@ -116,6 +119,8 @@ export class CoachSettingsComponent implements OnInit {
     enableOverdueBlockReminders: [true],
     overdueBlockGraceMinutes: [30, [Validators.required, Validators.min(5), Validators.max(240)]],
     autoWeeklyBriefEnabled: [true],
+    enableMorningMotivationPush: [true],
+    morningMotivationTimeLocal: [fromLocalTime('07:00') as Date | null, [Validators.required]],
   });
 
   ngOnInit(): void {
@@ -149,6 +154,8 @@ export class CoachSettingsComponent implements OnInit {
           enableOverdueBlockReminders: prefs.enableOverdueBlockReminders ?? true,
           overdueBlockGraceMinutes: prefs.overdueBlockGraceMinutes ?? 30,
           autoWeeklyBriefEnabled: prefs.autoWeeklyBriefEnabled ?? true,
+          enableMorningMotivationPush: prefs.enableMorningMotivationPush ?? true,
+          morningMotivationTimeLocal: fromLocalTime(prefs.morningMotivationTimeLocal ?? '07:00'),
         });
         this.hasCompletedOnboarding = prefs.hasCompletedOnboarding ?? false;
         this.lastAutoProposedLocalDate.set(prefs.lastAutoProposedLocalDate);
@@ -220,6 +227,8 @@ export class CoachSettingsComponent implements OnInit {
       overdueBlockGraceMinutes: Number(v.overdueBlockGraceMinutes),
       autoWeeklyBriefEnabled: v.autoWeeklyBriefEnabled,
       hasCompletedOnboarding: this.hasCompletedOnboarding,
+      enableMorningMotivationPush: v.enableMorningMotivationPush,
+      morningMotivationTimeLocal: toLocalTime(v.morningMotivationTimeLocal) ?? '07:00',
     };
 
     this.preferencesService.updatePreferences(req).subscribe({
@@ -234,6 +243,37 @@ export class CoachSettingsComponent implements OnInit {
         this.snackBar.open(err?.error?.detail || 'Failed to save preferences.', 'Close', {
           duration: 3500,
         });
+      },
+    });
+  }
+
+  protected testMorningMotivation(): void {
+    if (this.isTestingMorningMotivation()) {
+      return;
+    }
+    this.isTestingMorningMotivation.set(true);
+    this.coachAiService.sendTestMorningMotivation().subscribe({
+      next: (res) => {
+        this.isTestingMorningMotivation.set(false);
+        if (res.sent) {
+          this.snackBar.open(
+            `Morning check-in sent: "${res.title ?? 'Good morning from Coach'}"`,
+            'Close',
+            { duration: 4000 },
+          );
+        } else {
+          this.snackBar.open(res.skippedReason || 'Morning check-in skipped.', 'Close', {
+            duration: 4500,
+          });
+        }
+      },
+      error: (err) => {
+        this.isTestingMorningMotivation.set(false);
+        this.snackBar.open(
+          err?.error?.detail || 'Could not send test morning notification.',
+          'Close',
+          { duration: 3500 },
+        );
       },
     });
   }

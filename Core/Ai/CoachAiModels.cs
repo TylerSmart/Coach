@@ -166,6 +166,13 @@ public sealed record SosPepTalkResponseDto(
     bool UsedFallback
 );
 
+public sealed record MorningMotivationResultDto(
+    bool Sent,
+    string? Title,
+    string? Body,
+    string? SkippedReason
+);
+
 public interface ICoachAiService
 {
     Task<CoachAiStatusDto> GetStatusAsync(
@@ -263,6 +270,13 @@ public interface ICoachAiService
     Task<SosPepTalkResponseDto> GetSosPepTalkAsync(
         Guid userId,
         SosPepTalkRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<MorningMotivationResultDto> TrySendMorningMotivationAsync(
+        Guid userId,
+        DateOnly? localDate = null,
+        bool isTest = false,
         CancellationToken cancellationToken = default
     );
 }

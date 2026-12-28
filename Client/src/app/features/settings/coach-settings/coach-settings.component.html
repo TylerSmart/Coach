@@ -217,7 +217,42 @@
               >
                 Auto-generate Weekly Coaching Brief on Sunday evenings
               </mat-slide-toggle>
+              <mat-slide-toggle
+                formControlName="enableMorningMotivationPush"
+                data-testid="enable-morning-motivation-toggle"
+              >
+                Morning motivational check-in from Coach (via local LLM)
+              </mat-slide-toggle>
             </div>
+            @if (form.controls.enableMorningMotivationPush.value) {
+              <div class="morning-motivation-row">
+                <mat-form-field appearance="outline">
+                  <mat-label>Morning notification time</mat-label>
+                  <input
+                    matInput
+                    data-testid="morning-motivation-time-input"
+                    [matTimepicker]="morningMotivationTimePicker"
+                    formControlName="morningMotivationTimeLocal"
+                  />
+                  <mat-timepicker-toggle matIconSuffix [for]="morningMotivationTimePicker" />
+                  <mat-timepicker #morningMotivationTimePicker />
+                </mat-form-field>
+                <button
+                  mat-stroked-button
+                  type="button"
+                  data-testid="test-morning-motivation-btn"
+                  [disabled]="isTestingMorningMotivation()"
+                  (click)="testMorningMotivation()"
+                >
+                  <mat-icon>auto_awesome</mat-icon>
+                  <span>{{ isTestingMorningMotivation() ? 'Sending...' : 'Send Test' }}</span>
+                </button>
+              </div>
+              <p class="prefs-helper">
+                Uses your configured local LLM and Coach persona. Skipped automatically if AI is
+                disabled or no local LLM is configured.
+              </p>
+            }
             @if (form.controls.enableOverdueBlockReminders.value) {
               <div class="two-col" style="margin-top: 0.75rem">
                 <mat-form-field appearance="outline">

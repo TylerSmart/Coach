@@ -283,6 +283,16 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
 
         var todayHeatmapCard = Page.GetByTestId("today-heatmap-card");
         await Expect(todayHeatmapCard).ToBeVisibleAsync();
+        await Expect(Page.Locator(".kpi-strip")).ToHaveCountAsync(0);
+        var heatmapBox = await todayHeatmapCard.BoundingBoxAsync();
+        var columnsBox = await Page.Locator(".today-columns").BoundingBoxAsync();
+        Assert.IsNotNull(heatmapBox);
+        Assert.IsNotNull(columnsBox);
+        Assert.IsLessThan(
+            columnsBox.Y,
+            heatmapBox.Y,
+            $"Yearly Consistency heatmap (Y={heatmapBox.Y}) should sit above Today columns (Y={columnsBox.Y})."
+        );
         await Expect(Page.GetByTestId("today-heatmap-scope-select")).ToBeVisibleAsync();
         await Expect(Page.GetByTestId("today-heatmap-year-select")).ToBeVisibleAsync();
         var todayHeatmapCells = todayHeatmapCard.Locator(".heat-cell:not(.is-pad)");
@@ -459,6 +469,21 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
             "() => document.documentElement.scrollWidth > window.innerWidth + 1"
         );
         Assert.IsFalse(mobileOverflowGoals, "Goals workspace overflowed horizontally at 360x800.");
+
+        // Mobile Goals filters start collapsed into a toggle button and expand cleanly on tap
+        var goalsFilterDrawer = Page.GetByTestId("goals-filter-chips-drawer");
+        var goalsFilterToggle = Page.GetByTestId("goals-filters-toggle-btn");
+        await Expect(goalsFilterToggle).ToBeVisibleAsync();
+        await Expect(goalsFilterDrawer).Not.ToBeVisibleAsync();
+        await goalsFilterToggle.ClickAsync();
+        await Expect(goalsFilterDrawer).ToBeVisibleAsync();
+        await goalsFilterDrawer.GetByTestId("filter-scope-personal").ClickAsync();
+        await Expect(Page.GetByTestId("goals-active-filter-count")).ToContainTextAsync("1");
+        await goalsFilterDrawer.GetByTestId("goals-clear-filters-btn").ClickAsync();
+        await Expect(Page.GetByTestId("goals-active-filter-count")).ToHaveCountAsync(0);
+        await goalsFilterToggle.ClickAsync();
+        await Expect(goalsFilterDrawer).Not.ToBeVisibleAsync();
+
         await CaptureVisualQaAsync("10-goals-mobile-360-light");
 
         await Page.GetByTestId("create-goal-btn").ClickAsync();
@@ -799,14 +824,18 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
 
         // 5. Ctrl+K command palette: done verb quick-log + goal highlight navigation + Areas tab hides filter bar
         await Page.Keyboard.PressAsync("Control+k");
+        var searchDialog = Page.GetByTestId("global-search-dialog");
         var searchInput = Page.GetByTestId("global-search-input");
+        await Expect(searchDialog).ToBeVisibleAsync();
         await Expect(searchInput).ToBeVisibleAsync();
         await searchInput.FillAsync("done Morning Walk");
         await Page.GetByTestId("palette-log-done").First.ClickAsync();
+        await Expect(searchDialog).Not.ToBeVisibleAsync();
         await Expect(walkCard.Locator(".status-pill")).ToContainTextAsync("Done");
 
         await Page.Keyboard.PressAsync("Control+k");
-        await Page.GetByTestId("global-search-input").FillAsync("Run 50 Miles");
+        await Expect(searchDialog).ToBeVisibleAsync();
+        await searchInput.FillAsync("Run 50 Miles");
         await Page.GetByTestId("global-search-hit").First.ClickAsync();
         await Expect(Page).ToHaveURLAsync(new Regex($@"/goals\?highlight={goalId}"));
         await Expect(Page.Locator("mat-card.goal-card.is-highlighted")).ToBeVisibleAsync();

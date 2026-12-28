@@ -449,6 +449,70 @@ internal static class CoachServiceHelpers
         return minutes.Value;
     }
 
+    internal static bool IsBlockPausedByVacation(
+        Guid? habitId,
+        Guid? routineStackId,
+        DateOnly blockDate,
+        IReadOnlyList<VacationPass> passes,
+        IReadOnlyDictionary<Guid, List<Habit>> routineHabitsById
+    )
+    {
+        if (passes.Count == 0)
+        {
+            return false;
+        }
+
+        var activePasses = passes
+            .Where(v => blockDate >= v.StartDate && blockDate <= v.EndDate)
+            .ToList();
+        if (activePasses.Count == 0)
+        {
+            return false;
+        }
+
+        if (habitId.HasValue)
+        {
+            return activePasses.Any(v =>
+                v.AppliesToAllHabits || v.Habits.Any(vh => vh.HabitId == habitId.Value)
+            );
+        }
+
+        if (routineStackId.HasValue)
+        {
+            if (activePasses.Any(v => v.AppliesToAllHabits))
+            {
+                return true;
+            }
+
+            if (
+                !routineHabitsById.TryGetValue(routineStackId.Value, out var members)
+                || members.Count == 0
+            )
+            {
+                return false;
+            }
+
+            var nonUnscheduled = members
+                .Where(h => h.CadenceType != HabitCadenceType.Unscheduled)
+                .ToList();
+            if (nonUnscheduled.Count == 0)
+            {
+                return false;
+            }
+
+            var dueMembers = nonUnscheduled
+                .Where(h => AdherenceCalculator.IsScheduledOnDate(ToScheduleSpec(h), blockDate))
+                .ToList();
+            var targetMembers = dueMembers.Count > 0 ? dueMembers : nonUnscheduled;
+
+            return targetMembers.All(m =>
+                activePasses.Any(v => v.Habits.Any(vh => vh.HabitId == m.Id))
+            );
+        }
+
+        return false;
+    }
+
     internal static IReadOnlyList<string> DeserializeConflictCalendarIds(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))

@@ -204,17 +204,25 @@ describe('TodayHubComponent', () => {
     fixture.detectChanges();
   });
 
-  it('loads Today plan summary and active goals card without morning/evening ritual cards', () => {
+  it('renders Yearly Consistency heatmap at top without top KPI summary cards or morning/evening ritual cards', () => {
     expect(component).toBeTruthy();
     const el: HTMLElement = fixture.nativeElement;
     const text = el.textContent;
     expect(text).toContain('Today');
-    expect(text).toContain('1 / 2');
-    expect(text).toContain('1 remaining');
-    expect(text).toContain('84%');
+    expect(el.querySelector('.kpi-strip')).toBeNull();
+    expect(text).not.toContain('Scheduled Today');
+    expect(text).not.toContain('Full vs. Min Viable');
     expect(text).not.toContain('Morning Plan');
     expect(text).not.toContain('Evening Reflection');
     expect(el.querySelector('[data-testid="today-goals-card"]')).not.toBeNull();
+
+    const heatmapCard = el.querySelector('[data-testid="today-heatmap-card"]');
+    const columnsEl = el.querySelector('.today-columns');
+    expect(heatmapCard).not.toBeNull();
+    expect(columnsEl).not.toBeNull();
+    expect(
+      heatmapCard!.compareDocumentPosition(columnsEl!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('shows date navigation and SOS Rescue without header New Habit or Focus Timer buttons', () => {

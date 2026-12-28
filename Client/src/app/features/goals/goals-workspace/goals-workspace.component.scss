@@ -15,12 +15,138 @@
   }
 }
 
+.filter-top-row,
+.filter-chips-drawer,
+.filter-group {
+  display: contents;
+}
+
+.mobile-filters-toggle-btn,
+.active-filters-summary,
+.filter-group-label {
+  display: none;
+}
+
+.clear-filters-btn {
+  min-height: 32px;
+  font-size: 0.78rem;
+}
+
 .area-chips,
 .kind-filters {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.55rem;
+
+    .search-field {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+    }
+  }
+
+  .filter-top-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  .mobile-filters-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    height: 40px;
+    min-height: 40px;
+    padding-block: 0;
+    --mat-button-outlined-horizontal-padding: 0.7rem;
+    --mat-button-outlined-icon-spacing: 0.3rem;
+    white-space: nowrap;
+
+    &.has-active {
+      border-color: var(--mat-sys-primary);
+      background: color-mix(in srgb, var(--mat-sys-primary-container) 42%, var(--mat-sys-surface));
+    }
+
+    .toggle-chevron {
+      margin-inline-start: 0.1rem;
+    }
+  }
+
+  .filter-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1;
+    background: var(--mat-sys-primary);
+    color: var(--mat-sys-on-primary);
+  }
+
+  .active-filters-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 0.65rem;
+    background: var(--mat-sys-surface-container);
+    font-size: 0.8rem;
+    color: var(--mat-sys-on-surface-variant);
+
+    button {
+      min-height: 30px;
+      padding-block: 0;
+    }
+  }
+
+  .filter-chips-drawer {
+    display: none;
+
+    &.is-expanded {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      padding: 0.75rem;
+      border-radius: 0.85rem;
+      background: var(--mat-sys-surface-container-low);
+      border: 1px solid var(--mat-sys-outline-variant);
+    }
+  }
+
+  .filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .filter-group-label {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mat-sys-on-surface-variant);
+  }
+
+  .clear-filters-btn {
+    align-self: flex-start;
+    min-height: 34px;
+    padding-block: 0.25rem;
+  }
 }
 
 .filter-chip {

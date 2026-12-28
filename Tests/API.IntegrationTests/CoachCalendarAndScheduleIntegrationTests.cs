@@ -2684,6 +2684,296 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         Assert.AreEqual(40, routineBlock.DurationMinutes);
     }
 
+    [TestMethod]
+    public async Task CreateVacationPass_RemovesScheduledBlocksAndGoogleEvents_AndSuppressesProposalsAndOverdueReminders()
+    {
+        var auth = await RegisterAndAuthorizeAsync(_client, "vacpass@example.com", "vacpassuser");
+
+        // Connect mock Google Calendar so synced block deletion is verified
+        var startOAuth = await (
+            await _client.PostAsJsonAsync("/api/calendar/google/start", new { })
+        ).Content.ReadFromJsonAsync<GoogleOAuthStartResponse>();
+        var state = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(startOAuth!.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var callbackResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=vac-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, callbackResp.StatusCode);
+        StringAssert.Contains(
+            callbackResp.Headers.Location?.ToString() ?? "",
+            "connected=true",
+            $"Callback failed: {callbackResp.Headers.Location}"
+        );
+        var calStatus = await _client.GetFromJsonAsync<CalendarConnectionDto>(
+            "/api/calendar/status"
+        );
+        Assert.IsTrue(
+            calStatus?.IsConnected,
+            $"Google not connected. LastError={calStatus?.LastError}"
+        );
+
+        var prefsResp = await _client.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(
+                TimeZoneId: "America/Denver",
+                ActiveDayStartLocal: "06:00",
+                ActiveDayEndLocal: "22:30",
+                QuietHoursStartLocal: "22:30",
+                QuietHoursEndLocal: "06:00",
+                EnableOverdueBlockReminders: true,
+                OverdueBlockGraceMinutes: 15
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefsResp.StatusCode);
+
+        var today = await GetUserTodayAsync(_client);
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+
+        var workHabit = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/habits",
+                    new UpsertHabitRequest(
+                        Title: "Work Inbox Zero",
+                        CadenceType: HabitCadenceType.Daily,
+                        StartDate: today,
+                        AutoScheduleEnabled: true
+                    )
+                )
+            ).Content.ReadFromJsonAsync<HabitDto>()
+        )!;
+
+        var workCompletedHabit = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/habits",
+                    new UpsertHabitRequest(
+                        Title: "Morning Standup Summary",
+                        CadenceType: HabitCadenceType.Daily,
+                        StartDate: today
+                    )
+                )
+            ).Content.ReadFromJsonAsync<HabitDto>()
+        )!;
+
+        var personalHabit = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/habits",
+                    new UpsertHabitRequest(
+                        Title: "Evening Walk",
+                        CadenceType: HabitCadenceType.Daily,
+                        StartDate: today
+                    )
+                )
+            ).Content.ReadFromJsonAsync<HabitDto>()
+        )!;
+
+        var stack = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/routines",
+                    new UpsertRoutineStackRequest(
+                        Name: "Workday Shutdown",
+                        ScheduleAsSingleBlock: true
+                    )
+                )
+            ).Content.ReadFromJsonAsync<RoutineStackDto>()
+        )!;
+        var stackHabit = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/habits",
+                    new UpsertHabitRequest(
+                        Title: "Update Jira Board",
+                        CadenceType: HabitCadenceType.Daily,
+                        StartDate: today,
+                        RoutineStackId: stack.Id
+                    )
+                )
+            ).Content.ReadFromJsonAsync<HabitDto>()
+        )!;
+
+        var startUtc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(9, 0), denverTz);
+        var endUtc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(9, 30), denverTz);
+
+        var workConfirmed = await CreateBlockAsync(
+            _client,
+            "Work Inbox Zero",
+            startUtc,
+            endUtc,
+            workHabit.Id
+        );
+        var workCompleted = await CreateBlockAsync(
+            _client,
+            "Work Completed Block",
+            startUtc.AddHours(1),
+            endUtc.AddHours(1),
+            workCompletedHabit.Id
+        );
+        await _client.PostAsJsonAsync(
+            $"/api/schedule/blocks/{workCompleted.Id}/complete",
+            new CompleteScheduledBlockRequest()
+        );
+
+        var personalBlock = await CreateBlockAsync(
+            _client,
+            "Evening Walk",
+            startUtc.AddHours(8),
+            endUtc.AddHours(8),
+            personalHabit.Id
+        );
+
+        // Sync workConfirmed to Google Calendar so we can assert DeleteCoachEventAsync runs on pass creation
+        var confirmResp = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest([workConfirmed.Id], SyncToGoogleCalendar: true)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, confirmResp.StatusCode);
+        var syncedWork = (
+            await confirmResp.Content.ReadFromJsonAsync<DayScheduleDto>()
+        )!.Blocks.First(b => b.Id == workConfirmed.Id);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(syncedWork.ExternalGoogleEventId));
+
+        // Seed a Proposed block and a Routine block directly via DbContext (and one legacy overdue Confirmed block later)
+        Guid proposedWorkBlockId;
+        Guid routineWorkBlockId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var proposedEntity = new App.Data.Entities.ScheduledBlock
+            {
+                Id = Guid.NewGuid(),
+                UserId = auth.Id,
+                HabitId = workHabit.Id,
+                Title = "Work Inbox Zero (Proposed)",
+                LocalDate = today.AddDays(1),
+                StartUtc = startUtc.AddDays(1),
+                EndUtc = endUtc.AddDays(1),
+                Status = ScheduledBlockStatus.Proposed,
+            };
+            var routineEntity = new App.Data.Entities.ScheduledBlock
+            {
+                Id = Guid.NewGuid(),
+                UserId = auth.Id,
+                RoutineStackId = stack.Id,
+                Title = "Workday Shutdown",
+                LocalDate = today,
+                StartUtc = startUtc.AddHours(7),
+                EndUtc = endUtc.AddHours(7),
+                Status = ScheduledBlockStatus.Confirmed,
+            };
+            proposedWorkBlockId = proposedEntity.Id;
+            routineWorkBlockId = routineEntity.Id;
+            db.ScheduledBlocks.AddRange(proposedEntity, routineEntity);
+            await db.SaveChangesAsync();
+        }
+
+        // Create VacationPass covering workHabit + stackHabit across today..+3
+        var passResp = await _client.PostAsJsonAsync(
+            "/api/habits/vacation-passes",
+            new UpsertVacationPassRequest(
+                Title: "PTO Week",
+                StartDate: today,
+                EndDate: today.AddDays(3),
+                AppliesToAllHabits: false,
+                HabitIds: [workHabit.Id, workCompletedHabit.Id, stackHabit.Id]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, passResp.StatusCode);
+        var createdPass = (await passResp.Content.ReadFromJsonAsync<VacationPassDto>())!;
+        Assert.AreEqual(3, createdPass.RemovedScheduledBlocksCount);
+        Assert.Contains(
+            syncedWork.ExternalGoogleEventId!,
+            _factory.FakeGoogleClient.DeletedCoachEventIds
+        );
+
+        var schedAfterPass = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=3"
+            )
+        )!;
+        Assert.IsFalse(schedAfterPass.Blocks.Any(b => b.Id == workConfirmed.Id));
+        Assert.IsFalse(schedAfterPass.Blocks.Any(b => b.Id == proposedWorkBlockId));
+        Assert.IsFalse(schedAfterPass.Blocks.Any(b => b.Id == routineWorkBlockId));
+        Assert.IsTrue(
+            schedAfterPass.Blocks.Any(b => b.Id == workCompleted.Id),
+            "Completed blocks must remain preserved in history."
+        );
+        Assert.IsTrue(
+            schedAfterPass.Blocks.Any(b => b.Id == personalBlock.Id),
+            "Non-paused habits must remain scheduled."
+        );
+
+        // Even if legacy Proposed or Confirmed blocks exist in the vacation range, GetSchedule hides Proposed suggestions
+        // and RunOverdueBlockReminderPassAsync auto-reconciles paused overdue blocks without notifying the user.
+        Guid legacyProposedId;
+        Guid legacyOverdueId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var legacyProposed = new App.Data.Entities.ScheduledBlock
+            {
+                Id = Guid.NewGuid(),
+                UserId = auth.Id,
+                HabitId = workHabit.Id,
+                Title = "Legacy Paused Suggestion",
+                LocalDate = today,
+                StartUtc = startUtc.AddHours(3),
+                EndUtc = endUtc.AddHours(3),
+                Status = ScheduledBlockStatus.Proposed,
+            };
+            var legacyOverdue = new App.Data.Entities.ScheduledBlock
+            {
+                Id = Guid.NewGuid(),
+                UserId = auth.Id,
+                HabitId = workHabit.Id,
+                Title = "Legacy Paused Overdue",
+                LocalDate = today,
+                StartUtc = startUtc,
+                EndUtc = endUtc,
+                Status = ScheduledBlockStatus.Confirmed,
+            };
+            legacyProposedId = legacyProposed.Id;
+            legacyOverdueId = legacyOverdue.Id;
+            db.ScheduledBlocks.AddRange(legacyProposed, legacyOverdue);
+            await db.SaveChangesAsync();
+        }
+
+        var schedWithLegacy = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.IsFalse(schedWithLegacy.Blocks.Any(b => b.Id == legacyProposedId));
+        Assert.AreEqual(0, schedWithLegacy.ProposedCount);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var sched = scope.ServiceProvider.GetRequiredService<IScheduleService>();
+            var passRes = await sched.RunOverdueBlockReminderPassAsync(endUtc.AddMinutes(30));
+            Assert.IsGreaterThanOrEqualTo(1, passRes.BlocksAutoReconciled);
+            Assert.AreEqual(0, passRes.RemindersSent);
+        }
+
+        var feed = (await _client.GetFromJsonAsync<NotificationFeedDto>("/api/notifications"))!;
+        Assert.IsFalse(
+            feed.Items.Any(n => n.Title.Contains("Legacy Paused Overdue", StringComparison.Ordinal))
+        );
+        var finalSched = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.AreEqual(
+            ScheduledBlockStatus.Skipped,
+            finalSched.Blocks.First(b => b.Id == legacyOverdueId).Status
+        );
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,

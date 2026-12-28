@@ -546,6 +546,48 @@
         [class.is-week-grid]="viewDays() === 7"
         data-testid="schedule-time-grid"
       >
+        @if (calendarSources().length > 0 || gridStartHour() > 0 || showEarlyHours()) {
+          <div class="time-grid-toolbar">
+            @if (calendarSources().length > 0) {
+              <div
+                class="grid-calendar-legend"
+                role="group"
+                aria-label="Toggle external calendars"
+                data-testid="grid-calendar-legend"
+              >
+                @for (src of calendarSources(); track src.sourceKey) {
+                  @let isHidden = hiddenCalendarSources().has(src.sourceKey);
+                  <button
+                    type="button"
+                    class="grid-legend-chip"
+                    [class]="'cal-tone-' + src.toneIndex"
+                    [class.is-hidden]="isHidden"
+                    [attr.aria-pressed]="!isHidden"
+                    [attr.data-testid]="'grid-legend-source-' + src.toneIndex"
+                    (click)="toggleCalendarSource(src.sourceKey)"
+                  >
+                    <span class="legend-swatch" aria-hidden="true"></span>
+                    <span>{{ src.label }}</span>
+                  </button>
+                }
+              </div>
+            }
+
+            @if (!hasEarlyItems()) {
+              <button
+                mat-button
+                type="button"
+                class="early-hours-btn"
+                data-testid="toggle-early-hours-btn"
+                (click)="showEarlyHours.set(!showEarlyHours())"
+              >
+                <mat-icon>{{ showEarlyHours() ? 'unfold_less' : 'unfold_more' }}</mat-icon>
+                <span>{{ showEarlyHours() ? 'Hide 12 AM–6 AM' : 'Show 12 AM–6 AM' }}</span>
+              </button>
+            }
+          </div>
+        }
+
         <div #gridScrollBody class="time-grid-scroll-body">
           <div class="time-grid-matrix" [style.--grid-day-count]="gridColumns().length || 1">
             <div class="time-grid-axis-head">Local</div>
@@ -565,16 +607,25 @@
                 <span class="day-iso">{{ col.localDate }}</span>
                 @if (col.allDayEvents.length > 0) {
                   <div class="grid-all-day-row">
-                    @for (ev of col.allDayEvents; track ev.id) {
-                      <span class="grid-all-day-chip">{{ ev.title }}</span>
+                    @for (ad of col.allDayEvents; track ad.event.id) {
+                      <button
+                        type="button"
+                        class="grid-all-day-chip"
+                        [class]="'cal-tone-' + ad.toneIndex"
+                        (click)="
+                          openExternalEventDetail(ad.event, col.localDate); $event.stopPropagation()
+                        "
+                      >
+                        {{ ad.event.title }}
+                      </button>
                     }
                   </div>
                 }
               </div>
             }
 
-            <div class="time-grid-axis" [style.height.px]="gridTotalHeight">
-              @for (hr of gridHours; track hr) {
+            <div class="time-grid-axis" [style.height.px]="gridTotalHeight()">
+              @for (hr of visibleGridHours(); track hr) {
                 <div class="time-grid-hour-label" [style.height.px]="gridHourHeight">
                   <span>{{ formatGridHour(hr) }}</span>
                 </div>
@@ -590,34 +641,64 @@
                 [class.is-drag-target]="gridDrag()?.previewLocalDate === col.localDate"
                 [class.is-last-col]="isLast"
                 [attr.data-day]="col.localDate"
-                [style.height.px]="gridTotalHeight"
+                [style.height.px]="gridTotalHeight()"
                 (click)="onGridDayBodyClick($event, col.localDate)"
                 (keydown.enter)="onGridDayBodyKeyEnter($event, col.localDate)"
               >
-                @for (hr of gridHours; track hr) {
+                @for (hr of visibleGridHours(); track hr) {
                   <div
                     class="grid-hour-slot"
-                    [style.top.px]="hr * gridHourHeight"
+                    [style.top.px]="(hr - gridStartHour()) * gridHourHeight"
                     [style.height.px]="gridHourHeight"
                   ></div>
                 }
 
                 @for (evItem of col.timedEvents; track evItem.event.id) {
                   <div
+                    role="button"
+                    tabindex="0"
                     class="grid-external"
+                    [class]="'cal-tone-' + evItem.toneIndex"
                     [class.is-free]="evItem.event.busyState === 'Free'"
+                    [class.is-compact]="evItem.isCompact"
+                    [attr.data-testid]="'grid-external-' + evItem.event.id"
+                    [attr.aria-label]="
+                      evItem.event.title + ', ' + evItem.event.sourceLabel + ', ' + evItem.timeLabel
+                    "
                     [style.top.px]="evItem.topPx"
                     [style.height.px]="evItem.heightPx"
-                    [title]="evItem.event.title + ' (' + evItem.timeLabel + ')'"
+                    [style.left]="'calc(' + evItem.leftPct + '% + 2px)'"
+                    [style.width]="'calc(' + evItem.widthPct + '% - 4px)'"
+                    [title]="
+                      evItem.event.title +
+                      ' · ' +
+                      evItem.event.sourceLabel +
+                      ' (' +
+                      evItem.timeLabel +
+                      ')'
+                    "
+                    (click)="
+                      openExternalEventDetail(evItem.event, col.localDate); $event.stopPropagation()
+                    "
+                    (keydown.enter)="
+                      openExternalEventDetail(evItem.event, col.localDate); $event.stopPropagation()
+                    "
                   >
                     <span class="grid-ext-title">{{ evItem.event.title }}</span>
-                    <span class="grid-ext-time">{{ evItem.timeLabel }}</span>
+                    @if (evItem.heightPx >= 46 && !evItem.isCompact) {
+                      <span class="grid-ext-source">{{ evItem.event.sourceLabel }}</span>
+                    }
+                    @if (evItem.heightPx >= 30) {
+                      <span class="grid-ext-time">{{ evItem.timeLabel }}</span>
+                    }
                   </div>
                 }
 
                 @for (item of col.timedBlocks; track item.block.id) {
                   <div
                     class="grid-block"
+                    tabindex="0"
+                    [attr.aria-label]="item.block.title + ' scheduled block — press Enter to edit'"
                     [class.is-proposed]="item.block.status === 'Proposed'"
                     [class.is-synced]="item.block.status === 'Synced'"
                     [class.is-completed]="item.block.status === 'Completed'"
@@ -625,11 +706,14 @@
                     [class.is-conflict]="item.block.hasConflict"
                     [class.is-overdue]="item.isOverdue"
                     [class.is-dragging]="item.isDragging"
+                    [class.is-compact]="item.isCompact"
                     [attr.data-testid]="'grid-block-' + item.block.id"
                     [style.top.px]="item.topPx"
                     [style.height.px]="item.heightPx"
                     [style.left]="'calc(' + item.leftPct + '% + 2px)'"
                     [style.width]="'calc(' + item.widthPct + '% - 4px)'"
+                    (click)="onGridBlockClick($event, item.block)"
+                    (keydown.enter)="onGridBlockKeyEnter($event, item.block)"
                     (pointerdown)="
                       onGridBlockPointerDown(
                         $event,

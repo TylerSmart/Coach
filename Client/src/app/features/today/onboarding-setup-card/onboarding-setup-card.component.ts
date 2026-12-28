@@ -281,6 +281,8 @@ export class OnboardingSetupCardComponent implements OnInit {
       overdueBlockGraceMinutes: existing?.overdueBlockGraceMinutes ?? 30,
       autoWeeklyBriefEnabled: existing?.autoWeeklyBriefEnabled ?? true,
       hasCompletedOnboarding,
+      enableMorningMotivationPush: existing?.enableMorningMotivationPush ?? true,
+      morningMotivationTimeLocal: existing?.morningMotivationTimeLocal ?? '07:00',
     };
   }
 

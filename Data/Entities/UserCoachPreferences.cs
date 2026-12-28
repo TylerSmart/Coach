@@ -54,6 +54,12 @@ public sealed class UserCoachPreferences : IAuditable
 
     public DateOnly? LastAutoWeeklyBriefLocalDate { get; set; }
 
+    public bool EnableMorningMotivationPush { get; set; } = true;
+
+    public string MorningMotivationTimeLocal { get; set; } = "07:00";
+
+    public DateOnly? LastMorningMotivationLocalDate { get; set; }
+
     public bool HasCompletedOnboarding { get; set; } = false;
 
     public DateTimeOffset CreatedAt { get; set; }

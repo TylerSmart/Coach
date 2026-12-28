@@ -27,7 +27,10 @@ public sealed record UserCoachPreferencesDto(
     int OverdueBlockGraceMinutes = 30,
     bool AutoWeeklyBriefEnabled = true,
     DateOnly? LastAutoWeeklyBriefLocalDate = null,
-    bool HasCompletedOnboarding = false
+    bool HasCompletedOnboarding = false,
+    bool EnableMorningMotivationPush = true,
+    string MorningMotivationTimeLocal = "07:00",
+    DateOnly? LastMorningMotivationLocalDate = null
 );
 
 public sealed record UpdateCoachPreferencesRequest(
@@ -51,7 +54,9 @@ public sealed record UpdateCoachPreferencesRequest(
     bool EnableOverdueBlockReminders = true,
     [Range(5, 240)] int OverdueBlockGraceMinutes = 30,
     bool AutoWeeklyBriefEnabled = true,
-    bool HasCompletedOnboarding = false
+    bool HasCompletedOnboarding = false,
+    bool EnableMorningMotivationPush = true,
+    [Required, MaxLength(5)] string MorningMotivationTimeLocal = "07:00"
 );
 
 public interface IClientTimeZoneAccessor

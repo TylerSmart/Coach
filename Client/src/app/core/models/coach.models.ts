@@ -175,6 +175,9 @@ export interface UserCoachPreferencesDto {
   autoWeeklyBriefEnabled?: boolean;
   lastAutoWeeklyBriefLocalDate?: string | null;
   hasCompletedOnboarding?: boolean;
+  enableMorningMotivationPush?: boolean;
+  morningMotivationTimeLocal?: string;
+  lastMorningMotivationLocalDate?: string | null;
 }
 
 export interface UpdateCoachPreferencesRequest {
@@ -199,6 +202,8 @@ export interface UpdateCoachPreferencesRequest {
   overdueBlockGraceMinutes?: number;
   autoWeeklyBriefEnabled?: boolean;
   hasCompletedOnboarding?: boolean;
+  enableMorningMotivationPush?: boolean;
+  morningMotivationTimeLocal?: string;
 }
 
 export interface LifeAreaDto {
@@ -513,6 +518,7 @@ export interface VacationPassDto {
   habitIds: string[];
   createdAt: string;
   modifiedAt: string;
+  removedScheduledBlocksCount?: number;
 }
 
 export interface UpsertVacationPassRequest {
@@ -1105,6 +1111,13 @@ export interface SosPepTalkResponseDto {
   message: string;
   actionSteps: string[];
   usedFallback: boolean;
+}
+
+export interface MorningMotivationResultDto {
+  sent: boolean;
+  title: string | null;
+  body: string | null;
+  skippedReason: string | null;
 }
 
 export interface HeatmapCellDto {

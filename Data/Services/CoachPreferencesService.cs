@@ -68,6 +68,10 @@ public sealed class CoachPreferencesService(
             request.AutoProposeTimeLocal,
             nameof(request.AutoProposeTimeLocal)
         );
+        var morningMotivationTime = CoachServiceHelpers.ParseRequiredTime(
+            request.MorningMotivationTimeLocal,
+            nameof(request.MorningMotivationTimeLocal)
+        );
 
         var prefs = await EnsureCreatedAsync(userId, cancellationToken);
         var wasAutoProposeEnabled = prefs.AutoProposeScheduleEnabled;
@@ -98,6 +102,11 @@ public sealed class CoachPreferencesService(
         prefs.EnableOverdueBlockReminders = request.EnableOverdueBlockReminders;
         prefs.OverdueBlockGraceMinutes = Math.Clamp(request.OverdueBlockGraceMinutes, 5, 240);
         prefs.AutoWeeklyBriefEnabled = request.AutoWeeklyBriefEnabled;
+        prefs.EnableMorningMotivationPush = request.EnableMorningMotivationPush;
+        prefs.MorningMotivationTimeLocal = morningMotivationTime.ToString(
+            "HH:mm",
+            CultureInfo.InvariantCulture
+        );
         prefs.HasCompletedOnboarding = request.HasCompletedOnboarding;
 
         if (
@@ -270,6 +279,9 @@ public sealed class CoachPreferencesService(
             p.OverdueBlockGraceMinutes,
             p.AutoWeeklyBriefEnabled,
             p.LastAutoWeeklyBriefLocalDate,
-            p.HasCompletedOnboarding
+            p.HasCompletedOnboarding,
+            p.EnableMorningMotivationPush,
+            p.MorningMotivationTimeLocal,
+            p.LastMorningMotivationLocalDate
         );
 }

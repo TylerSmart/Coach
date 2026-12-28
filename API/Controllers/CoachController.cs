@@ -219,4 +219,18 @@ public sealed class CoachController(ICoachAiService coachAiService) : CoachApiCo
                 )
             )
         );
+
+    [HttpPost("morning-motivation/test")]
+    [ProducesResponseType(typeof(MorningMotivationResultDto), StatusCodes.Status200OK)]
+    public Task<IActionResult> SendTestMorningMotivation(CancellationToken cancellationToken) =>
+        ExecuteDomainAsync(async () =>
+            Ok(
+                await coachAiService.TrySendMorningMotivationAsync(
+                    CurrentUserId,
+                    localDate: null,
+                    isTest: true,
+                    cancellationToken
+                )
+            )
+        );
 }

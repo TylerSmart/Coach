@@ -128,4 +128,40 @@ public static class CoachNudgeEvaluator
 
         return due;
     }
+
+    public static bool IsDueForMorningMotivation(
+        DateOnly localDate,
+        TimeOnly localTime,
+        UserCoachPreferencesDto prefs
+    )
+    {
+        ArgumentNullException.ThrowIfNull(prefs);
+
+        if (
+            !prefs.EnableMorningMotivationPush
+            || !prefs.AiEnabled
+            || prefs.LastMorningMotivationLocalDate == localDate
+        )
+        {
+            return false;
+        }
+
+        if (IsWithinQuietHours(localTime, prefs.QuietHoursStartLocal, prefs.QuietHoursEndLocal))
+        {
+            return false;
+        }
+
+        var start = TimeOnly.TryParseExact(
+            prefs.MorningMotivationTimeLocal?.Trim(),
+            "HH:mm",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out var parsedStart
+        )
+            ? parsedStart
+            : new TimeOnly(7, 0);
+
+        var windowEnd = start.Hour <= 20 ? start.AddHours(3) : new TimeOnly(23, 59, 59);
+        return localTime >= start && localTime < windowEnd;
+    }
 }

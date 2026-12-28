@@ -3,8 +3,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using App.Core.Ai;
+using App.Core.Analytics;
 using App.Core.Authentication;
 using App.Core.Coach;
+using App.Core.Notifications;
 using App.Core.Scheduling;
 using App.Data;
 using Microsoft.AspNetCore.Hosting;
@@ -546,6 +548,100 @@ public sealed class CoachAiIntegrationTests
         ).Content.ReadFromJsonAsync<SendCoachMessageResponseDto>();
         Assert.IsNotNull(overloadChat);
         StringAssert.Contains(overloadChat.AssistantMessage.Content, "Coach block(s)");
+    }
+
+    [TestMethod]
+    public async Task MorningMotivation_SkipsWhenUnconfiguredOrOffline_AndSendsOnceWhenConfigured()
+    {
+        await RegisterAndAuthorizeAsync(_adminClient, "morningadmin@example.com", "morningadmin");
+
+        await _adminClient.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(
+                TimeZoneId: "America/Denver",
+                ActiveDayStartLocal: "06:30",
+                ActiveDayEndLocal: "22:00",
+                QuietHoursStartLocal: "22:30",
+                QuietHoursEndLocal: "06:30",
+                AiEnabled: true,
+                EnableMorningMotivationPush: true,
+                MorningMotivationTimeLocal: "07:00"
+            )
+        );
+
+        await _adminClient.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(Title: "Morning Mobility", CadenceType: HabitCadenceType.Daily)
+        );
+
+        var today = (await _adminClient.GetFromJsonAsync<TodayPlanDto>("/api/today"))!.LocalDate;
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var morning715Utc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(7, 15), denverTz);
+
+        // 1. No LLM workflow configured -> skips cleanly (0 notifications, test endpoint reports SkippedReason)
+        var unconfiguredTest = await (
+            await _adminClient.PostAsJsonAsync("/api/coach/morning-motivation/test", new { })
+        ).Content.ReadFromJsonAsync<MorningMotivationResultDto>();
+        Assert.IsNotNull(unconfiguredTest);
+        Assert.IsFalse(unconfiguredTest.Sent);
+        StringAssert.Contains(unconfiguredTest.SkippedReason ?? "", "No local LLM");
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var analytics = scope.ServiceProvider.GetRequiredService<IAnalyticsService>();
+            var sent = await analytics.RunScheduledNudgeAndRampPassAsync(morning715Utc);
+            Assert.AreEqual(0, sent);
+        }
+
+        // 2. Configure workflows, simulate offline LLM host -> skips cleanly without fallback
+        await ConfigureWorkflowsAsync();
+        _factory.FakeLlmClient.SimulateOffline = true;
+
+        var offlineTest = await (
+            await _adminClient.PostAsJsonAsync("/api/coach/morning-motivation/test", new { })
+        ).Content.ReadFromJsonAsync<MorningMotivationResultDto>();
+        Assert.IsNotNull(offlineTest);
+        Assert.IsFalse(offlineTest.Sent);
+        StringAssert.Contains(offlineTest.SkippedReason ?? "", "unavailable");
+
+        // 3. Bring LLM host online -> scheduled pass sends 1 morning motivation notification & deduplicates same day
+        _factory.FakeLlmClient.SimulateOffline = false;
+        _factory.FakeLlmClient.NextChatResponseJson = JsonSerializer.Serialize(
+            new
+            {
+                title = "Fresh start for Morning Mobility",
+                body = "Start your morning cleanly with one deliberate Morning Mobility session.",
+            }
+        );
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var analytics = scope.ServiceProvider.GetRequiredService<IAnalyticsService>();
+            var sent1 = await analytics.RunScheduledNudgeAndRampPassAsync(morning715Utc);
+            Assert.AreEqual(1, sent1);
+
+            // Second run same morning -> skipped via LastMorningMotivationLocalDate
+            var sent2 = await analytics.RunScheduledNudgeAndRampPassAsync(
+                morning715Utc.AddMinutes(10)
+            );
+            Assert.AreEqual(0, sent2);
+        }
+
+        var feed = (
+            await _adminClient.GetFromJsonAsync<NotificationFeedDto>("/api/notifications")
+        )!;
+        Assert.HasCount(
+            1,
+            feed.Items.Where(n => n.Title == "Fresh start for Morning Mobility").ToList()
+        );
+
+        // 4. Test endpoint succeeds when LLM is online
+        var liveTest = await (
+            await _adminClient.PostAsJsonAsync("/api/coach/morning-motivation/test", new { })
+        ).Content.ReadFromJsonAsync<MorningMotivationResultDto>();
+        Assert.IsNotNull(liveTest);
+        Assert.IsTrue(liveTest.Sent);
+        Assert.AreEqual("Fresh start for Morning Mobility", liveTest.Title);
     }
 
     private async Task ConfigureWorkflowsAsync()

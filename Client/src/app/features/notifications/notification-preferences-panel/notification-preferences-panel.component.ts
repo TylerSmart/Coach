@@ -178,6 +178,8 @@ export class NotificationPreferencesPanelComponent implements OnInit {
       overdueBlockGraceMinutes: existing?.overdueBlockGraceMinutes ?? 30,
       autoWeeklyBriefEnabled: existing?.autoWeeklyBriefEnabled ?? true,
       hasCompletedOnboarding: existing?.hasCompletedOnboarding,
+      enableMorningMotivationPush: existing?.enableMorningMotivationPush ?? true,
+      morningMotivationTimeLocal: existing?.morningMotivationTimeLocal ?? '07:00',
     };
 
     forkJoin({

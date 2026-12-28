@@ -175,7 +175,8 @@ public sealed record VacationPassDto(
     bool AppliesToAllHabits,
     IReadOnlyList<Guid> HabitIds,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    int RemovedScheduledBlocksCount = 0
 );
 
 public sealed record UpsertVacationPassRequest(

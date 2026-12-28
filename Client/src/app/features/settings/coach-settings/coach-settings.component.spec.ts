@@ -5,6 +5,7 @@ import { of } from 'rxjs';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { AdminLlmService } from '../../../core/services/coach/admin-llm.service';
+import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
 import { CoachSettingsComponent } from './coach-settings.component';
 
@@ -14,6 +15,9 @@ describe('CoachSettingsComponent', () => {
   let mockPrefsService: {
     getPreferences: ReturnType<typeof vi.fn>;
     updatePreferences: ReturnType<typeof vi.fn>;
+  };
+  let mockCoachAiService: {
+    sendTestMorningMotivation: ReturnType<typeof vi.fn>;
   };
 
   const samplePrefs = {
@@ -39,6 +43,8 @@ describe('CoachSettingsComponent', () => {
     lastAutoProposedAtUtc: '2026-12-23T14:05:00Z',
     enableOverdueBlockReminders: true,
     overdueBlockGraceMinutes: 45,
+    enableMorningMotivationPush: true,
+    morningMotivationTimeLocal: '07:15',
   };
 
   beforeEach(async () => {
@@ -46,12 +52,23 @@ describe('CoachSettingsComponent', () => {
       getPreferences: vi.fn().mockReturnValue(of(samplePrefs)),
       updatePreferences: vi.fn().mockReturnValue(of(samplePrefs)),
     };
+    mockCoachAiService = {
+      sendTestMorningMotivation: vi.fn().mockReturnValue(
+        of({
+          sent: false,
+          title: null,
+          body: null,
+          skippedReason: 'No local LLM workflow is configured yet.',
+        }),
+      ),
+    };
 
     await TestBed.configureTestingModule({
       imports: [CoachSettingsComponent],
       providers: [
         provideRouter([]),
         { provide: CoachPreferencesService, useValue: mockPrefsService },
+        { provide: CoachAiService, useValue: mockCoachAiService },
         {
           provide: CalendarService,
           useValue: {
@@ -159,6 +176,36 @@ describe('CoachSettingsComponent', () => {
       expect.objectContaining({
         enableOverdueBlockReminders: true,
         overdueBlockGraceMinutes: 60,
+      }),
+    );
+  });
+
+  it('saves morning motivation preferences and triggers test notification check', () => {
+    const toggle = fixture.nativeElement.querySelector(
+      '[data-testid="enable-morning-motivation-toggle"]',
+    );
+    expect(toggle).toBeTruthy();
+
+    const testBtn = fixture.nativeElement.querySelector(
+      '[data-testid="test-morning-motivation-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(testBtn).toBeTruthy();
+    testBtn!.click();
+    expect(mockCoachAiService.sendTestMorningMotivation).toHaveBeenCalled();
+
+    component['form'].controls.enableMorningMotivationPush.setValue(false);
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="test-morning-motivation-btn"]'),
+    ).toBeNull();
+
+    component['form'].controls.enableMorningMotivationPush.setValue(true);
+    component['save']();
+
+    expect(mockPrefsService.updatePreferences).toHaveBeenCalledWith(
+      expect.objectContaining({
+        enableMorningMotivationPush: true,
+        morningMotivationTimeLocal: '07:15',
       }),
     );
   });

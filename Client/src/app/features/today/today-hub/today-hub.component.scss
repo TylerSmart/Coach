@@ -87,43 +87,6 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
-.kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-
-.kpi-card {
-  padding: 0.9rem 1rem;
-  border-radius: 0.9rem;
-  background: var(--mat-sys-surface-container-low);
-  border: 1px solid var(--mat-sys-outline-variant);
-  box-shadow: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-
-  .kpi-label {
-    font-size: 0.76rem;
-    font-weight: 650;
-    color: var(--mat-sys-on-surface-variant);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-  }
-
-  .kpi-value {
-    font-size: 1.35rem;
-    font-weight: 750;
-    font-variant-numeric: tabular-nums;
-    color: var(--mat-sys-on-surface);
-  }
-
-  .kpi-sub {
-    font-size: 0.78rem;
-    color: var(--mat-sys-on-surface-variant);
-  }
-}
-
 .nmt-section {
   padding: 1rem;
   border-radius: 1rem;
@@ -587,10 +550,6 @@
 
   .today-sos-btn {
     width: 100%;
-  }
-
-  .kpi-strip {
-    grid-template-columns: 1fr;
   }
 
   .heatmap-controls {

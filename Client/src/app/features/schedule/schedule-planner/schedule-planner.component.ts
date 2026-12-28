@@ -42,10 +42,14 @@ import {
   BlockEditDialogComponent,
   BlockEditDialogData,
 } from '../block-edit-dialog/block-edit-dialog.component';
+import {
+  ExternalEventDetailDialogComponent,
+  ExternalEventDetailDialogData,
+  ExternalEventDetailDialogResult,
+} from '../external-event-detail-dialog/external-event-detail-dialog.component';
 
 const GRID_HOUR_HEIGHT = 64;
 const GRID_MINUTES_PER_DAY = 24 * 60;
-const GRID_HOURS = Array.from({ length: 24 }, (_, idx) => idx);
 
 interface TimelineEntry {
   trackKey: string;
@@ -62,10 +66,23 @@ interface DayGroup {
   entries: TimelineEntry[];
 }
 
+interface GridCalendarSource {
+  sourceKey: string;
+  label: string;
+  sourceType: string;
+  toneIndex: number;
+}
+
 interface GridTimedExternalItem {
   event: ExternalCalendarEventDto;
+  startMinutes: number;
+  endMinutes: number;
   topPx: number;
   heightPx: number;
+  leftPct: number;
+  widthPct: number;
+  toneIndex: number;
+  isCompact: boolean;
   timeLabel: string;
 }
 
@@ -77,6 +94,7 @@ interface GridTimedBlockItem {
   heightPx: number;
   leftPct: number;
   widthPct: number;
+  isCompact: boolean;
   isOverdue: boolean;
   isDragging: boolean;
   previewTimeLabel: string | null;
@@ -86,7 +104,7 @@ interface GridDayColumn {
   localDate: string;
   label: string;
   isToday: boolean;
-  allDayEvents: ExternalCalendarEventDto[];
+  allDayEvents: { event: ExternalCalendarEventDto; toneIndex: number }[];
   timedEvents: GridTimedExternalItem[];
   timedBlocks: GridTimedBlockItem[];
 }
@@ -128,9 +146,99 @@ export class SchedulePlannerComponent implements OnInit {
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly gridHours = GRID_HOURS;
   protected readonly gridHourHeight = GRID_HOUR_HEIGHT;
-  protected readonly gridTotalHeight = 24 * GRID_HOUR_HEIGHT;
+  protected readonly showEarlyHours = signal<boolean>(false);
+  protected readonly hiddenCalendarSources = signal<Set<string>>(new Set());
+
+  protected readonly calendarSources = computed<GridCalendarSource[]>(() => {
+    const s = this.schedule();
+    if (!s) {
+      return [];
+    }
+    const seen = new Map<string, GridCalendarSource>();
+    for (const ev of s.externalEvents) {
+      if (ev.isCoachOwned) {
+        continue;
+      }
+      const sourceKey = this.resolveExternalSourceKey(ev);
+      if (!seen.has(sourceKey)) {
+        seen.set(sourceKey, {
+          sourceKey,
+          label: ev.sourceLabel || ev.sourceType || 'Calendar',
+          sourceType: ev.sourceType,
+          toneIndex: seen.size % 6,
+        });
+      }
+    }
+    return Array.from(seen.values());
+  });
+
+  protected readonly sourceToneMap = computed<Map<string, number>>(
+    () => new Map(this.calendarSources().map((s) => [s.sourceKey, s.toneIndex])),
+  );
+
+  protected readonly hasEarlyItems = computed<boolean>(() => {
+    const s = this.schedule();
+    if (!s) {
+      return false;
+    }
+    const tz = s.timeZoneId;
+    const hidden = this.hiddenCalendarSources();
+    const base = fromDateOnly(s.startDate) ?? new Date();
+    const end = fromDateOnly(s.endDate) ?? base;
+    const totalDays = Math.max(1, Math.round((end.getTime() - base.getTime()) / 86_400_000) + 1);
+    const firstDate = toDateOnly(base);
+
+    for (const b of s.blocks) {
+      const startMin = this.getMinutesInTimeZone(new Date(b.startUtc), tz);
+      if (startMin < 6 * 60) {
+        return true;
+      }
+    }
+
+    for (const ev of s.externalEvents) {
+      if (ev.isCoachOwned || ev.isAllDay) {
+        continue;
+      }
+      if (hidden.has(this.resolveExternalSourceKey(ev))) {
+        continue;
+      }
+      const startObj = new Date(ev.startUtc);
+      const endObj = new Date(ev.endUtc);
+      if (!Number.isFinite(startObj.getTime())) {
+        continue;
+      }
+      const evStartDate = this.toDateOnlyInTimeZone(startObj, tz);
+      const effEndMs =
+        Number.isFinite(endObj.getTime()) && endObj.getTime() > startObj.getTime()
+          ? endObj.getTime() - 1
+          : startObj.getTime();
+      const evEndDate = this.toDateOnlyInTimeZone(new Date(effEndMs), tz);
+      if (evStartDate < firstDate && evEndDate >= firstDate) {
+        return true;
+      }
+      if (totalDays > 1 && evEndDate > evStartDate) {
+        return true;
+      }
+      const startMin = this.getMinutesInTimeZone(startObj, tz);
+      if (startMin < 6 * 60) {
+        return true;
+      }
+    }
+
+    return false;
+  });
+
+  protected readonly gridStartHour = computed<number>(() =>
+    this.showEarlyHours() || this.hasEarlyItems() ? 0 : 6,
+  );
+  protected readonly visibleGridHours = computed<number[]>(() => {
+    const start = this.gridStartHour();
+    return Array.from({ length: 24 - start }, (_, idx) => start + idx);
+  });
+  protected readonly gridTotalHeight = computed<number>(
+    () => (24 - this.gridStartHour()) * GRID_HOUR_HEIGHT,
+  );
 
   protected readonly schedule = signal<DayScheduleDto | null>(null);
   protected readonly startDate = signal<string>(toDateOnly(new Date()));
@@ -278,6 +386,9 @@ export class SchedulePlannerComponent implements OnInit {
 
     const tz = s.timeZoneId;
     const drag = this.gridDrag();
+    const hidden = this.hiddenCalendarSources();
+    const toneMap = this.sourceToneMap();
+    const startHour = this.gridStartHour();
     const dates = this.groupedDays().map((d) => ({
       localDate: d.localDate,
       label: d.label,
@@ -303,7 +414,7 @@ export class SchedulePlannerComponent implements OnInit {
     }
 
     for (const ev of s.externalEvents) {
-      if (ev.isCoachOwned) {
+      if (ev.isCoachOwned || hidden.has(this.resolveExternalSourceKey(ev))) {
         continue;
       }
       const startObj = new Date(ev.startUtc);
@@ -357,8 +468,14 @@ export class SchedulePlannerComponent implements OnInit {
 
     return dates.map((d) => {
       const dayEvents = eventsByDate.get(d.localDate) ?? [];
-      const allDayEvents = dayEvents.filter((ev) => ev.isAllDay);
-      const timedEvents: GridTimedExternalItem[] = dayEvents
+      const allDayEvents = dayEvents
+        .filter((ev) => ev.isAllDay)
+        .map((ev) => ({
+          event: ev,
+          toneIndex: toneMap.get(this.resolveExternalSourceKey(ev)) ?? 0,
+        }));
+
+      const rawTimedEvents = dayEvents
         .filter((ev) => !ev.isAllDay)
         .map((ev) => {
           const startDate = new Date(ev.startUtc);
@@ -375,13 +492,19 @@ export class SchedulePlannerComponent implements OnInit {
               : Math.max(startMin + 15, this.getMinutesInTimeZone(endDate, tz));
           return {
             event: ev,
-            topPx: (startMin / 60) * GRID_HOUR_HEIGHT,
-            heightPx: Math.max(20, ((endMin - startMin) / 60) * GRID_HOUR_HEIGHT),
+            startMin,
+            endMin,
+            toneIndex: toneMap.get(this.resolveExternalSourceKey(ev)) ?? 0,
             timeLabel: this.formatTimeRange(ev.startUtc, ev.endUtc),
           };
         });
 
-      const timedBlocks = this.layoutTimedBlocks(rawBlocksByDate.get(d.localDate) ?? []);
+      const { timedEvents, timedBlocks } = this.layoutDayGridItems(
+        rawTimedEvents,
+        rawBlocksByDate.get(d.localDate) ?? [],
+        startHour,
+      );
+
       return {
         localDate: d.localDate,
         label: d.label,
@@ -469,7 +592,10 @@ export class SchedulePlannerComponent implements OnInit {
       }
       this.initializedGridScrollEls.add(scrollEl);
       const applyInitialScroll = () => {
-        scrollEl.scrollTop = Math.max(0, 7 * GRID_HOUR_HEIGHT - 16);
+        if (scrollEl.scrollHeight > scrollEl.clientHeight + 2) {
+          const offsetHours = Math.max(0, 7 - this.gridStartHour());
+          scrollEl.scrollTop = Math.max(0, offsetHours * GRID_HOUR_HEIGHT - 16);
+        }
       };
       if (typeof requestAnimationFrame === 'function') {
         const rafId = requestAnimationFrame(applyInitialScroll);
@@ -944,6 +1070,8 @@ export class SchedulePlannerComponent implements OnInit {
             overdueBlockGraceMinutes: prefs.overdueBlockGraceMinutes,
             autoWeeklyBriefEnabled: prefs.autoWeeklyBriefEnabled,
             hasCompletedOnboarding: prefs.hasCompletedOnboarding,
+            enableMorningMotivationPush: prefs.enableMorningMotivationPush,
+            morningMotivationTimeLocal: prefs.morningMotivationTimeLocal,
           })
           .subscribe({
             next: () => {
@@ -1031,6 +1159,117 @@ export class SchedulePlannerComponent implements OnInit {
     }
   }
 
+  protected toggleCalendarSource(sourceKey: string): void {
+    this.hiddenCalendarSources.update((curr) => {
+      const next = new Set(curr);
+      if (next.has(sourceKey)) {
+        next.delete(sourceKey);
+      } else {
+        next.add(sourceKey);
+      }
+      return next;
+    });
+  }
+
+  protected openExternalEventDetail(ev: ExternalCalendarEventDto, localDate: string): void {
+    const col = this.gridColumns().find((c) => c.localDate === localDate);
+    const toneMap = this.sourceToneMap();
+    const tz = this.schedule()?.timeZoneId;
+    const evStartObj = new Date(ev.startUtc);
+    const evEndObj = new Date(ev.endUtc);
+    const evStartMs = evStartObj.getTime();
+    const evEndMs = evEndObj.getTime();
+
+    const overlappingEvents = (col?.timedEvents ?? [])
+      .filter((item) => {
+        if (item.event.id === ev.id) {
+          return false;
+        }
+        if (ev.isAllDay) {
+          return true;
+        }
+        const sMs = new Date(item.event.startUtc).getTime();
+        const eMs = new Date(item.event.endUtc).getTime();
+        return sMs < evEndMs && eMs > evStartMs;
+      })
+      .map((item) => ({
+        event: item.event,
+        timeLabel: item.timeLabel,
+        toneIndex: item.toneIndex,
+      }));
+
+    const overlappingBlocks = (col?.timedBlocks ?? [])
+      .filter((item) => {
+        if (ev.isAllDay) {
+          return true;
+        }
+        const sMs = new Date(item.block.startUtc).getTime();
+        const eMs = new Date(item.block.endUtc).getTime();
+        return sMs < evEndMs && eMs > evStartMs;
+      })
+      .map((item) => ({
+        block: item.block,
+        timeLabel: this.formatTimeRange(item.block.startUtc, item.block.endUtc),
+      }));
+
+    const ref = this.dialog.open<
+      ExternalEventDetailDialogComponent,
+      ExternalEventDetailDialogData,
+      ExternalEventDetailDialogResult
+    >(ExternalEventDetailDialogComponent, {
+      width: '480px',
+      maxWidth: '95vw',
+      data: {
+        event: ev,
+        localDateLabel: this.formatDayHeader(localDate),
+        timeRangeLabel: this.formatTimeRange(ev.startUtc, ev.endUtc, ev.isAllDay),
+        sourceToneIndex: toneMap.get(this.resolveExternalSourceKey(ev)) ?? 0,
+        overlappingEvents,
+        overlappingBlocks,
+      },
+    });
+
+    ref.afterClosed().subscribe((result) => {
+      if (result?.editBlock) {
+        this.openEditBlock(result.editBlock);
+      }
+    });
+    void tz;
+  }
+
+  protected isTouchOrMobileDragDisabled(event?: PointerEvent): boolean {
+    if (event?.pointerType === 'touch') {
+      return true;
+    }
+    if (typeof window === 'undefined') {
+      return false;
+    }
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+      return true;
+    }
+    return window.innerWidth <= 768;
+  }
+
+  protected onGridBlockClick(event: MouseEvent, block: ScheduledBlockDto): void {
+    const targetEl = event.target as HTMLElement | null;
+    if (targetEl?.closest('button')) {
+      return;
+    }
+    event.stopPropagation();
+    if (this.isTouchOrMobileDragDisabled()) {
+      this.openEditBlock(block);
+    }
+  }
+
+  protected onGridBlockKeyEnter(event: Event, block: ScheduledBlockDto): void {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.openEditBlock(block);
+  }
+
   protected formatGridHour(hour: number): string {
     const dt = new Date(2026, 0, 1, hour, 0, 0, 0);
     return dt.toLocaleTimeString(undefined, { hour: 'numeric' });
@@ -1050,8 +1289,9 @@ export class SchedulePlannerComponent implements OnInit {
       return;
     }
     const rect = container.getBoundingClientRect();
-    const offsetY = Math.max(0, Math.min(this.gridTotalHeight - 1, event.clientY - rect.top));
-    const rawMin = (offsetY / GRID_HOUR_HEIGHT) * 60;
+    const totalHeight = this.gridTotalHeight();
+    const offsetY = Math.max(0, Math.min(totalHeight - 1, event.clientY - rect.top));
+    const rawMin = this.gridStartHour() * 60 + (offsetY / GRID_HOUR_HEIGHT) * 60;
     const snapped = Math.max(0, Math.min(GRID_MINUTES_PER_DAY - 30, Math.floor(rawMin / 15) * 15));
     this.openCreateBlock({
       date: localDate,
@@ -1075,7 +1315,12 @@ export class SchedulePlannerComponent implements OnInit {
     durationMinutes: number,
     mode: 'move' | 'resize',
   ): void {
-    if (event.button !== 0 || block.status === 'Completed' || block.status === 'Skipped') {
+    if (
+      this.isTouchOrMobileDragDisabled(event) ||
+      event.button !== 0 ||
+      block.status === 'Completed' ||
+      block.status === 'Skipped'
+    ) {
       return;
     }
     const targetEl = event.target as HTMLElement | null;
@@ -1088,6 +1333,7 @@ export class SchedulePlannerComponent implements OnInit {
     this.activeDragCleanup?.();
 
     const originDate = block.localDate;
+    const minStartMin = this.gridStartHour() * 60;
     this.gridDrag.set({
       mode,
       block,
@@ -1114,7 +1360,7 @@ export class SchedulePlannerComponent implements OnInit {
 
       if (current.mode === 'move') {
         const nextStart = Math.max(
-          0,
+          minStartMin,
           Math.min(
             GRID_MINUTES_PER_DAY - current.originDurationMin,
             current.originStartMin + deltaMin,
@@ -1249,57 +1495,188 @@ export class SchedulePlannerComponent implements OnInit {
     return null;
   }
 
-  private layoutTimedBlocks(
-    items: {
+  private resolveExternalSourceKey(ev: ExternalCalendarEventDto): string {
+    return (
+      ev.calendarSourceKey || `${ev.sourceType}:${ev.externalCalendarId || ev.sourceLabel || ''}`
+    );
+  }
+
+  private layoutDayGridItems(
+    rawExternal: {
+      event: ExternalCalendarEventDto;
+      startMin: number;
+      endMin: number;
+      toneIndex: number;
+      timeLabel: string;
+    }[],
+    rawBlocks: {
       block: ScheduledBlockDto;
       startMinutes: number;
       durationMinutes: number;
       isDragging: boolean;
       previewTimeLabel: string | null;
     }[],
-  ): GridTimedBlockItem[] {
-    if (items.length === 0) {
-      return [];
+    startHour: number,
+  ): { timedEvents: GridTimedExternalItem[]; timedBlocks: GridTimedBlockItem[] } {
+    const startOffsetMin = startHour * 60;
+
+    type UnifiedItem =
+      | {
+          kind: 'external';
+          key: string;
+          start: number;
+          end: number;
+          ext: (typeof rawExternal)[number];
+        }
+      | {
+          kind: 'block';
+          key: string;
+          start: number;
+          end: number;
+          blk: (typeof rawBlocks)[number];
+        };
+
+    const draggedBlocks = rawBlocks.filter((b) => b.isDragging);
+    const staticItems: UnifiedItem[] = [
+      ...rawExternal.map((ext) => ({
+        kind: 'external' as const,
+        key: `ext:${ext.event.id}`,
+        start: ext.startMin,
+        end: Math.max(ext.startMin + 15, ext.endMin),
+        ext,
+      })),
+      ...rawBlocks
+        .filter((b) => !b.isDragging)
+        .map((blk) => ({
+          kind: 'block' as const,
+          key: `blk:${blk.block.id}`,
+          start: blk.startMinutes,
+          end: Math.max(blk.startMinutes + 15, blk.startMinutes + blk.durationMinutes),
+          blk,
+        })),
+    ].sort((a, b) => {
+      if (a.start !== b.start) {
+        return a.start - b.start;
+      }
+      const durDiff = b.end - b.start - (a.end - a.start);
+      if (durDiff !== 0) {
+        return durDiff;
+      }
+      if (a.kind !== b.kind) {
+        return a.kind === 'external' ? -1 : 1;
+      }
+      return a.key.localeCompare(b.key);
+    });
+
+    // Partition into transitively overlapping clusters
+    const clusters: UnifiedItem[][] = [];
+    let currentCluster: UnifiedItem[] = [];
+    let clusterMaxEnd = -1;
+
+    for (const item of staticItems) {
+      if (currentCluster.length === 0 || item.start < clusterMaxEnd) {
+        currentCluster.push(item);
+        clusterMaxEnd = Math.max(clusterMaxEnd, item.end);
+      } else {
+        clusters.push(currentCluster);
+        currentCluster = [item];
+        clusterMaxEnd = item.end;
+      }
+    }
+    if (currentCluster.length > 0) {
+      clusters.push(currentCluster);
     }
 
-    const sorted = [...items].sort((a, b) => a.startMinutes - b.startMinutes);
-    const activeLanes: number[] = [];
-    const assignments = sorted.map((item) => {
-      const start = item.startMinutes;
-      const end = item.startMinutes + item.durationMinutes;
-      let lane = activeLanes.findIndex((laneEnd) => laneEnd <= start);
-      if (lane === -1) {
-        lane = activeLanes.length;
-        activeLanes.push(end);
-      } else {
-        activeLanes[lane] = end;
-      }
-      return { item, start, end, lane };
-    });
+    const timedEvents: GridTimedExternalItem[] = [];
+    const timedBlocks: GridTimedBlockItem[] = [];
 
-    return assignments.map((entry) => {
-      let maxLane = entry.lane;
-      for (const other of assignments) {
-        if (other.start < entry.end && other.end > entry.start && other.lane > maxLane) {
-          maxLane = other.lane;
+    for (const cluster of clusters) {
+      const laneEnds: number[] = [];
+      const placed = cluster.map((item) => {
+        let lane = laneEnds.findIndex((endMin) => endMin <= item.start);
+        if (lane === -1) {
+          lane = laneEnds.length;
+          laneEnds.push(item.end);
+        } else {
+          laneEnds[lane] = item.end;
+        }
+        return { item, lane };
+      });
+
+      const laneCount = Math.max(1, laneEnds.length);
+
+      for (const entry of placed) {
+        let colSpan = 1;
+        for (let nextLane = entry.lane + 1; nextLane < laneCount; nextLane++) {
+          const blocked = placed.some(
+            (other) =>
+              other.lane === nextLane &&
+              other.item.start < entry.item.end &&
+              other.item.end > entry.item.start,
+          );
+          if (blocked) {
+            break;
+          }
+          colSpan++;
+        }
+
+        const leftPct = (entry.lane / laneCount) * 100;
+        const widthPct = (colSpan / laneCount) * 100;
+        const isCompact = widthPct <= 40;
+        const topPx = (Math.max(0, entry.item.start - startOffsetMin) / 60) * GRID_HOUR_HEIGHT;
+
+        if (entry.item.kind === 'external') {
+          const ext = entry.item.ext;
+          const heightPx = Math.max(24, ((ext.endMin - ext.startMin) / 60) * GRID_HOUR_HEIGHT);
+          timedEvents.push({
+            event: ext.event,
+            startMinutes: ext.startMin,
+            endMinutes: ext.endMin,
+            topPx,
+            heightPx,
+            leftPct,
+            widthPct,
+            toneIndex: ext.toneIndex,
+            isCompact,
+            timeLabel: ext.timeLabel,
+          });
+        } else {
+          const blk = entry.item.blk;
+          const heightPx = Math.max(44, (blk.durationMinutes / 60) * GRID_HOUR_HEIGHT);
+          timedBlocks.push({
+            block: blk.block,
+            startMinutes: blk.startMinutes,
+            durationMinutes: blk.durationMinutes,
+            topPx,
+            heightPx,
+            leftPct,
+            widthPct,
+            isCompact,
+            isOverdue: this.isBlockOverdue(blk.block),
+            isDragging: false,
+            previewTimeLabel: blk.previewTimeLabel,
+          });
         }
       }
-      const laneCount = Math.max(1, maxLane + 1);
-      const widthPct = 100 / laneCount;
-      const leftPct = entry.lane * widthPct;
-      return {
-        block: entry.item.block,
-        startMinutes: entry.item.startMinutes,
-        durationMinutes: entry.item.durationMinutes,
-        topPx: (entry.item.startMinutes / 60) * GRID_HOUR_HEIGHT,
-        heightPx: Math.max(44, (entry.item.durationMinutes / 60) * GRID_HOUR_HEIGHT),
-        leftPct,
-        widthPct,
-        isOverdue: this.isBlockOverdue(entry.item.block),
-        isDragging: entry.item.isDragging,
-        previewTimeLabel: entry.item.previewTimeLabel,
-      };
-    });
+    }
+
+    for (const blk of draggedBlocks) {
+      timedBlocks.push({
+        block: blk.block,
+        startMinutes: blk.startMinutes,
+        durationMinutes: blk.durationMinutes,
+        topPx: (Math.max(0, blk.startMinutes - startOffsetMin) / 60) * GRID_HOUR_HEIGHT,
+        heightPx: Math.max(44, (blk.durationMinutes / 60) * GRID_HOUR_HEIGHT),
+        leftPct: 0,
+        widthPct: 100,
+        isCompact: false,
+        isOverdue: this.isBlockOverdue(blk.block),
+        isDragging: true,
+        previewTimeLabel: blk.previewTimeLabel,
+      });
+    }
+
+    return { timedEvents, timedBlocks };
   }
 
   private getMinutesInTimeZone(date: Date, timeZoneId?: string | null): number {

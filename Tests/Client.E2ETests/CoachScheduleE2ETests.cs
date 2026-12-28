@@ -455,7 +455,7 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
             $"Header did not remain sticky at top of scroll body: headY={firstHeadDesktop.Y}, bodyY={scrollBodyBoxDesktop.Y}"
         );
 
-        // Mobile 360x800: zero document horizontal overflow + synchronized horizontal scroll & sticky left axis
+        // Mobile 360x800: zero document horizontal overflow, un-trapped vertical scroll, no touch resize handle, & sticky axis
         await Page.SetViewportSizeAsync(360, 800);
         await Page.WaitForTimeoutAsync(200);
         var mobileOverflow = await Page.EvaluateAsync<bool>(
@@ -464,6 +464,15 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
         Assert.IsFalse(
             mobileOverflow,
             "Schedule time grid overflowed page horizontally at 360x800."
+        );
+        await Expect(timeGrid.GetByTestId("grid-block-resize-handle").First).Not.ToBeVisibleAsync();
+        var mobileScrollCheck = await scrollBody.EvaluateAsync<JsonElement>(
+            "el => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight })"
+        );
+        Assert.IsLessThanOrEqualTo(
+            mobileScrollCheck.GetProperty("clientHeight").GetInt32() + 2,
+            mobileScrollCheck.GetProperty("scrollHeight").GetInt32(),
+            "Mobile time-grid-scroll-body should not trap vertical scrolling inside an inner box."
         );
 
         await scrollBody.EvaluateAsync("el => { el.scrollLeft = 240; }");
@@ -486,6 +495,245 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
             Math.Abs(axisHeadBoxMobile.X - axisBoxMobile.X),
             $"Axis corner head misaligned from axis after horizontal scroll: headX={axisHeadBoxMobile.X}, axisX={axisBoxMobile.X}"
         );
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task OverlappingCalendars_AndVacationPassScheduleCleanup_WorkEndToEnd()
+    {
+        await using var isolatedServer = await PlaywrightServerFixture.StartAsync([
+            "--GoogleCalendar:AllowPrivateNetworkIcs=true",
+        ]);
+        var baseUrl = isolatedServer.ServerUrl;
+
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var nowDenver = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, denverTz);
+        var today = DateOnly.FromDateTime(nowDenver.DateTime);
+
+        var workStart = DeterministicScheduler.LocalToUtc(today, new TimeOnly(10, 0), denverTz);
+        var workEnd = DeterministicScheduler.LocalToUtc(today, new TimeOnly(11, 0), denverTz);
+        var wifeStart = DeterministicScheduler.LocalToUtc(today, new TimeOnly(10, 15), denverTz);
+        var wifeEnd = DeterministicScheduler.LocalToUtc(today, new TimeOnly(11, 15), denverTz);
+
+        var workIcs = string.Join(
+            "\r\n",
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//Coach E2E//EN",
+                "BEGIN:VEVENT",
+                "UID:e2e-work-overlap-1",
+                "SUMMARY:Work Architecture Sync",
+                $"DTSTART:{workStart:yyyyMMddTHHmmssZ}",
+                $"DTEND:{workEnd:yyyyMMddTHHmmssZ}",
+                "END:VEVENT",
+                "END:VCALENDAR",
+                "",
+            ]
+        );
+        var wifeIcs = string.Join(
+            "\r\n",
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//Coach E2E//EN",
+                "BEGIN:VEVENT",
+                "UID:e2e-wife-overlap-1",
+                "SUMMARY:Wife Dentist Appointment",
+                $"DTSTART:{wifeStart:yyyyMMddTHHmmssZ}",
+                $"DTEND:{wifeEnd:yyyyMMddTHHmmssZ}",
+                "END:VEVENT",
+                "END:VCALENDAR",
+                "",
+            ]
+        );
+
+        using var cts = new CancellationTokenSource();
+        using var workListener = new TcpListener(IPAddress.Loopback, 0);
+        using var wifeListener = new TcpListener(IPAddress.Loopback, 0);
+        workListener.Start();
+        wifeListener.Start();
+        var workPort = ((IPEndPoint)workListener.LocalEndpoint).Port;
+        var wifePort = ((IPEndPoint)wifeListener.LocalEndpoint).Port;
+        var workTask = ServeIcsLoopAsync(workListener, () => workIcs, cts.Token);
+        var wifeTask = ServeIcsLoopAsync(wifeListener, () => wifeIcs, cts.Token);
+
+        await using var ctx = await Browser.NewContextAsync(
+            new BrowserNewContextOptions
+            {
+                TimezoneId = "America/Denver",
+                ViewportSize = new ViewportSize { Width = 1280, Height = 800 },
+            }
+        );
+        ctx.SetDefaultTimeout(IsInteractiveDebugSession ? 0 : DefaultActionTimeoutMs);
+        ctx.SetDefaultNavigationTimeout(IsInteractiveDebugSession ? 0 : DefaultNavigationTimeoutMs);
+
+        try
+        {
+            var page = await ctx.NewPageAsync();
+            var username = $"ovl_{Guid.NewGuid():N}"[..12];
+            var email = $"ovl_{Guid.NewGuid():N}@example.com";
+            const string password = "AppSecret123!";
+
+            await page.GotoAsync($"{baseUrl}/login");
+            await page.Locator(".mat-mdc-tab", new() { HasText = "Create Account" }).ClickAsync();
+            var registerForm = page.Locator("form[aria-label='Create account form']");
+            await registerForm.Locator("input[formcontrolname='username']").FillAsync(username);
+            await registerForm.Locator("input[formcontrolname='email']").FillAsync(email);
+            await registerForm.Locator("input[formcontrolname='password']").FillAsync(password);
+            await registerForm
+                .Locator("input[formcontrolname='confirmPassword']")
+                .FillAsync(password);
+            await registerForm.Locator("button[type='submit']").ClickAsync();
+            await Expect(page).ToHaveURLAsync(new Regex(".*/today.*"), new() { Timeout = 15000 });
+
+            using var apiClient = new HttpClient { BaseAddress = new Uri(baseUrl) };
+            var loginResp = await apiClient.PostAsJsonAsync(
+                "/api/auth/login",
+                new LoginRequest(email, password)
+            );
+            loginResp.EnsureSuccessStatusCode();
+            var auth = (await loginResp.Content.ReadFromJsonAsync<AuthResponse>())!;
+            apiClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                auth.Token
+            );
+
+            await apiClient.PutAsJsonAsync(
+                "/api/preferences",
+                new UpdateCoachPreferencesRequest(TimeZoneId: "America/Denver")
+            );
+            await apiClient.PostAsJsonAsync(
+                "/api/calendar/ics",
+                new CreateIcsSubscriptionRequest(
+                    "Work Calendar",
+                    $"http://127.0.0.1:{workPort}/work.ics"
+                )
+            );
+            await apiClient.PostAsJsonAsync(
+                "/api/calendar/ics",
+                new CreateIcsSubscriptionRequest(
+                    "Wife Calendar",
+                    $"http://127.0.0.1:{wifePort}/wife.ics"
+                )
+            );
+
+            var workHabitResp = await apiClient.PostAsJsonAsync(
+                "/api/habits",
+                new UpsertHabitRequest(Title: "Daily Work Standup Prep", EstimatedMinutes: 30)
+            );
+            workHabitResp.EnsureSuccessStatusCode();
+            var workHabit = (await workHabitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+            await apiClient.PostAsJsonAsync(
+                "/api/schedule/blocks",
+                new CreateOrUpdateBlockRequest(
+                    "Daily Work Standup Prep",
+                    workStart.AddMinutes(30),
+                    workStart.AddMinutes(60),
+                    HabitId: workHabit.Id
+                )
+            );
+
+            await page.GotoAsync($"{baseUrl}/schedule");
+            await page.RunAndWaitForResponseAsync(
+                async () => await page.GetByTestId("sync-calendars-btn").ClickAsync(),
+                r => r.Url.Contains("/api/calendar/sync") && r.Status == 200
+            );
+
+            await page.GetByTestId("schedule-layout-grid-btn").ClickAsync();
+            var timeGrid = page.GetByTestId("schedule-time-grid");
+            await Expect(timeGrid).ToBeVisibleAsync();
+
+            var workEvt = timeGrid.Locator(
+                ".grid-external",
+                new() { HasText = "Work Architecture Sync" }
+            );
+            var wifeEvt = timeGrid.Locator(
+                ".grid-external",
+                new() { HasText = "Wife Dentist Appointment" }
+            );
+            var coachBlk = timeGrid.Locator(
+                ".grid-block",
+                new() { HasText = "Daily Work Standup Prep" }
+            );
+            await Expect(workEvt).ToBeVisibleAsync();
+            await Expect(wifeEvt).ToBeVisibleAsync();
+            await Expect(coachBlk).ToBeVisibleAsync();
+
+            // Side-by-side non-overlapping geometry across Work + Wife + Coach block
+            var boxWork = await workEvt.BoundingBoxAsync();
+            var boxWife = await wifeEvt.BoundingBoxAsync();
+            var boxCoach = await coachBlk.BoundingBoxAsync();
+            Assert.IsNotNull(boxWork);
+            Assert.IsNotNull(boxWife);
+            Assert.IsNotNull(boxCoach);
+            var boxes = new[] { boxWork, boxWife, boxCoach }.OrderBy(b => b.X).ToArray();
+            Assert.IsLessThanOrEqualTo(
+                boxes[1].X + 1.5f,
+                boxes[0].X + boxes[0].Width,
+                $"Overlapping column 0 and 1 collided horizontally ({boxes[0].X}..{boxes[0].X + boxes[0].Width} vs {boxes[1].X})."
+            );
+            Assert.IsLessThanOrEqualTo(
+                boxes[2].X + 1.5f,
+                boxes[1].X + boxes[1].Width,
+                $"Overlapping column 1 and 2 collided horizontally ({boxes[1].X}..{boxes[1].X + boxes[1].Width} vs {boxes[2].X})."
+            );
+
+            // Clicking an external event opens detail inspector showing overlapping events
+            await workEvt.ClickAsync();
+            var detailDialog = page.Locator("app-external-event-detail-dialog");
+            await Expect(detailDialog).ToBeVisibleAsync();
+            await Expect(detailDialog).ToContainTextAsync("Work Architecture Sync");
+            await Expect(detailDialog).ToContainTextAsync("Wife Dentist Appointment");
+            await Expect(detailDialog).ToContainTextAsync("Daily Work Standup Prep");
+            await detailDialog.Locator("button.close-btn").ClickAsync();
+            await Expect(detailDialog).Not.ToBeVisibleAsync();
+
+            // Legend chip toggles visibility of Wife Calendar
+            await Expect(page.GetByTestId("grid-calendar-legend")).ToBeVisibleAsync();
+            await page.GetByTestId("grid-calendar-legend")
+                .Locator("button", new() { HasText = "Wife Calendar" })
+                .ClickAsync();
+            await Expect(wifeEvt).ToHaveCountAsync(0);
+            await page.GetByTestId("grid-calendar-legend")
+                .Locator("button", new() { HasText = "Wife Calendar" })
+                .ClickAsync();
+            await Expect(wifeEvt).ToBeVisibleAsync();
+
+            // Creating a Vacation Pass for Daily Work Standup Prep removes its scheduled block immediately
+            var passResp = await apiClient.PostAsJsonAsync(
+                "/api/habits/vacation-passes",
+                new UpsertVacationPassRequest(
+                    "Work Break",
+                    today,
+                    today.AddDays(2),
+                    AppliesToAllHabits: false,
+                    HabitIds: [workHabit.Id]
+                )
+            );
+            passResp.EnsureSuccessStatusCode();
+            await page.ReloadAsync();
+            await page.GetByTestId("schedule-layout-grid-btn").ClickAsync();
+            await Expect(
+                    timeGrid.Locator(".grid-block", new() { HasText = "Daily Work Standup Prep" })
+                )
+                .ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await cts.CancelAsync();
+            workListener.Stop();
+            wifeListener.Stop();
+            try
+            {
+                await Task.WhenAll(workTask, wifeTask);
+            }
+            catch
+            {
+                // Expected on listener shutdown
+            }
+        }
     }
 
     private static async Task ServeIcsLoopAsync(

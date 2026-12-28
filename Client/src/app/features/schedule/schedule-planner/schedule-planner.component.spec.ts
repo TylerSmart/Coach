@@ -638,4 +638,133 @@ describe('SchedulePlannerComponent', () => {
       expect(cols[i].classList.contains('is-last-col')).toBe(i === 6);
     }
   });
+
+  it('lays out overlapping multi-calendar events and blocks side-by-side, toggles legend, inspects overlaps, and skips touch drag', () => {
+    const start = component['startDate']();
+    const parts = start.split('-').map(Number);
+    const localStart = new Date(parts[0], parts[1] - 1, parts[2], 9, 0, 0, 0);
+    const iso = (minOffset: number) =>
+      new Date(localStart.getTime() + minOffset * 60_000).toISOString();
+
+    mockScheduleService.getSchedule.mockReturnValue(
+      of({
+        startDate: start,
+        endDate: start,
+        timeZoneId: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        externalEvents: [
+          {
+            id: 'ext-work',
+            sourceType: 'Ics',
+            sourceLabel: 'Work',
+            externalCalendarId: 'work',
+            title: 'Standup & Review',
+            startUtc: iso(0),
+            endUtc: iso(60),
+            isAllDay: false,
+            busyState: 'Busy',
+            isCoachOwned: false,
+            calendarSourceKey: 'ics:work',
+          },
+          {
+            id: 'ext-wife',
+            sourceType: 'Ics',
+            sourceLabel: 'Wife',
+            externalCalendarId: 'wife',
+            title: 'Dentist Pickup',
+            startUtc: iso(15),
+            endUtc: iso(75),
+            isAllDay: false,
+            busyState: 'Busy',
+            isCoachOwned: false,
+            calendarSourceKey: 'ics:wife',
+          },
+        ],
+        blocks: [
+          {
+            ...sampleSchedule.blocks[0],
+            id: 'b-overlap',
+            title: 'Focus Sprint',
+            localDate: start,
+            startUtc: iso(30),
+            endUtc: iso(60),
+            durationMinutes: 30,
+          },
+        ],
+        unplacedItems: [],
+        proposedCount: 1,
+        conflictCount: 1,
+      }),
+    );
+
+    component['setViewDays'](1);
+    component['setViewLayout']('grid');
+    component['loadSchedule'](false);
+    fixture.detectChanges();
+
+    const col = component['gridColumns']()[0];
+    expect(col.timedEvents.length).toBe(2);
+    expect(col.timedBlocks.length).toBe(1);
+    // 3 overlapping items -> 3 equal lanes (~33.33% each) with distinct left offsets and tones
+    expect(col.timedEvents[0].toneIndex).not.toBe(col.timedEvents[1].toneIndex);
+    const lefts = [
+      col.timedEvents[0].leftPct,
+      col.timedEvents[1].leftPct,
+      col.timedBlocks[0].leftPct,
+    ].sort((a, b) => a - b);
+    expect(lefts[0]).toBeCloseTo(0, 1);
+    expect(lefts[1]).toBeCloseTo(33.33, 1);
+    expect(lefts[2]).toBeCloseTo(66.67, 1);
+
+    // Legend toggle hides a source and restores it
+    const legendBtn = fixture.nativeElement.querySelector(
+      '[data-testid="grid-legend-source-1"]',
+    ) as HTMLButtonElement | null;
+    expect(legendBtn).toBeTruthy();
+    legendBtn!.click();
+    fixture.detectChanges();
+    expect(component['gridColumns']()[0].timedEvents.length).toBe(1);
+    legendBtn!.click();
+    fixture.detectChanges();
+    expect(component['gridColumns']()[0].timedEvents.length).toBe(2);
+
+    // Clicking an external event opens ExternalEventDetailDialogComponent
+    const dialog = TestBed.inject(MatDialog) as unknown as { open: ReturnType<typeof vi.fn> };
+    const extEl = fixture.nativeElement.querySelector(
+      '[data-testid="grid-external-ext-work"]',
+    ) as HTMLElement | null;
+    expect(extEl).toBeTruthy();
+    extEl!.click();
+    expect(dialog.open).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({
+        data: expect.objectContaining({
+          event: expect.objectContaining({ id: 'ext-work' }),
+        }),
+      }),
+    );
+
+    // Touch pointerdown does NOT activate gridDrag
+    const touchEvent = {
+      pointerType: 'touch',
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+      target: document.createElement('div'),
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    } as unknown as PointerEvent;
+    component['onGridBlockPointerDown'](touchEvent, col.timedBlocks[0].block, 570, 30, 'move');
+    expect(component['gridDrag']()).toBeNull();
+    expect(touchEvent.preventDefault).not.toHaveBeenCalled();
+
+    // Early-hours toggle switches 6 AM..11 PM -> 12 AM..11 PM
+    expect(component['gridStartHour']()).toBe(6);
+    const earlyToggle = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-early-hours-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(earlyToggle).toBeTruthy();
+    earlyToggle!.click();
+    fixture.detectChanges();
+    expect(component['gridStartHour']()).toBe(0);
+  });
 });

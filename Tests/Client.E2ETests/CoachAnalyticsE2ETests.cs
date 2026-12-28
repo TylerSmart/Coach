@@ -187,6 +187,39 @@ public sealed class CoachAnalyticsE2ETests : E2ETestBase
         await Page.SetViewportSizeAsync(360, 800);
         await Page.WaitForTimeoutAsync(200);
         AssertNoOverflow(await CheckOverflowAsync(), "/analytics (dark)");
+
+        // Verify the 4 top action buttons align in a tidy 2x2 grid on 360px mobile
+        var actionButtons = Page.GetByTestId("analytics-action-buttons").Locator("button");
+        await Expect(actionButtons).ToHaveCountAsync(4);
+        var b0 = await actionButtons.Nth(0).BoundingBoxAsync();
+        var b1 = await actionButtons.Nth(1).BoundingBoxAsync();
+        var b2 = await actionButtons.Nth(2).BoundingBoxAsync();
+        var b3 = await actionButtons.Nth(3).BoundingBoxAsync();
+        Assert.IsNotNull(b0);
+        Assert.IsNotNull(b1);
+        Assert.IsNotNull(b2);
+        Assert.IsNotNull(b3);
+        Assert.IsLessThanOrEqualTo(
+            1.5f,
+            Math.Abs(b0.Width - b1.Width),
+            $"Row 1 mobile analytics buttons widths differed ({b0.Width} vs {b1.Width})."
+        );
+        Assert.IsLessThanOrEqualTo(
+            1.5f,
+            Math.Abs(b0.Y - b1.Y),
+            $"Row 1 mobile analytics buttons were not on the same row ({b0.Y} vs {b1.Y})."
+        );
+        Assert.IsGreaterThan(
+            b0.Y + 4f,
+            b2.Y,
+            $"Row 2 button should sit below row 1 ({b2.Y} vs {b0.Y})."
+        );
+        Assert.IsLessThanOrEqualTo(
+            1.5f,
+            Math.Abs(b2.Width - b3.Width),
+            $"Row 2 mobile analytics buttons widths differed ({b2.Width} vs {b3.Width})."
+        );
+
         await CaptureVisualQaAsync("03-analytics-mobile-360-dark");
 
         await Page.Locator("button[aria-label*='Theme:']").First.ClickAsync();

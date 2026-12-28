@@ -95,4 +95,20 @@ describe('AnalyticsDashboardComponent', () => {
       queryParams: { date: '2026-12-10' },
     });
   });
+
+  it('groups the 4 action buttons inside analytics-action-buttons with file input outside', () => {
+    const container = fixture.nativeElement.querySelector(
+      '[data-testid="analytics-action-buttons"]',
+    ) as HTMLElement | null;
+    expect(container).toBeTruthy();
+    const buttons = Array.from(container!.querySelectorAll('button'));
+    expect(buttons.length).toBe(4);
+    expect(container!.querySelector('input[type="file"]')).toBeNull();
+    expect(buttons.map((b) => b.getAttribute('data-testid'))).toEqual([
+      'check-ramp-up-btn',
+      'export-json-btn',
+      'export-csv-btn',
+      'import-json-btn',
+    ]);
+  });
 });

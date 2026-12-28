@@ -412,6 +412,46 @@ public sealed class ScheduleService(
             )
             .ToListAsync(cancellationToken);
 
+        var routineHabitsForProposal = habits
+            .Where(h => h.UserId == userId && h.RoutineStackId.HasValue)
+            .GroupBy(h => h.RoutineStackId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        if (!request.ReplaceExistingProposals && vacationWindows.Count > 0)
+        {
+            var pausedProposedIds = existingWeekBlocks
+                .Where(b =>
+                    b.Status == ScheduledBlockStatus.Proposed
+                    && b.LocalDate >= effectiveStart
+                    && b.LocalDate <= effectiveEnd
+                    && CoachServiceHelpers.IsBlockPausedByVacation(
+                        b.HabitId,
+                        b.RoutineStackId,
+                        b.LocalDate,
+                        vacationWindows,
+                        routineHabitsForProposal
+                    )
+                )
+                .Select(b => b.Id)
+                .ToHashSet();
+
+            if (pausedProposedIds.Count > 0)
+            {
+                var pausedProposedEntities = await dbContext
+                    .ScheduledBlocks.Where(b => pausedProposedIds.Contains(b.Id))
+                    .ToListAsync(cancellationToken);
+                if (pausedProposedEntities.Count > 0)
+                {
+                    dbContext.ScheduledBlocks.RemoveRange(pausedProposedEntities);
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+
+                existingWeekBlocks = existingWeekBlocks
+                    .Where(b => !pausedProposedIds.Contains(b.Id))
+                    .ToList();
+            }
+        }
+
         var existingBlocks = existingWeekBlocks
             .Where(b => b.LocalDate >= effectiveStart && b.LocalDate <= effectiveEnd)
             .ToList();
@@ -1459,6 +1499,18 @@ public sealed class ScheduleService(
                     cancellationToken
                 );
 
+                var minLocalDate = localDates.Min();
+                var maxLocalDate = localDates.Max();
+                var userVacations = await dbContext
+                    .VacationPasses.AsNoTracking()
+                    .Include(v => v.Habits)
+                    .Where(v =>
+                        v.UserId == userId
+                        && v.StartDate <= maxLocalDate
+                        && v.EndDate >= minLocalDate
+                    )
+                    .ToListAsync(cancellationToken);
+
                 var reconciledForUser = 0;
                 var userTz = CoachServiceHelpers.ResolveTimeZone(pref.TimeZoneId);
                 var localTime = TimeOnly.FromDateTime(
@@ -1473,6 +1525,24 @@ public sealed class ScheduleService(
                 var pendingReminderBlocks = new List<ScheduledBlock>();
                 foreach (var block in userBlocks)
                 {
+                    if (
+                        CoachServiceHelpers.IsBlockPausedByVacation(
+                            block.HabitId,
+                            block.RoutineStackId,
+                            block.LocalDate,
+                            userVacations,
+                            routineHabitsById
+                        )
+                    )
+                    {
+                        block.Status = ScheduledBlockStatus.Skipped;
+                        block.HasConflict = false;
+                        block.ConflictReason = null;
+                        reconciledForUser++;
+                        blocksAutoReconciled++;
+                        continue;
+                    }
+
                     if (
                         block.HabitId.HasValue
                         && logByHabitDate.TryGetValue(
@@ -1509,24 +1579,50 @@ public sealed class ScheduleService(
                             out var stackHabits
                         )
                         && stackHabits.Count > 0
-                        && stackHabits.All(h =>
-                            logByHabitDate.TryGetValue(
-                                (h.Id, block.LocalDate),
-                                out var memberStatus
-                            )
-                            && (
-                                memberStatus == HabitLogStatus.Full
-                                || memberStatus == HabitLogStatus.MinimumViable
-                            )
-                        )
                     )
                     {
-                        block.Status = ScheduledBlockStatus.Completed;
-                        block.HasConflict = false;
-                        block.ConflictReason = null;
-                        reconciledForUser++;
-                        blocksAutoReconciled++;
-                        continue;
+                        var scheduledMembers = stackHabits
+                            .Where(h =>
+                                AdherenceCalculator.IsScheduledOnDate(
+                                    CoachServiceHelpers.ToScheduleSpec(h),
+                                    block.LocalDate
+                                )
+                            )
+                            .ToList();
+                        var checkMembers =
+                            scheduledMembers.Count > 0 ? scheduledMembers : stackHabits;
+
+                        var allHandled = checkMembers.All(h =>
+                            logByHabitDate.TryGetValue((h.Id, block.LocalDate), out _)
+                            || CoachServiceHelpers.IsBlockPausedByVacation(
+                                h.Id,
+                                null,
+                                block.LocalDate,
+                                userVacations,
+                                routineHabitsById
+                            )
+                        );
+                        if (allHandled)
+                        {
+                            var anyPositive = checkMembers.Any(h =>
+                                logByHabitDate.TryGetValue(
+                                    (h.Id, block.LocalDate),
+                                    out var memberStatus
+                                )
+                                && (
+                                    memberStatus == HabitLogStatus.Full
+                                    || memberStatus == HabitLogStatus.MinimumViable
+                                )
+                            );
+                            block.Status = anyPositive
+                                ? ScheduledBlockStatus.Completed
+                                : ScheduledBlockStatus.Skipped;
+                            block.HasConflict = false;
+                            block.ConflictReason = null;
+                            reconciledForUser++;
+                            blocksAutoReconciled++;
+                            continue;
+                        }
                     }
 
                     pendingReminderBlocks.Add(block);
@@ -2033,11 +2129,42 @@ public sealed class ScheduleService(
             ))
             .ToList();
 
+        var minBlockDate = blocks.Min(b => b.LocalDate);
+        var maxBlockDate = blocks.Max(b => b.LocalDate);
+        var userVacations = await dbContext
+            .VacationPasses.AsNoTracking()
+            .Include(v => v.Habits)
+            .Where(v =>
+                v.UserId == userId && v.StartDate <= maxBlockDate && v.EndDate >= minBlockDate
+            )
+            .ToListAsync(cancellationToken);
+
         var newlyConflicted = new List<ScheduledBlock>();
         var totalConflicted = 0;
 
         foreach (var block in blocks)
         {
+            if (
+                CoachServiceHelpers.IsBlockPausedByVacation(
+                    block.HabitId,
+                    block.RoutineStackId,
+                    block.LocalDate,
+                    userVacations,
+                    routineHabitsById
+                )
+            )
+            {
+                if (block.HasConflict || block.Status == ScheduledBlockStatus.ConflictDetected)
+                {
+                    block.HasConflict = false;
+                    block.ConflictReason = null;
+                    block.Status = !string.IsNullOrWhiteSpace(block.ExternalGoogleEventId)
+                        ? ScheduledBlockStatus.Synced
+                        : ScheduledBlockStatus.Confirmed;
+                }
+                continue;
+            }
+
             var applicableKeys = ResolveBlockApplicableKeysFromLoaded(
                 block,
                 scopeContext.DefaultSourceKeys,
@@ -2197,6 +2324,46 @@ public sealed class ScheduleService(
             .Where(b => b.UserId == userId && b.LocalDate >= startDate && b.LocalDate <= endDate)
             .OrderBy(b => b.StartUtc)
             .ToListAsync(cancellationToken);
+
+        var proposedRoutineIds = blocks
+            .Where(b => b.Status == ScheduledBlockStatus.Proposed && b.RoutineStackId.HasValue)
+            .Select(b => b.RoutineStackId!.Value)
+            .Distinct()
+            .ToList();
+
+        if (blocks.Any(b => b.Status == ScheduledBlockStatus.Proposed))
+        {
+            var vacationPasses = await dbContext
+                .VacationPasses.AsNoTracking()
+                .Include(v => v.Habits)
+                .Where(v => v.UserId == userId && v.StartDate <= endDate && v.EndDate >= startDate)
+                .ToListAsync(cancellationToken);
+
+            if (vacationPasses.Count > 0)
+            {
+                var routineHabitsById =
+                    proposedRoutineIds.Count > 0
+                        ? await LoadRoutineHabitsMapAsync(
+                            userId,
+                            proposedRoutineIds,
+                            cancellationToken
+                        )
+                        : [];
+
+                blocks = blocks
+                    .Where(b =>
+                        b.Status != ScheduledBlockStatus.Proposed
+                        || !CoachServiceHelpers.IsBlockPausedByVacation(
+                            b.HabitId,
+                            b.RoutineStackId,
+                            b.LocalDate,
+                            vacationPasses,
+                            routineHabitsById
+                        )
+                    )
+                    .ToList();
+            }
+        }
 
         var blockDtos = blocks.Select(MapBlockDto).ToList();
 

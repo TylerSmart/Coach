@@ -65,32 +65,6 @@
         </button>
       </div>
 
-      <button
-        mat-stroked-button
-        type="button"
-        data-testid="check-ramp-up-btn"
-        [disabled]="isWorking()"
-        (click)="checkRampUps()"
-      >
-        <mat-icon>trending_up</mat-icon>
-        <span>Check Ramp-Up</span>
-      </button>
-
-      <button
-        mat-stroked-button
-        type="button"
-        data-testid="export-json-btn"
-        (click)="downloadJson()"
-      >
-        <mat-icon>download</mat-icon>
-        <span>Export JSON</span>
-      </button>
-
-      <button mat-stroked-button type="button" data-testid="export-csv-btn" (click)="downloadCsv()">
-        <mat-icon>table_view</mat-icon>
-        <span>Export CSV</span>
-      </button>
-
       <input
         #importFileInput
         type="file"
@@ -99,16 +73,50 @@
         aria-label="Select Coach JSON archive to import"
         (change)="onImportFileSelected($event)"
       />
-      <button
-        mat-stroked-button
-        type="button"
-        data-testid="import-json-btn"
-        [disabled]="isWorking()"
-        (click)="importFileInput.click()"
-      >
-        <mat-icon>upload_file</mat-icon>
-        <span>Import JSON</span>
-      </button>
+
+      <div class="analytics-action-buttons" data-testid="analytics-action-buttons">
+        <button
+          mat-stroked-button
+          type="button"
+          data-testid="check-ramp-up-btn"
+          [disabled]="isWorking()"
+          (click)="checkRampUps()"
+        >
+          <mat-icon>trending_up</mat-icon>
+          <span>Check Ramp-Up</span>
+        </button>
+
+        <button
+          mat-stroked-button
+          type="button"
+          data-testid="export-json-btn"
+          (click)="downloadJson()"
+        >
+          <mat-icon>download</mat-icon>
+          <span>Export JSON</span>
+        </button>
+
+        <button
+          mat-stroked-button
+          type="button"
+          data-testid="export-csv-btn"
+          (click)="downloadCsv()"
+        >
+          <mat-icon>table_view</mat-icon>
+          <span>Export CSV</span>
+        </button>
+
+        <button
+          mat-stroked-button
+          type="button"
+          data-testid="import-json-btn"
+          [disabled]="isWorking()"
+          (click)="importFileInput.click()"
+        >
+          <mat-icon>upload_file</mat-icon>
+          <span>Import JSON</span>
+        </button>
+      </div>
     </div>
   </div>
 

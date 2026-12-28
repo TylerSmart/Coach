@@ -10,7 +10,11 @@ public sealed class CoachNudgeEvaluatorTests
     private static UserCoachPreferencesDto CreatePrefs(
         string? quietStart = "22:30",
         string? quietEnd = "06:30",
-        bool enableAtRisk = true
+        bool enableAtRisk = true,
+        bool aiEnabled = true,
+        bool enableMorningMotivation = true,
+        string morningMotivationTimeLocal = "07:00",
+        DateOnly? lastMorningMotivationLocalDate = null
     ) =>
         new(
             TimeZoneId: "America/Denver",
@@ -19,7 +23,7 @@ public sealed class CoachNudgeEvaluatorTests
             QuietHoursStartLocal: quietStart,
             QuietHoursEndLocal: quietEnd,
             EnergyPeakWindow: EnergyPeakWindow.Morning,
-            AiEnabled: true,
+            AiEnabled: aiEnabled,
             PersonaPreset: CoachPersonaPreset.SupportivePragmatic,
             PersonalContextNote: null,
             EnableAtRiskNudgePush: enableAtRisk,
@@ -32,7 +36,10 @@ public sealed class CoachNudgeEvaluatorTests
             AutoProposeTimeLocal: "07:00",
             EnableAutoProposePush: true,
             LastAutoProposedLocalDate: null,
-            LastAutoProposedAtUtc: null
+            LastAutoProposedAtUtc: null,
+            EnableMorningMotivationPush: enableMorningMotivation,
+            MorningMotivationTimeLocal: morningMotivationTimeLocal,
+            LastMorningMotivationLocalDate: lastMorningMotivationLocalDate
         );
 
     [TestMethod]
@@ -210,5 +217,73 @@ public sealed class CoachNudgeEvaluatorTests
 
         // Disabled when null or blank
         Assert.IsFalse(CoachNudgeEvaluator.IsWithinQuietHours(new TimeOnly(23, 30), null, null));
+    }
+
+    [TestMethod]
+    public void IsDueForMorningMotivation_RespectsScheduleWindowQuietHoursAndAiOptIn()
+    {
+        var today = new DateOnly(2026, 12, 28);
+        var defaultPrefs = CreatePrefs(
+            quietStart: "22:30",
+            quietEnd: "06:30",
+            aiEnabled: true,
+            enableMorningMotivation: true,
+            morningMotivationTimeLocal: "07:00"
+        );
+
+        // Before target time -> false
+        Assert.IsFalse(
+            CoachNudgeEvaluator.IsDueForMorningMotivation(today, new TimeOnly(6, 55), defaultPrefs)
+        );
+
+        // Inside 3-hour window outside quiet hours -> true
+        Assert.IsTrue(
+            CoachNudgeEvaluator.IsDueForMorningMotivation(today, new TimeOnly(7, 15), defaultPrefs)
+        );
+        Assert.IsTrue(
+            CoachNudgeEvaluator.IsDueForMorningMotivation(today, new TimeOnly(9, 59), defaultPrefs)
+        );
+
+        // At or after +3h window end -> false
+        Assert.IsFalse(
+            CoachNudgeEvaluator.IsDueForMorningMotivation(today, new TimeOnly(10, 0), defaultPrefs)
+        );
+
+        // During quiet hours -> false
+        var quietConflictPrefs = CreatePrefs(
+            quietStart: "22:30",
+            quietEnd: "08:00",
+            morningMotivationTimeLocal: "07:00"
+        );
+        Assert.IsFalse(
+            CoachNudgeEvaluator.IsDueForMorningMotivation(
+                today,
+                new TimeOnly(7, 30),
+                quietConflictPrefs
+            )
+        );
+
+        // Disabled flags or already sent today -> false
+        Assert.IsFalse(
+            CoachNudgeEvaluator.IsDueForMorningMotivation(
+                today,
+                new TimeOnly(7, 30),
+                CreatePrefs(aiEnabled: false)
+            )
+        );
+        Assert.IsFalse(
+            CoachNudgeEvaluator.IsDueForMorningMotivation(
+                today,
+                new TimeOnly(7, 30),
+                CreatePrefs(enableMorningMotivation: false)
+            )
+        );
+        Assert.IsFalse(
+            CoachNudgeEvaluator.IsDueForMorningMotivation(
+                today,
+                new TimeOnly(7, 30),
+                CreatePrefs(lastMorningMotivationLocalDate: today)
+            )
+        );
     }
 }

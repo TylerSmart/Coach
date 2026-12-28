@@ -16,6 +16,15 @@ public interface ICoachCalendarEventSyncer
         IReadOnlyList<ScheduledBlock> blocks,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Deletes events on the dedicated "Coach" Google Calendar for removed or paused scheduled blocks.
+    /// </summary>
+    Task DeleteBlocksAsync(
+        Guid userId,
+        IReadOnlyList<ScheduledBlock> blocks,
+        CancellationToken cancellationToken = default
+    );
 }
 
 public sealed class CoachCalendarEventSyncer(
@@ -110,6 +119,77 @@ public sealed class CoachCalendarEventSyncer(
             logger.LogWarning(
                 ex,
                 "Failed refreshing Google access token while syncing renamed blocks for user {UserId}",
+                userId
+            );
+            conn.LastError = $"Google token refresh warning: {ex.Message}";
+        }
+    }
+
+    public async Task DeleteBlocksAsync(
+        Guid userId,
+        IReadOnlyList<ScheduledBlock> blocks,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (blocks.Count == 0)
+        {
+            return;
+        }
+
+        var eventIds = blocks
+            .Where(b => !string.IsNullOrWhiteSpace(b.ExternalGoogleEventId))
+            .Select(b => b.ExternalGoogleEventId!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (eventIds.Count == 0)
+        {
+            return;
+        }
+
+        var conn = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+            c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+            cancellationToken
+        );
+        if (
+            conn is null
+            || string.IsNullOrWhiteSpace(conn.CoachCalendarId)
+            || string.IsNullOrWhiteSpace(conn.EncryptedAccessToken)
+        )
+        {
+            return;
+        }
+
+        try
+        {
+            var accessToken = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+            foreach (var eventId in eventIds)
+            {
+                try
+                {
+                    await googleClient.DeleteCoachEventAsync(
+                        accessToken,
+                        conn.CoachCalendarId,
+                        eventId,
+                        cancellationToken
+                    );
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(
+                        ex,
+                        "Failed deleting Google Coach event {EventId} for user {UserId}",
+                        eventId,
+                        userId
+                    );
+                    conn.LastError = $"Google event cleanup warning: {ex.Message}";
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(
+                ex,
+                "Failed refreshing Google access token while deleting blocks for user {UserId}",
                 userId
             );
             conn.LastError = $"Google token refresh warning: {ex.Message}";
