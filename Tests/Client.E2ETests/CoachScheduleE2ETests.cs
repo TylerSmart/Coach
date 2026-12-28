@@ -384,8 +384,37 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
         var cols = timeGrid.Locator(".grid-day-col");
         await Expect(headers).ToHaveCountAsync(7);
         await Expect(cols).ToHaveCountAsync(7);
-        await Expect(timeGrid.Locator(".grid-block", new() { HasText = "Morning Kickoff" }))
-            .ToBeVisibleAsync();
+        var kickoffBlock = timeGrid.Locator(".grid-block", new() { HasText = "Morning Kickoff" });
+        await Expect(kickoffBlock).ToBeVisibleAsync();
+
+        var blockCheck = await Page.EvaluateAsync<JsonElement>(
+            @"() => {
+                const block = document.querySelector('[data-testid=""schedule-time-grid""] .grid-block');
+                if (!block) return { ok: false };
+                const handle = block.querySelector('[data-testid=""grid-block-resize-handle""]');
+                const timeEl = block.querySelector('.grid-block-time');
+                if (!handle || !timeEl) return { ok: false };
+                const blockStyle = getComputedStyle(block);
+                const handleStyle = getComputedStyle(handle);
+                const blockRect = block.getBoundingClientRect();
+                const timeRect = timeEl.getBoundingClientRect();
+                return {
+                    ok: true,
+                    overflow: blockStyle.overflow,
+                    handleBgImage: handleStyle.backgroundImage,
+                    timeFitsVertically: timeRect.bottom <= blockRect.bottom - 1 + 0.5 && timeRect.height > 0,
+                    blockBottom: blockRect.bottom,
+                    timeBottom: timeRect.bottom
+                };
+            }"
+        );
+        Assert.IsTrue(blockCheck.GetProperty("ok").GetBoolean(), "Kickoff block/handle missing.");
+        Assert.AreEqual("hidden", blockCheck.GetProperty("overflow").GetString());
+        Assert.AreEqual("none", blockCheck.GetProperty("handleBgImage").GetString());
+        Assert.IsTrue(
+            blockCheck.GetProperty("timeFitsVertically").GetBoolean(),
+            $"Block time label clipped vertically (timeBottom={blockCheck.GetProperty("timeBottom")}, blockBottom={blockCheck.GetProperty("blockBottom")})."
+        );
 
         async Task AssertWeekGridColumnsAlignedAsync(string stage)
         {

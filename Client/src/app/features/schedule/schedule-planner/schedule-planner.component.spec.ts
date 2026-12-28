@@ -563,7 +563,13 @@ describe('SchedulePlannerComponent', () => {
     expect(
       fixture.nativeElement.querySelector('[data-testid="schedule-time-grid"]'),
     ).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="grid-block-b-1"]')).not.toBeNull();
+    const gridBlock = fixture.nativeElement.querySelector(
+      '[data-testid="grid-block-b-1"]',
+    ) as HTMLElement | null;
+    expect(gridBlock).not.toBeNull();
+    expect(gridBlock?.style.left).toContain('2px');
+    expect(gridBlock?.style.width).toContain('4px');
+    expect(gridBlock?.querySelector('[data-testid="grid-block-resize-handle"]')).not.toBeNull();
 
     component['scheduleAdvice'].set({
       summary: 'Old range advice',
