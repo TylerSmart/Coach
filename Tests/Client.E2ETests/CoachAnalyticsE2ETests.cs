@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Playwright;
 
 namespace App.Client.E2ETests;
@@ -5,6 +6,98 @@ namespace App.Client.E2ETests;
 [TestClass]
 public sealed class CoachAnalyticsE2ETests : E2ETestBase
 {
+    private async Task AssertTrendChartReadableAsync(string themeLabel)
+    {
+        var canvas = Page.GetByTestId("trend-chart-canvas");
+        await Expect(canvas).ToBeVisibleAsync();
+        await canvas.ScrollIntoViewIfNeededAsync();
+        await Page.WaitForTimeoutAsync(80);
+
+        var colorStats = await Page.EvaluateAsync<JsonElement>(
+            @"() => {
+                const canvas = document.querySelector('canvas[data-testid=""trend-chart-canvas""]');
+                if (!canvas) return { ok: false, blueCount: 0, tealCount: 0 };
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return { ok: false, blueCount: 0, tealCount: 0 };
+                const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                let blueCount = 0;
+                let tealCount = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+                    if (a < 180) continue;
+                    if (b - r > 40 && b - g > 30 && b > 140) blueCount++;
+                    if (g - r > 40 && g >= b - 5 && g > 95) tealCount++;
+                }
+                window.__trendBaseline = new Uint8ClampedArray(data);
+                return { ok: true, blueCount, tealCount };
+            }"
+        );
+        Assert.IsTrue(colorStats.GetProperty("ok").GetBoolean(), $"Canvas missing ({themeLabel}).");
+        Assert.IsGreaterThan(
+            0,
+            colorStats.GetProperty("blueCount").GetInt32(),
+            $"Expected vivid blue pixels for consistency series on trend-chart-canvas ({themeLabel})."
+        );
+        Assert.IsGreaterThan(
+            0,
+            colorStats.GetProperty("tealCount").GetInt32(),
+            $"Expected vivid teal pixels for strength series on trend-chart-canvas ({themeLabel})."
+        );
+
+        var canvasBox = await canvas.BoundingBoxAsync();
+        Assert.IsNotNull(canvasBox);
+        await Page.Mouse.MoveAsync(
+            canvasBox.X + canvasBox.Width - 20f,
+            canvasBox.Y + (canvasBox.Height * 0.5f)
+        );
+        await Page.WaitForTimeoutAsync(120);
+
+        var hoverStats = await Page.EvaluateAsync<JsonElement>(
+            @"() => {
+                const canvas = document.querySelector('canvas[data-testid=""trend-chart-canvas""]');
+                const base = window.__trendBaseline;
+                delete window.__trendBaseline;
+                if (!canvas || !base) return { ok: false, changedCount: 0, contrastSpan: 0 };
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return { ok: false, changedCount: 0, contrastSpan: 0 };
+                const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                let changedCount = 0;
+                let minLum = 255;
+                let maxLum = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    const diff =
+                        Math.abs(data[i] - base[i]) +
+                        Math.abs(data[i + 1] - base[i + 1]) +
+                        Math.abs(data[i + 2] - base[i + 2]);
+                    if (diff > 24 && data[i + 3] >= 200) {
+                        changedCount++;
+                        const lum = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+                        if (lum < minLum) minLum = lum;
+                        if (lum > maxLum) maxLum = lum;
+                    }
+                }
+                return { ok: true, changedCount, contrastSpan: maxLum - minLum };
+            }"
+        );
+        Assert.IsTrue(
+            hoverStats.GetProperty("ok").GetBoolean(),
+            $"Hover check failed ({themeLabel})."
+        );
+        Assert.IsGreaterThan(
+            200,
+            hoverStats.GetProperty("changedCount").GetInt32(),
+            $"Expected visible tooltip overlay when hovering rightmost trend point ({themeLabel})."
+        );
+        Assert.IsGreaterThan(
+            150.0,
+            hoverStats.GetProperty("contrastSpan").GetDouble(),
+            $"Expected high-contrast tooltip text/background contrast span ({themeLabel})."
+        );
+
+        await Page.Mouse.MoveAsync(0, 0);
+        await Page.WaitForTimeoutAsync(80);
+    }
+
     [TestMethod]
     [Timeout(DefaultTestTimeoutMs)]
     public async Task AnalyticsDashboard_RendersChartsExportsAndFullAppPassesComprehensiveVisualQa()
@@ -82,11 +175,13 @@ public sealed class CoachAnalyticsE2ETests : E2ETestBase
         StringAssert.EndsWith(csvDownload.SuggestedFilename, ".csv");
 
         // 3. Comprehensive Desktop Light & Dark + Mobile 360px Light & Dark Visual QA sweep across all 6 routes
+        await AssertTrendChartReadableAsync("light");
         await CaptureVisualQaAsync("01-analytics-desktop-light");
 
         await Page.Locator("button[aria-label*='Theme:']").First.ClickAsync();
         await Page.Locator("button[role='menuitem']", new() { HasText = "Dark" }).ClickAsync();
         await Page.WaitForTimeoutAsync(150);
+        await AssertTrendChartReadableAsync("dark");
         await CaptureVisualQaAsync("02-analytics-desktop-dark");
 
         await Page.SetViewportSizeAsync(360, 800);

@@ -372,6 +372,91 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
         await Expect(timeGrid.Locator(".grid-block", new() { HasText = "Morning Kickoff" }))
             .ToBeVisibleAsync();
         await Expect(timeGrid.GetByTestId("grid-block-resize-handle").First).ToBeVisibleAsync();
+
+        // Switch to 7 Days while staying in Time Grid and assert pixel-exact header/column alignment
+        await Page.RunAndWaitForResponseAsync(
+            async () =>
+                await Page.Locator("button.view-pill", new() { HasText = "7 Days" }).ClickAsync(),
+            r => r.Url.Contains("/api/schedule") && r.Status == 200
+        );
+
+        var headers = timeGrid.Locator(".time-grid-day-head");
+        var cols = timeGrid.Locator(".grid-day-col");
+        await Expect(headers).ToHaveCountAsync(7);
+        await Expect(cols).ToHaveCountAsync(7);
+        await Expect(timeGrid.Locator(".grid-block", new() { HasText = "Morning Kickoff" }))
+            .ToBeVisibleAsync();
+
+        async Task AssertWeekGridColumnsAlignedAsync(string stage)
+        {
+            for (var i = 0; i < 7; i++)
+            {
+                var headBox = await headers.Nth(i).BoundingBoxAsync();
+                var colBox = await cols.Nth(i).BoundingBoxAsync();
+                Assert.IsNotNull(headBox, $"Missing header box at index {i} ({stage}).");
+                Assert.IsNotNull(colBox, $"Missing column box at index {i} ({stage}).");
+                Assert.IsLessThan(
+                    0.5,
+                    Math.Abs(headBox.X - colBox.X),
+                    $"Column {i} X drifted ({stage}): header={headBox.X}, col={colBox.X}"
+                );
+                Assert.IsLessThan(
+                    0.5,
+                    Math.Abs(headBox.Width - colBox.Width),
+                    $"Column {i} Width drifted ({stage}): header={headBox.Width}, col={colBox.Width}"
+                );
+            }
+        }
+
+        await AssertWeekGridColumnsAlignedAsync("desktop-initial");
+
+        // Scroll vertically inside the grid scroll container -> headers stay sticky at top and aligned
+        var scrollBody = timeGrid.Locator(".time-grid-scroll-body");
+        await scrollBody.EvaluateAsync("el => { el.scrollTop = 600; }");
+        await Page.WaitForTimeoutAsync(100);
+        await AssertWeekGridColumnsAlignedAsync("desktop-scrolled-vertical");
+
+        var scrollBodyBoxDesktop = await scrollBody.BoundingBoxAsync();
+        var firstHeadDesktop = await headers.First.BoundingBoxAsync();
+        Assert.IsNotNull(scrollBodyBoxDesktop);
+        Assert.IsNotNull(firstHeadDesktop);
+        Assert.IsLessThanOrEqualTo(
+            2.0,
+            Math.Abs(firstHeadDesktop.Y - scrollBodyBoxDesktop.Y),
+            $"Header did not remain sticky at top of scroll body: headY={firstHeadDesktop.Y}, bodyY={scrollBodyBoxDesktop.Y}"
+        );
+
+        // Mobile 360x800: zero document horizontal overflow + synchronized horizontal scroll & sticky left axis
+        await Page.SetViewportSizeAsync(360, 800);
+        await Page.WaitForTimeoutAsync(200);
+        var mobileOverflow = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(
+            mobileOverflow,
+            "Schedule time grid overflowed page horizontally at 360x800."
+        );
+
+        await scrollBody.EvaluateAsync("el => { el.scrollLeft = 240; }");
+        await Page.WaitForTimeoutAsync(100);
+        await AssertWeekGridColumnsAlignedAsync("mobile-360-scrolled-horizontal");
+
+        var scrollBodyBoxMobile = await scrollBody.BoundingBoxAsync();
+        var axisHeadBoxMobile = await timeGrid.Locator(".time-grid-axis-head").BoundingBoxAsync();
+        var axisBoxMobile = await timeGrid.Locator(".time-grid-axis").BoundingBoxAsync();
+        Assert.IsNotNull(scrollBodyBoxMobile);
+        Assert.IsNotNull(axisHeadBoxMobile);
+        Assert.IsNotNull(axisBoxMobile);
+        Assert.IsLessThanOrEqualTo(
+            2.0,
+            Math.Abs(axisBoxMobile.X - scrollBodyBoxMobile.X),
+            $"Time axis did not stay sticky on left edge after horizontal scroll: axisX={axisBoxMobile.X}, bodyX={scrollBodyBoxMobile.X}"
+        );
+        Assert.IsLessThan(
+            0.5,
+            Math.Abs(axisHeadBoxMobile.X - axisBoxMobile.X),
+            $"Axis corner head misaligned from axis after horizontal scroll: headX={axisHeadBoxMobile.X}, axisX={axisBoxMobile.X}"
+        );
     }
 
     private static async Task ServeIcsLoopAsync(

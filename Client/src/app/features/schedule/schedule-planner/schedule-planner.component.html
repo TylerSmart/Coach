@@ -546,11 +546,16 @@
         [class.is-week-grid]="viewDays() === 7"
         data-testid="schedule-time-grid"
       >
-        <div class="time-grid-header-row">
-          <div class="time-grid-axis-head">Local</div>
-          <div class="time-grid-day-headers">
-            @for (col of gridColumns(); track col.localDate) {
-              <div class="time-grid-day-head" [class.is-today]="col.isToday">
+        <div #gridScrollBody class="time-grid-scroll-body">
+          <div class="time-grid-matrix" [style.--grid-day-count]="gridColumns().length || 1">
+            <div class="time-grid-axis-head">Local</div>
+            @for (col of gridColumns(); track col.localDate; let isLast = $last) {
+              <div
+                class="time-grid-day-head"
+                [class.is-today]="col.isToday"
+                [class.is-last-col]="isLast"
+                [attr.data-head-day]="col.localDate"
+              >
                 <div class="grid-day-head-top">
                   <strong>{{ col.label }}</strong>
                   @if (col.isToday) {
@@ -567,26 +572,23 @@
                 }
               </div>
             }
-          </div>
-        </div>
 
-        <div #gridScrollBody class="time-grid-scroll-body">
-          <div class="time-grid-axis" [style.height.px]="gridTotalHeight">
-            @for (hr of gridHours; track hr) {
-              <div class="time-grid-hour-label" [style.height.px]="gridHourHeight">
-                <span>{{ formatGridHour(hr) }}</span>
-              </div>
-            }
-          </div>
+            <div class="time-grid-axis" [style.height.px]="gridTotalHeight">
+              @for (hr of gridHours; track hr) {
+                <div class="time-grid-hour-label" [style.height.px]="gridHourHeight">
+                  <span>{{ formatGridHour(hr) }}</span>
+                </div>
+              }
+            </div>
 
-          <div class="time-grid-columns">
-            @for (col of gridColumns(); track col.localDate) {
+            @for (col of gridColumns(); track col.localDate; let isLast = $last) {
               <div
                 class="grid-day-col"
                 tabindex="0"
                 role="region"
                 [attr.aria-label]="col.label + ' time grid — press Enter to add a block'"
                 [class.is-drag-target]="gridDrag()?.previewLocalDate === col.localDate"
+                [class.is-last-col]="isLast"
                 [attr.data-day]="col.localDate"
                 [style.height.px]="gridTotalHeight"
                 (click)="onGridDayBodyClick($event, col.localDate)"
@@ -645,7 +647,7 @@
                           <button
                             mat-icon-button
                             type="button"
-                            class="grid-mini-btn"
+                            class="compact-icon-btn grid-mini-btn"
                             aria-label="Mark block completed"
                             (click)="completeBlock(item.block); $event.stopPropagation()"
                           >
@@ -655,7 +657,7 @@
                         <button
                           mat-icon-button
                           type="button"
-                          class="grid-mini-btn"
+                          class="compact-icon-btn grid-mini-btn"
                           aria-label="Edit block"
                           (click)="openEditBlock(item.block); $event.stopPropagation()"
                         >

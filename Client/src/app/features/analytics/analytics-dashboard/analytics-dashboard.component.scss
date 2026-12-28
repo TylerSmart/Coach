@@ -221,13 +221,20 @@
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 0.84rem;
+
+  span {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--mat-sys-on-surface);
+  }
 }
 
 .bar-track {
   width: 100%;
-  height: 8px;
+  height: 10px;
   border-radius: 9999px;
   background: var(--mat-sys-surface-container-highest);
+  border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
   overflow: hidden;
 }
 

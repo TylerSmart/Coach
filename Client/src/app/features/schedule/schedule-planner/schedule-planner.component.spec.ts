@@ -590,4 +590,46 @@ describe('SchedulePlannerComponent', () => {
       expect.any(Object),
     );
   });
+
+  it('renders unified 7-day time-grid-matrix inside grid scroll body with aligned headers and is-last-col flags', () => {
+    const start = component['startDate']();
+    const baseParts = start.split('-').map(Number);
+    const endDt = new Date(baseParts[0], baseParts[1] - 1, baseParts[2] + 6);
+    const end = `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${String(endDt.getDate()).padStart(2, '0')}`;
+
+    mockScheduleService.getSchedule.mockReturnValue(
+      of({
+        startDate: start,
+        endDate: end,
+        timeZoneId: 'America/Denver',
+        externalEvents: [],
+        blocks: [],
+        unplacedItems: [],
+        proposedCount: 0,
+        conflictCount: 0,
+      }),
+    );
+
+    component['setViewDays'](7);
+    component['setViewLayout']('grid');
+    fixture.detectChanges();
+
+    const matrix = fixture.nativeElement.querySelector(
+      '.time-grid-scroll-body > .time-grid-matrix',
+    ) as HTMLElement | null;
+    expect(matrix).not.toBeNull();
+    expect(matrix?.style.getPropertyValue('--grid-day-count').trim()).toBe('7');
+
+    const headers = Array.from(matrix!.querySelectorAll('.time-grid-day-head')) as HTMLElement[];
+    const cols = Array.from(matrix!.querySelectorAll('.grid-day-col')) as HTMLElement[];
+
+    expect(headers.length).toBe(7);
+    expect(cols.length).toBe(7);
+
+    for (let i = 0; i < 7; i++) {
+      expect(headers[i].getAttribute('data-head-day')).toBe(cols[i].getAttribute('data-day'));
+      expect(headers[i].classList.contains('is-last-col')).toBe(i === 6);
+      expect(cols[i].classList.contains('is-last-col')).toBe(i === 6);
+    }
+  });
 });

@@ -26,13 +26,51 @@ Chart.register(
   Legend,
 );
 
-function toRgba(cssColor: string, alpha: number): string {
-  const match = cssColor.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
-  if (!match) {
-    return cssColor;
-  }
-  return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+interface ChartThemePalette {
+  readonly consistencyColor: string;
+  readonly consistencyFill: string;
+  readonly strengthColor: string;
+  readonly pointBorder: string;
+  readonly textPrimary: string;
+  readonly textMuted: string;
+  readonly gridColor: string;
+  readonly axisBorder: string;
+  readonly tooltipBg: string;
+  readonly tooltipTitle: string;
+  readonly tooltipBody: string;
+  readonly tooltipBorder: string;
 }
+
+const CHART_PALETTES: Record<'light' | 'dark', ChartThemePalette> = {
+  light: {
+    consistencyColor: '#1d4ed8',
+    consistencyFill: 'rgba(29, 78, 216, 0.14)',
+    strengthColor: '#0f766e',
+    pointBorder: '#ffffff',
+    textPrimary: '#0f172a',
+    textMuted: '#334155',
+    gridColor: 'rgba(100, 116, 139, 0.24)',
+    axisBorder: '#94a3b8',
+    tooltipBg: '#ffffff',
+    tooltipTitle: '#0f172a',
+    tooltipBody: '#1e293b',
+    tooltipBorder: '#94a3b8',
+  },
+  dark: {
+    consistencyColor: '#60a5fa',
+    consistencyFill: 'rgba(96, 165, 250, 0.16)',
+    strengthColor: '#2dd4bf',
+    pointBorder: '#0f172a',
+    textPrimary: '#f8fafc',
+    textMuted: '#cbd5e1',
+    gridColor: 'rgba(148, 163, 184, 0.22)',
+    axisBorder: '#64748b',
+    tooltipBg: '#1e293b',
+    tooltipTitle: '#f8fafc',
+    tooltipBody: '#f1f5f9',
+    tooltipBorder: '#64748b',
+  },
+};
 
 function formatShortDate(isoDate: string): string {
   const parsed = fromDateOnly(isoDate);
@@ -53,25 +91,24 @@ export class TrendChartComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly chartCanvas = viewChild<ElementRef<HTMLCanvasElement>>('chartCanvas');
-  private readonly colorProbe = viewChild<ElementRef<HTMLElement>>('colorProbe');
 
   readonly points = input.required<StrengthTrendPointDto[]>();
-  readonly heightPx = input<number>(220);
+  readonly heightPx = input<number>(240);
 
   private chartInstance: Chart<'line', (number | null)[], string> | null = null;
 
   constructor() {
     effect(() => {
       const canvas = this.chartCanvas()?.nativeElement;
-      const probe = this.colorProbe()?.nativeElement;
       const pts = this.points();
 
       // Track theme changes so Light/Dark mode (including OS switches) repaints Canvas colors immediately.
       void this.themeService?.effectiveTheme();
       void this.themeService?.mode();
       void this.themeService?.themeColor();
+      void this.themeService?.fontFamilyDef();
 
-      if (!canvas || !probe || pts.length === 0) {
+      if (!canvas || pts.length === 0) {
         if (pts.length === 0) {
           this.chartInstance?.destroy();
           this.chartInstance = null;
@@ -94,7 +131,9 @@ export class TrendChartComponent {
         return;
       }
 
-      const config = this.buildConfig(probe, pts);
+      const theme = this.resolveEffectiveTheme();
+      const fontFamily = this.themeService?.fontFamilyDef()?.fontFamily ?? "'Roboto', sans-serif";
+      const config = this.buildConfig(pts, theme, fontFamily);
       if (this.chartInstance) {
         this.chartInstance.data = config.data;
         if (config.options) {
@@ -112,35 +151,40 @@ export class TrendChartComponent {
     });
   }
 
-  private resolveColor(probe: HTMLElement, cssExpr: string, fallback: string): string {
-    if (typeof getComputedStyle === 'undefined') {
-      return fallback;
+  protected resolveEffectiveTheme(): 'light' | 'dark' {
+    const svcTheme = this.themeService?.effectiveTheme();
+    if (svcTheme === 'light' || svcTheme === 'dark') {
+      return svcTheme;
     }
-    probe.style.color = cssExpr;
-    return getComputedStyle(probe).color || fallback;
+    if (typeof document !== 'undefined') {
+      const dataTheme = document.documentElement.getAttribute('data-theme');
+      if (dataTheme === 'dark' || dataTheme === 'light') {
+        return dataTheme;
+      }
+      const colorScheme = document.documentElement.style.colorScheme;
+      if (colorScheme === 'dark' || colorScheme === 'light') {
+        return colorScheme;
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        return 'dark';
+      }
+    }
+    return 'light';
   }
 
-  private buildConfig(
-    probe: HTMLElement,
+  protected buildConfig(
     pts: readonly StrengthTrendPointDto[],
+    theme: 'light' | 'dark' = this.resolveEffectiveTheme(),
+    fontFamily = "'Roboto', sans-serif",
   ): ChartConfiguration<'line', (number | null)[], string> {
-    const textMuted = this.resolveColor(probe, 'var(--mat-sys-on-surface-variant)', '#6b7280');
-    const textPrimary = this.resolveColor(probe, 'var(--mat-sys-on-surface)', '#1f2937');
-    const surfaceTooltip = this.resolveColor(
-      probe,
-      'var(--mat-sys-surface-container-highest)',
-      '#1e293b',
-    );
-    const outline = this.resolveColor(probe, 'var(--mat-sys-outline-variant)', '#cbd5e1');
-    const gridColor = toRgba(outline, 0.35);
-
-    const consistencyColor = this.resolveColor(probe, 'var(--app-chart-1, #1d4ed8)', '#1d4ed8');
-    const strengthColor = this.resolveColor(probe, 'var(--app-chart-3, #0f766e)', '#0f766e');
+    const palette = CHART_PALETTES[theme];
 
     const labels = pts.map((p) => formatShortDate(p.date));
     const rawDates = pts.map((p) => p.date);
     const isDense = pts.length > 30;
-    const pointRadius = pts.length <= 2 ? 4 : isDense ? 1.5 : 2.5;
+    const pointRadius = pts.length <= 2 ? 4 : isDense ? 2 : 3;
 
     return {
       type: 'line',
@@ -150,28 +194,42 @@ export class TrendChartComponent {
           {
             label: 'Rolling 30-Day Consistency (%)',
             data: pts.map((p) => p.rolling30DayRate),
-            borderColor: consistencyColor,
-            backgroundColor: toRgba(consistencyColor, 0.14),
+            borderColor: palette.consistencyColor,
+            backgroundColor: palette.consistencyFill,
+            pointBackgroundColor: palette.consistencyColor,
+            pointBorderColor: palette.pointBorder,
+            pointBorderWidth: 1.5,
+            pointHoverBackgroundColor: palette.consistencyColor,
+            pointHoverBorderColor: palette.pointBorder,
+            pointHoverBorderWidth: 2,
             fill: true,
-            borderWidth: 2,
+            borderWidth: 2.5,
             tension: 0.25,
             spanGaps: true,
+            clip: false,
             pointRadius,
-            pointHoverRadius: 5,
+            pointHoverRadius: 6,
             pointHitRadius: 12,
           },
           {
             label: 'Habit Strength (0–100)',
             data: pts.map((p) => p.averageHabitStrength),
-            borderColor: strengthColor,
-            backgroundColor: strengthColor,
+            borderColor: palette.strengthColor,
+            backgroundColor: palette.strengthColor,
+            pointBackgroundColor: palette.strengthColor,
+            pointBorderColor: palette.pointBorder,
+            pointBorderWidth: 1.5,
+            pointHoverBackgroundColor: palette.strengthColor,
+            pointHoverBorderColor: palette.pointBorder,
+            pointHoverBorderWidth: 2,
             fill: false,
-            borderWidth: 2,
-            borderDash: [5, 4],
+            borderWidth: 2.5,
+            borderDash: [6, 4],
             tension: 0.25,
             spanGaps: true,
+            clip: false,
             pointRadius,
-            pointHoverRadius: 5,
+            pointHoverRadius: 6,
             pointHitRadius: 12,
           },
         ],
@@ -180,6 +238,14 @@ export class TrendChartComponent {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
+        layout: {
+          padding: {
+            top: 8,
+            right: 12,
+            bottom: 4,
+            left: 4,
+          },
+        },
         interaction: {
           mode: 'index',
           intersect: false,
@@ -190,21 +256,60 @@ export class TrendChartComponent {
             position: 'top',
             align: 'end',
             labels: {
-              color: textMuted,
+              color: palette.textPrimary,
               boxWidth: 10,
               boxHeight: 10,
+              padding: 16,
               usePointStyle: true,
-              font: { size: 11 },
+              pointStyle: 'circle',
+              font: {
+                family: fontFamily,
+                size: 12,
+                weight: 600,
+              },
+              generateLabels: (chart) => {
+                const baseGenerator = Chart.defaults.plugins.legend.labels.generateLabels;
+                const items = typeof baseGenerator === 'function' ? baseGenerator(chart) : [];
+                return items.map((item) => {
+                  const ds = chart.data.datasets[item.datasetIndex ?? 0];
+                  const solid =
+                    typeof ds?.borderColor === 'string' ? ds.borderColor : palette.consistencyColor;
+                  return {
+                    ...item,
+                    fillStyle: solid,
+                    strokeStyle: solid,
+                    fontColor: palette.textPrimary,
+                  };
+                });
+              },
             },
           },
           tooltip: {
             enabled: true,
-            backgroundColor: surfaceTooltip,
-            titleColor: textPrimary,
-            bodyColor: textPrimary,
-            borderColor: outline,
-            borderWidth: 1,
-            padding: 8,
+            backgroundColor: palette.tooltipBg,
+            titleColor: palette.tooltipTitle,
+            bodyColor: palette.tooltipBody,
+            borderColor: palette.tooltipBorder,
+            borderWidth: 1.5,
+            cornerRadius: 8,
+            padding: 12,
+            caretSize: 6,
+            titleMarginBottom: 6,
+            bodySpacing: 6,
+            displayColors: true,
+            boxWidth: 10,
+            boxHeight: 10,
+            boxPadding: 6,
+            titleFont: {
+              family: fontFamily,
+              size: 12,
+              weight: 'bold',
+            },
+            bodyFont: {
+              family: fontFamily,
+              size: 12,
+              weight: 500,
+            },
             callbacks: {
               title: (items) => {
                 const idx = items[0]?.dataIndex ?? 0;
@@ -221,39 +326,60 @@ export class TrendChartComponent {
                 const suffix = context.datasetIndex === 0 ? '%' : ' / 100';
                 return ` ${context.dataset.label}: ${formatted}${suffix}`;
               },
+              labelColor: (context) => {
+                const color =
+                  context.datasetIndex === 0 ? palette.consistencyColor : palette.strengthColor;
+                return {
+                  borderColor: color,
+                  backgroundColor: color,
+                  borderWidth: 2,
+                  borderRadius: 2,
+                };
+              },
             },
           },
         },
         scales: {
           x: {
             ticks: {
-              color: textMuted,
-              maxTicksLimit: 6,
+              color: palette.textMuted,
+              padding: 6,
+              maxTicksLimit: 7,
               maxRotation: 0,
-              font: { size: 10 },
+              font: {
+                family: fontFamily,
+                size: 11.5,
+                weight: 500,
+              },
             },
             grid: {
-              color: gridColor,
+              color: palette.gridColor,
               drawTicks: false,
             },
             border: {
-              color: outline,
+              color: palette.axisBorder,
             },
           },
           y: {
             min: 0,
             max: 100,
             ticks: {
-              color: textMuted,
+              color: palette.textMuted,
+              padding: 8,
               stepSize: 25,
-              font: { size: 10 },
+              callback: (val) => `${val}`,
+              font: {
+                family: fontFamily,
+                size: 11.5,
+                weight: 500,
+              },
             },
             grid: {
-              color: gridColor,
+              color: palette.gridColor,
               drawTicks: false,
             },
             border: {
-              color: outline,
+              color: palette.axisBorder,
             },
           },
         },

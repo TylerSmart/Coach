@@ -194,6 +194,7 @@ export class SchedulePlannerComponent implements OnInit {
   private routinesCache: RoutineStackDto[] = [];
   private activeDragCleanup: (() => void) | null = null;
   private suppressNextSlotClick = false;
+  private readonly initializedGridScrollEls = new WeakSet<HTMLDivElement>();
 
   protected readonly groupedDays = computed<DayGroup[]>(() => {
     const s = this.schedule();
@@ -460,6 +461,27 @@ export class SchedulePlannerComponent implements OnInit {
         }
       });
     });
+
+    effect((onCleanup) => {
+      const scrollEl = this.gridScrollRef()?.nativeElement;
+      if (!scrollEl || this.initializedGridScrollEls.has(scrollEl)) {
+        return;
+      }
+      this.initializedGridScrollEls.add(scrollEl);
+      const applyInitialScroll = () => {
+        scrollEl.scrollTop = Math.max(0, 7 * GRID_HOUR_HEIGHT - 16);
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        const rafId = requestAnimationFrame(applyInitialScroll);
+        onCleanup(() => {
+          if (typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(rafId);
+          }
+        });
+      } else {
+        applyInitialScroll();
+      }
+    });
   }
 
   ngOnInit(): void {
@@ -493,17 +515,8 @@ export class SchedulePlannerComponent implements OnInit {
   }
 
   protected setViewLayout(layout: 'agenda' | 'grid'): void {
-    if (this.viewLayout() === layout) {
-      return;
-    }
-    this.viewLayout.set(layout);
-    if (layout === 'grid' && typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-        const scrollEl = this.gridScrollRef()?.nativeElement;
-        if (scrollEl) {
-          scrollEl.scrollTop = Math.max(0, 7 * GRID_HOUR_HEIGHT - 16);
-        }
-      });
+    if (this.viewLayout() !== layout) {
+      this.viewLayout.set(layout);
     }
   }
 
