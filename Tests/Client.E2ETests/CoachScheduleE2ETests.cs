@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using App.Core.Authentication;
 using App.Core.Coach;
@@ -307,6 +308,70 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
                 // Expected on listener shutdown
             }
         }
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task ScheduleTimeGrid_AndSingleBlockRoutine_WorkEndToEnd()
+    {
+        await Page.SetViewportSizeAsync(1280, 800);
+        await RegisterAndLoginAsync();
+
+        var token = await Page.EvaluateAsync<string?>("() => localStorage.getItem('coach-token')");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(token));
+        using var apiClient = new HttpClient { BaseAddress = new Uri(ServerUrl) };
+        apiClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            token
+        );
+
+        var routineResp = await apiClient.PostAsJsonAsync(
+            "/api/routines",
+            new
+            {
+                name = "Morning Kickoff",
+                preferredWindowStartLocal = "08:00",
+                preferredWindowEndLocal = "11:00",
+                scheduleAsSingleBlock = true,
+            }
+        );
+        routineResp.EnsureSuccessStatusCode();
+        var routineJson = await routineResp.Content.ReadFromJsonAsync<JsonElement>();
+        var routineId = routineJson.GetProperty("id").GetString()!;
+
+        foreach (var title in new[] { "Hydrate", "Mobility" })
+        {
+            var hResp = await apiClient.PostAsJsonAsync(
+                "/api/habits",
+                new
+                {
+                    title,
+                    routineStackId = routineId,
+                    estimatedMinutes = 20,
+                    autoScheduleEnabled = false,
+                }
+            );
+            hResp.EnsureSuccessStatusCode();
+        }
+
+        await Page.Locator("nav.desktop-nav a[routerlink='/schedule']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Schedule");
+
+        await Page.RunAndWaitForResponseAsync(
+            async () => await Page.Locator("button[aria-label='Next range']").ClickAsync(),
+            r => r.Url.Contains("/api/schedule") && r.Status == 200
+        );
+
+        await Page.GetByTestId("propose-schedule-btn").ClickAsync();
+        await Expect(Page.Locator("body")).ToContainTextAsync("Morning Kickoff");
+        await Expect(Page.Locator("body")).ToContainTextAsync("40 min");
+
+        await Page.GetByTestId("schedule-layout-grid-btn").ClickAsync();
+        var timeGrid = Page.GetByTestId("schedule-time-grid");
+        await Expect(timeGrid).ToBeVisibleAsync();
+        await Expect(timeGrid.Locator(".grid-block", new() { HasText = "Morning Kickoff" }))
+            .ToBeVisibleAsync();
+        await Expect(timeGrid.GetByTestId("grid-block-resize-handle").First).ToBeVisibleAsync();
     }
 
     private static async Task ServeIcsLoopAsync(

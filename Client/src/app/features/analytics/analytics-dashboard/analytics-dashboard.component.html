@@ -90,8 +90,42 @@
         <mat-icon>table_view</mat-icon>
         <span>Export CSV</span>
       </button>
+
+      <input
+        #importFileInput
+        type="file"
+        accept="application/json,.json"
+        class="sr-file-input"
+        aria-label="Select Coach JSON archive to import"
+        (change)="onImportFileSelected($event)"
+      />
+      <button
+        mat-stroked-button
+        type="button"
+        data-testid="import-json-btn"
+        [disabled]="isWorking()"
+        (click)="importFileInput.click()"
+      >
+        <mat-icon>upload_file</mat-icon>
+        <span>Import JSON</span>
+      </button>
     </div>
   </div>
+
+  @if (rampEvaluationMessage(); as msg) {
+    <div class="ramp-status-notice" role="status" data-testid="ramp-status-notice">
+      <mat-icon aria-hidden="true">info</mat-icon>
+      <span>{{ msg }}</span>
+      <button
+        mat-icon-button
+        type="button"
+        aria-label="Dismiss ramp-up status"
+        (click)="rampEvaluationMessage.set(null)"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
+    </div>
+  }
 
   @if (rampProposals().length > 0) {
     <mat-card class="ramp-banner" data-testid="ramp-proposals-card">
@@ -177,7 +211,11 @@
           – {{ data.heatmapEndDate ?? data.endDate }})
         </span>
       </div>
-      <app-consistency-heatmap [cells]="data.heatmap" [scrollToEnd]="true" />
+      <app-consistency-heatmap
+        [cells]="data.heatmap"
+        [scrollToEnd]="true"
+        (dateSelected)="onHeatmapDateSelected($event)"
+      />
     </mat-card>
 
     <!-- Rolling Consistency & Habit Strength Curves -->

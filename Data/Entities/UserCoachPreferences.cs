@@ -50,6 +50,12 @@ public sealed class UserCoachPreferences : IAuditable
 
     public int OverdueBlockGraceMinutes { get; set; } = 30;
 
+    public bool AutoWeeklyBriefEnabled { get; set; } = true;
+
+    public DateOnly? LastAutoWeeklyBriefLocalDate { get; set; }
+
+    public bool HasCompletedOnboarding { get; set; } = false;
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";

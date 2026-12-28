@@ -10,6 +10,11 @@
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+
+  &.is-compact {
+    --heat-cell-size: 16px;
+    --heat-cell-gap: 4px;
+  }
 }
 
 .empty-note {
@@ -86,6 +91,26 @@
   height: var(--heat-cell-size);
   border-radius: 3px;
   background: var(--mat-sys-surface-container-highest);
+  border: 0;
+  padding: 0;
+  display: block;
+
+  &.is-clickable {
+    cursor: pointer;
+    transition:
+      transform 120ms ease,
+      filter 120ms ease;
+
+    &:hover {
+      transform: scale(1.12);
+      filter: brightness(0.95);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--mat-sys-primary);
+      outline-offset: 1px;
+    }
+  }
 
   &.is-pad {
     background: transparent;

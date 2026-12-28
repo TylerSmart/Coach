@@ -54,6 +54,18 @@
           <mat-icon class="timer-nav-icon">timer</mat-icon>
           <span class="timer-nav-time">{{ timerService.formattedClock() }}</span>
         </button>
+      } @else {
+        <button
+          mat-icon-button
+          type="button"
+          class="timer-trigger-btn"
+          data-testid="shell-timer-btn"
+          (click)="openFocusTimer()"
+          aria-label="Focus Timer"
+          matTooltip="Focus Timer"
+        >
+          <mat-icon>timer</mat-icon>
+        </button>
       }
 
       <button

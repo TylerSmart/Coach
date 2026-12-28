@@ -46,6 +46,12 @@ export class CoachChatComponent implements OnInit {
   protected readonly isSending = signal<boolean>(false);
   protected readonly busyProposalId = signal<string | null>(null);
   protected draftMessage = '';
+  protected readonly starterPrompts: readonly string[] = [
+    'Scale my week to Minimum Viable',
+    'Analyze my top slip triggers',
+    "Plan around today's meetings",
+    'Which habit needs my focus most today?',
+  ];
 
   ngOnInit(): void {
     this.loadConversations();
@@ -109,6 +115,14 @@ export class CoachChatComponent implements OnInit {
       },
       error: () => undefined,
     });
+  }
+
+  protected sendStarterPrompt(prompt: string): void {
+    if (this.isSending()) {
+      return;
+    }
+    this.draftMessage = prompt;
+    this.sendMessage();
   }
 
   protected sendMessage(): void {

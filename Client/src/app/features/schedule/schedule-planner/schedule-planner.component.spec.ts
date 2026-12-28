@@ -26,6 +26,7 @@ describe('SchedulePlannerComponent', () => {
     restoreIgnoredConflicts: ReturnType<typeof vi.fn>;
     completeBlock: ReturnType<typeof vi.fn>;
     rescheduleBlock: ReturnType<typeof vi.fn>;
+    updateBlock: ReturnType<typeof vi.fn>;
     notifyScheduleChanged: ReturnType<typeof vi.fn>;
   };
 
@@ -101,6 +102,11 @@ describe('SchedulePlannerComponent', () => {
         of({
           ...sampleSchedule.blocks[0],
           status: 'Synced',
+        }),
+      ),
+      updateBlock: vi.fn().mockReturnValue(
+        of({
+          ...sampleSchedule.blocks[0],
         }),
       ),
       notifyScheduleChanged: vi.fn(),
@@ -546,5 +552,42 @@ describe('SchedulePlannerComponent', () => {
     restoreBtn!.click();
 
     expect(mockScheduleService.restoreIgnoredConflicts).toHaveBeenCalledWith('b-1');
+  });
+
+  it('toggles Time Grid layout, clears stale AI advice on range change, and shows emptyProposalHint', () => {
+    const gridBtn = fixture.nativeElement.querySelector(
+      '[data-testid="schedule-layout-grid-btn"]',
+    ) as HTMLButtonElement;
+    gridBtn.click();
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="schedule-time-grid"]'),
+    ).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="grid-block-b-1"]')).not.toBeNull();
+
+    component['scheduleAdvice'].set({
+      summary: 'Old range advice',
+      suggestions: [],
+      proposals: [],
+      usedFallback: true,
+    });
+    component['shiftRange'](1);
+    expect(component['scheduleAdvice']()).toBeNull();
+
+    const snackBar = TestBed.inject(MatSnackBar);
+    mockScheduleService.proposeSchedule.mockReturnValue(
+      of({
+        ...sampleSchedule,
+        proposedCount: 0,
+        blocks: [],
+        emptyProposalHint: 'Enable Auto-schedule on a habit first.',
+      }),
+    );
+    component['proposeSchedule']();
+    expect(snackBar.open).toHaveBeenCalledWith(
+      'Enable Auto-schedule on a habit first.',
+      'Close',
+      expect.any(Object),
+    );
   });
 });

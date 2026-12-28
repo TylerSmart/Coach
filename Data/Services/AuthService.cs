@@ -1,4 +1,5 @@
 using App.Core.Authentication;
+using App.Core.Coach;
 using App.Core.Exceptions;
 using App.Core.Notifications;
 using App.Data.Entities;
@@ -16,7 +17,9 @@ public sealed class AuthService(
     IOptions<RegistrationOptions> registrationOptions,
     TimeProvider? timeProvider = null,
     IRoleCatalog? roleCatalog = null,
-    INotificationService? notificationService = null
+    INotificationService? notificationService = null,
+    ICoachPreferencesService? coachPreferencesService = null,
+    IClientTimeZoneAccessor? clientTimeZoneAccessor = null
 ) : IAuthService
 {
     private readonly JwtOptions _jwtOptions = jwtOptions.Value;
@@ -228,6 +231,14 @@ public sealed class AuthService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        if (
+            coachPreferencesService is not null
+            && !string.IsNullOrWhiteSpace(clientTimeZoneAccessor?.GetClientTimeZoneId())
+        )
+        {
+            await coachPreferencesService.GetAsync(user.Id, cancellationToken);
+        }
+
         if (notificationService is not null)
         {
             await notificationService.NotifyAsync(
@@ -235,8 +246,8 @@ public sealed class AuthService(
                     user.Id,
                     NotificationType.System,
                     "Welcome!",
-                    "Your account is ready. Manage tasks or configure notification alerts in Account Settings.",
-                    ActionUrl: "/dashboard",
+                    "Your Coach workspace is ready. Start on Today or customize reminders in Coach Preferences.",
+                    ActionUrl: "/today",
                     DeduplicationKey: $"welcome:{user.Id}",
                     BridgeToWebPush: false
                 ),
@@ -501,6 +512,14 @@ public sealed class AuthService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (
+            coachPreferencesService is not null
+            && !string.IsNullOrWhiteSpace(clientTimeZoneAccessor?.GetClientTimeZoneId())
+        )
+        {
+            await coachPreferencesService.GetAsync(user.Id, cancellationToken);
+        }
 
         return new UserSummary(
             user.Id,

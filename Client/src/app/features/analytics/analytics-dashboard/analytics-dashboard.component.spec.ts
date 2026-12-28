@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 import { AnalyticsService } from '../../../core/services/analytics/analytics.service';
 import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
@@ -36,6 +37,7 @@ describe('AnalyticsDashboardComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AnalyticsDashboardComponent],
       providers: [
+        provideRouter([]),
         {
           provide: AnalyticsService,
           useValue: {
@@ -43,6 +45,7 @@ describe('AnalyticsDashboardComponent', () => {
             evaluateRampUps: vi.fn().mockReturnValue(of({ proposalsCreated: 0, proposals: [] })),
             exportJson: vi.fn(),
             exportCsv: vi.fn(),
+            importJson: vi.fn().mockReturnValue(of({ habitsImported: 1 })),
           },
         },
         { provide: HabitsService, useValue: { getHabits: vi.fn().mockReturnValue(of([])) } },
@@ -74,5 +77,22 @@ describe('AnalyticsDashboardComponent', () => {
 
     component['onScopeChange']('habit:h-7');
     expect(getOverviewSpy).toHaveBeenLastCalledWith(30, 'h-7', null, null);
+  });
+
+  it('shows inline ramp status banner and navigates on heatmap date click', () => {
+    const router = TestBed.inject(Router);
+    vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    component['checkRampUps']();
+    fixture.detectChanges();
+    const banner = fixture.nativeElement.querySelector(
+      '[data-testid="ramp-status-notice"]',
+    ) as HTMLElement | null;
+    expect(banner?.textContent).toContain('No ramp-up adjustments triggered');
+
+    component['onHeatmapDateSelected']('2026-12-10');
+    expect(router.navigate).toHaveBeenCalledWith(['/today'], {
+      queryParams: { date: '2026-12-10' },
+    });
   });
 });

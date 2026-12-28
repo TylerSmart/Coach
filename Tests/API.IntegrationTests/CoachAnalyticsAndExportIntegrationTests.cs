@@ -495,6 +495,67 @@ public sealed class CoachAnalyticsAndExportIntegrationTests
         );
     }
 
+    [TestMethod]
+    public async Task ExportJsonAndImportArchive_IsIdempotentAndRestoresEntities()
+    {
+        await RegisterAndAuthorizeAsync(_client, "export-src@example.com", "exportsrc");
+        var habitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(Title: "Exported Mobility", EstimatedMinutes: 15)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, habitResp.StatusCode);
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+        await _client.PostAsJsonAsync(
+            $"/api/habits/{habit.Id}/logs",
+            new RecordHabitLogRequest(Status: HabitLogStatus.Full)
+        );
+
+        var archiveJson = await _client.GetStringAsync("/api/export/json");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(archiveJson));
+
+        // Restore into a second fresh account
+        using var targetClient = _factory.CreateClient();
+        await RegisterAndAuthorizeAsync(targetClient, "export-dst@example.com", "exportdst");
+
+        var firstImport = await targetClient.PostAsJsonAsync(
+            "/api/export/import",
+            new CoachArchiveImportRequest(archiveJson)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, firstImport.StatusCode);
+        var firstResult = (await firstImport.Content.ReadFromJsonAsync<CoachImportResultDto>())!;
+        Assert.AreEqual(1, firstResult.HabitsImported);
+        Assert.AreEqual(1, firstResult.HabitLogsImported);
+
+        // Second import of identical JSON is idempotent and skips duplicates
+        var secondImport = await targetClient.PostAsJsonAsync(
+            "/api/export/import",
+            new CoachArchiveImportRequest(archiveJson)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, secondImport.StatusCode);
+        var secondResult = (await secondImport.Content.ReadFromJsonAsync<CoachImportResultDto>())!;
+        Assert.AreEqual(0, secondResult.HabitsImported);
+        Assert.IsGreaterThanOrEqualTo(1, secondResult.SkippedDuplicates);
+    }
+
+    [TestMethod]
+    public async Task Preferences_RoundTripsAutoWeeklyBriefAndOnboardingFlags()
+    {
+        await RegisterAndAuthorizeAsync(_client, "pref-flags@example.com", "prefflags");
+
+        var putResp = await _client.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(
+                AutoWeeklyBriefEnabled: false,
+                HasCompletedOnboarding: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, putResp.StatusCode);
+
+        var prefs = (await _client.GetFromJsonAsync<UserCoachPreferencesDto>("/api/preferences"))!;
+        Assert.IsFalse(prefs.AutoWeeklyBriefEnabled);
+        Assert.IsTrue(prefs.HasCompletedOnboarding);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
         HttpClient client,
         string email,

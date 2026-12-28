@@ -77,76 +77,78 @@
     </mat-card>
   }
 
-  <!-- Filter Bar -->
-  <div class="filter-bar">
-    <mat-form-field
-      appearance="outline"
-      subscriptSizing="dynamic"
-      class="search-field compact-mat-field"
-    >
-      <mat-label>Filter goals or habits</mat-label>
-      <mat-icon matPrefix aria-hidden="true">search</mat-icon>
-      <input
-        matInput
-        [ngModel]="searchQuery()"
-        (ngModelChange)="searchQuery.set($event)"
-        placeholder="Search by title or area..."
-      />
-    </mat-form-field>
+  <!-- Filter Bar (hidden on Areas & Rest Passes tab where search/kind filters do not apply) -->
+  @if (selectedTab() !== 3) {
+    <div class="filter-bar" data-testid="goals-filter-bar">
+      <mat-form-field
+        appearance="outline"
+        subscriptSizing="dynamic"
+        class="search-field compact-mat-field"
+      >
+        <mat-label>Filter goals or habits</mat-label>
+        <mat-icon matPrefix aria-hidden="true">search</mat-icon>
+        <input
+          matInput
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          placeholder="Search by title or area..."
+        />
+      </mat-form-field>
 
-    <div class="area-chips" role="group" aria-label="Filter by sharing scope">
-      <button
-        type="button"
-        class="filter-chip"
-        data-testid="filter-scope-all"
-        [class.active]="selectedScopeFilter() === 'all'"
-        (click)="selectedScopeFilter.set('all')"
-      >
-        All
-      </button>
-      <button
-        type="button"
-        class="filter-chip"
-        data-testid="filter-scope-personal"
-        [class.active]="selectedScopeFilter() === 'personal'"
-        (click)="selectedScopeFilter.set('personal')"
-      >
-        Personal
-      </button>
-      <button
-        type="button"
-        class="filter-chip"
-        data-testid="filter-scope-shared"
-        [class.active]="selectedScopeFilter() === 'shared'"
-        (click)="selectedScopeFilter.set('shared')"
-      >
-        <mat-icon aria-hidden="true">group</mat-icon>
-        <span>Shared</span>
-      </button>
-    </div>
-
-    <div class="area-chips" role="group" aria-label="Filter by Life Area">
-      <button
-        type="button"
-        class="filter-chip"
-        [class.active]="selectedAreaId() === null"
-        (click)="selectedAreaId.set(null)"
-      >
-        All Areas
-      </button>
-      @for (area of lifeAreas(); track area.id) {
+      <div class="area-chips" role="group" aria-label="Filter by sharing scope">
         <button
           type="button"
           class="filter-chip"
-          [class.active]="selectedAreaId() === area.id"
-          (click)="selectedAreaId.set(selectedAreaId() === area.id ? null : area.id)"
+          data-testid="filter-scope-all"
+          [class.active]="selectedScopeFilter() === 'all'"
+          (click)="selectedScopeFilter.set('all')"
         >
-          <mat-icon aria-hidden="true">{{ area.iconName }}</mat-icon>
-          <span>{{ area.name }}</span>
+          All
         </button>
-      }
+        <button
+          type="button"
+          class="filter-chip"
+          data-testid="filter-scope-personal"
+          [class.active]="selectedScopeFilter() === 'personal'"
+          (click)="selectedScopeFilter.set('personal')"
+        >
+          Personal
+        </button>
+        <button
+          type="button"
+          class="filter-chip"
+          data-testid="filter-scope-shared"
+          [class.active]="selectedScopeFilter() === 'shared'"
+          (click)="selectedScopeFilter.set('shared')"
+        >
+          <mat-icon aria-hidden="true">group</mat-icon>
+          <span>Shared</span>
+        </button>
+      </div>
+
+      <div class="area-chips" role="group" aria-label="Filter by Life Area">
+        <button
+          type="button"
+          class="filter-chip"
+          [class.active]="selectedAreaId() === null"
+          (click)="selectedAreaId.set(null)"
+        >
+          All Areas
+        </button>
+        @for (area of lifeAreas(); track area.id) {
+          <button
+            type="button"
+            class="filter-chip"
+            [class.active]="selectedAreaId() === area.id"
+            (click)="selectedAreaId.set(selectedAreaId() === area.id ? null : area.id)"
+          >
+            <mat-icon aria-hidden="true">{{ area.iconName }}</mat-icon>
+            <span>{{ area.name }}</span>
+          </button>
+        }
+      </div>
     </div>
-  </div>
+  }
 
   @if (isLoading()) {
     <div class="loading-box">
@@ -177,7 +179,11 @@
           } @else {
             <div class="cards-grid">
               @for (goal of filteredGoals(); track goal.id) {
-                <mat-card class="goal-card" [attr.data-testid]="'goal-card-' + goal.id">
+                <mat-card
+                  class="goal-card"
+                  [class.is-highlighted]="highlightedGoalId() === goal.id"
+                  [attr.data-testid]="'goal-card-' + goal.id"
+                >
                   <div class="card-head">
                     <div class="badges-row">
                       @if (goal.lifeAreaName) {

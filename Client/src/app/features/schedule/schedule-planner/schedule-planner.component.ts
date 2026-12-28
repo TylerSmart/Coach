@@ -43,6 +43,10 @@ import {
   BlockEditDialogData,
 } from '../block-edit-dialog/block-edit-dialog.component';
 
+const GRID_HOUR_HEIGHT = 64;
+const GRID_MINUTES_PER_DAY = 24 * 60;
+const GRID_HOURS = Array.from({ length: 24 }, (_, idx) => idx);
+
 interface TimelineEntry {
   trackKey: string;
   kind: 'external' | 'block';
@@ -56,6 +60,49 @@ interface DayGroup {
   label: string;
   isToday: boolean;
   entries: TimelineEntry[];
+}
+
+interface GridTimedExternalItem {
+  event: ExternalCalendarEventDto;
+  topPx: number;
+  heightPx: number;
+  timeLabel: string;
+}
+
+interface GridTimedBlockItem {
+  block: ScheduledBlockDto;
+  startMinutes: number;
+  durationMinutes: number;
+  topPx: number;
+  heightPx: number;
+  leftPct: number;
+  widthPct: number;
+  isOverdue: boolean;
+  isDragging: boolean;
+  previewTimeLabel: string | null;
+}
+
+interface GridDayColumn {
+  localDate: string;
+  label: string;
+  isToday: boolean;
+  allDayEvents: ExternalCalendarEventDto[];
+  timedEvents: GridTimedExternalItem[];
+  timedBlocks: GridTimedBlockItem[];
+}
+
+interface GridDragState {
+  mode: 'move' | 'resize';
+  block: ScheduledBlockDto;
+  originLocalDate: string;
+  previewLocalDate: string;
+  originStartMin: number;
+  originDurationMin: number;
+  previewStartMin: number;
+  previewDurationMin: number;
+  startClientX: number;
+  startClientY: number;
+  didMove: boolean;
 }
 
 @Component({
@@ -77,12 +124,19 @@ export class SchedulePlannerComponent implements OnInit {
   private readonly hostElement = inject(ElementRef<HTMLElement>);
 
   private readonly daysBoardRef = viewChild<ElementRef<HTMLDivElement>>('daysBoard');
+  private readonly gridScrollRef = viewChild<ElementRef<HTMLDivElement>>('gridScrollBody');
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly gridHours = GRID_HOURS;
+  protected readonly gridHourHeight = GRID_HOUR_HEIGHT;
+  protected readonly gridTotalHeight = 24 * GRID_HOUR_HEIGHT;
 
   protected readonly schedule = signal<DayScheduleDto | null>(null);
   protected readonly startDate = signal<string>(toDateOnly(new Date()));
   protected readonly viewDays = signal<1 | 7>(1);
+  protected readonly viewLayout = signal<'agenda' | 'grid'>('agenda');
+  protected readonly gridDrag = signal<GridDragState | null>(null);
   protected readonly highlightedBlockId = signal<string | null>(null);
   protected readonly boardCanScroll = signal<boolean>(false);
   protected readonly boardCanScrollLeft = signal<boolean>(false);
@@ -138,6 +192,8 @@ export class SchedulePlannerComponent implements OnInit {
 
   private habitsCache: HabitDto[] = [];
   private routinesCache: RoutineStackDto[] = [];
+  private activeDragCleanup: (() => void) | null = null;
+  private suppressNextSlotClick = false;
 
   protected readonly groupedDays = computed<DayGroup[]>(() => {
     const s = this.schedule();
@@ -209,6 +265,129 @@ export class SchedulePlannerComponent implements OnInit {
         label: this.formatDayHeader(d),
         isToday: d === todayIso,
         entries,
+      };
+    });
+  });
+
+  protected readonly gridColumns = computed<GridDayColumn[]>(() => {
+    const s = this.schedule();
+    if (!s) {
+      return [];
+    }
+
+    const tz = s.timeZoneId;
+    const drag = this.gridDrag();
+    const dates = this.groupedDays().map((d) => ({
+      localDate: d.localDate,
+      label: d.label,
+      isToday: d.isToday,
+    }));
+    const validDates = new Set(dates.map((d) => d.localDate));
+
+    const eventsByDate = new Map<string, ExternalCalendarEventDto[]>();
+    const rawBlocksByDate = new Map<
+      string,
+      {
+        block: ScheduledBlockDto;
+        startMinutes: number;
+        durationMinutes: number;
+        isDragging: boolean;
+        previewTimeLabel: string | null;
+      }[]
+    >();
+
+    for (const d of dates) {
+      eventsByDate.set(d.localDate, []);
+      rawBlocksByDate.set(d.localDate, []);
+    }
+
+    for (const ev of s.externalEvents) {
+      if (ev.isCoachOwned) {
+        continue;
+      }
+      const startObj = new Date(ev.startUtc);
+      const endObj = new Date(ev.endUtc);
+      if (!Number.isFinite(startObj.getTime())) {
+        continue;
+      }
+      const evStartDate = this.toDateOnlyInTimeZone(startObj, tz);
+      const effEndMs =
+        Number.isFinite(endObj.getTime()) && endObj.getTime() > startObj.getTime()
+          ? endObj.getTime() - 1
+          : startObj.getTime();
+      const evEndDate = this.toDateOnlyInTimeZone(new Date(effEndMs), tz);
+
+      for (const d of dates) {
+        if (d.localDate >= evStartDate && d.localDate <= evEndDate) {
+          eventsByDate.get(d.localDate)?.push(ev);
+        }
+      }
+    }
+
+    for (const block of s.blocks) {
+      const isDragged = drag?.block.id === block.id;
+      const targetDate =
+        isDragged && validDates.has(drag.previewLocalDate)
+          ? drag.previewLocalDate
+          : validDates.has(block.localDate)
+            ? block.localDate
+            : dates[0]?.localDate;
+      if (!targetDate) {
+        continue;
+      }
+
+      const zonedStartMin = this.getMinutesInTimeZone(new Date(block.startUtc), tz);
+      const startMinutes = isDragged ? drag.previewStartMin : zonedStartMin;
+      const durationMinutes = isDragged
+        ? drag.previewDurationMin
+        : Math.max(15, block.durationMinutes);
+      const previewTimeLabel = isDragged
+        ? `${this.formatMinutesLabel(startMinutes)} – ${this.formatMinutesLabel(startMinutes + durationMinutes)}`
+        : null;
+
+      rawBlocksByDate.get(targetDate)?.push({
+        block,
+        startMinutes,
+        durationMinutes,
+        isDragging: isDragged,
+        previewTimeLabel,
+      });
+    }
+
+    return dates.map((d) => {
+      const dayEvents = eventsByDate.get(d.localDate) ?? [];
+      const allDayEvents = dayEvents.filter((ev) => ev.isAllDay);
+      const timedEvents: GridTimedExternalItem[] = dayEvents
+        .filter((ev) => !ev.isAllDay)
+        .map((ev) => {
+          const startDate = new Date(ev.startUtc);
+          const endDate = new Date(ev.endUtc);
+          const evStartDate = this.toDateOnlyInTimeZone(startDate, tz);
+          const evEndDate = this.toDateOnlyInTimeZone(
+            new Date(Math.max(startDate.getTime(), endDate.getTime() - 1)),
+            tz,
+          );
+          const startMin = evStartDate < d.localDate ? 0 : this.getMinutesInTimeZone(startDate, tz);
+          const endMin =
+            evEndDate > d.localDate
+              ? GRID_MINUTES_PER_DAY
+              : Math.max(startMin + 15, this.getMinutesInTimeZone(endDate, tz));
+          return {
+            event: ev,
+            topPx: (startMin / 60) * GRID_HOUR_HEIGHT,
+            heightPx: Math.max(20, ((endMin - startMin) / 60) * GRID_HOUR_HEIGHT),
+            timeLabel: this.formatTimeRange(ev.startUtc, ev.endUtc),
+          };
+        });
+
+      const timedBlocks = this.layoutTimedBlocks(rawBlocksByDate.get(d.localDate) ?? []);
+      return {
+        localDate: d.localDate,
+        label: d.label,
+        isToday: d.isToday,
+        allDayEvents,
+        timedEvents,
+        timedBlocks,
       };
     });
   });
@@ -306,6 +485,26 @@ export class SchedulePlannerComponent implements OnInit {
         this.loadSchedule(false);
       }
     });
+
+    this.destroyRef.onDestroy(() => {
+      this.activeDragCleanup?.();
+      this.activeDragCleanup = null;
+    });
+  }
+
+  protected setViewLayout(layout: 'agenda' | 'grid'): void {
+    if (this.viewLayout() === layout) {
+      return;
+    }
+    this.viewLayout.set(layout);
+    if (layout === 'grid' && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        const scrollEl = this.gridScrollRef()?.nativeElement;
+        if (scrollEl) {
+          scrollEl.scrollTop = Math.max(0, 7 * GRID_HOUR_HEIGHT - 16);
+        }
+      });
+    }
   }
 
   protected loadSchedule(showSpinner = true): void {
@@ -330,6 +529,7 @@ export class SchedulePlannerComponent implements OnInit {
     if (this.viewDays() === days) {
       return;
     }
+    this.scheduleAdvice.set(null);
     this.viewDays.set(days);
     this.loadSchedule();
   }
@@ -338,11 +538,13 @@ export class SchedulePlannerComponent implements OnInit {
     const dt = fromDateOnly(this.startDate()) ?? new Date();
     const delta = direction * this.viewDays();
     const shifted = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + delta);
+    this.scheduleAdvice.set(null);
     this.startDate.set(toDateOnly(shifted));
     this.loadSchedule();
   }
 
   protected resetToToday(): void {
+    this.scheduleAdvice.set(null);
     this.startDate.set(toDateOnly(new Date()));
     this.loadSchedule();
   }
@@ -361,12 +563,14 @@ export class SchedulePlannerComponent implements OnInit {
           this.isWorking.set(false);
           this.schedule.set(dto);
           const count = dto.blocks.filter((b) => b.status === 'Proposed').length;
+          const emptyMsg =
+            dto.emptyProposalHint || 'No unscheduled items found to propose for this range.';
           this.snackBar.open(
             count > 0
               ? `Proposed ${count} block(s) in open slots. Review and confirm when ready.`
-              : 'No unscheduled items found to propose for this range.',
+              : emptyMsg,
             'Close',
-            { duration: 3500 },
+            { duration: count > 0 ? 3500 : 5000 },
           );
         },
         error: (err) => {
@@ -435,6 +639,7 @@ export class SchedulePlannerComponent implements OnInit {
 
   protected openCreateBlock(prefill?: {
     date?: string;
+    defaultStartTimeLocal?: string;
     title?: string;
     durationMinutes?: number;
     habitId?: string | null;
@@ -450,6 +655,7 @@ export class SchedulePlannerComponent implements OnInit {
       maxWidth: '95vw',
       data: {
         defaultDate: prefill?.date ?? this.startDate(),
+        defaultStartTimeLocal: prefill?.defaultStartTimeLocal,
         defaultTitle: prefill?.title,
         defaultDurationMinutes: prefill?.durationMinutes,
         defaultHabitId: prefill?.habitId,
@@ -721,6 +927,10 @@ export class SchedulePlannerComponent implements OnInit {
             autoProposeHorizonDays: prefs.autoProposeHorizonDays,
             autoProposeTimeLocal: prefs.autoProposeTimeLocal,
             enableAutoProposePush: prefs.enableAutoProposePush,
+            enableOverdueBlockReminders: prefs.enableOverdueBlockReminders,
+            overdueBlockGraceMinutes: prefs.overdueBlockGraceMinutes,
+            autoWeeklyBriefEnabled: prefs.autoWeeklyBriefEnabled,
+            hasCompletedOnboarding: prefs.hasCompletedOnboarding,
           })
           .subscribe({
             next: () => {
@@ -806,6 +1016,354 @@ export class SchedulePlannerComponent implements OnInit {
     } catch {
       return toDateOnly(date);
     }
+  }
+
+  protected formatGridHour(hour: number): string {
+    const dt = new Date(2026, 0, 1, hour, 0, 0, 0);
+    return dt.toLocaleTimeString(undefined, { hour: 'numeric' });
+  }
+
+  protected onGridDayBodyClick(event: MouseEvent, localDate: string): void {
+    if (this.suppressNextSlotClick) {
+      this.suppressNextSlotClick = false;
+      return;
+    }
+    const targetEl = event.target as HTMLElement | null;
+    if (targetEl?.closest('.grid-block') || targetEl?.closest('.grid-external')) {
+      return;
+    }
+    const container = event.currentTarget as HTMLElement | null;
+    if (!container) {
+      return;
+    }
+    const rect = container.getBoundingClientRect();
+    const offsetY = Math.max(0, Math.min(this.gridTotalHeight - 1, event.clientY - rect.top));
+    const rawMin = (offsetY / GRID_HOUR_HEIGHT) * 60;
+    const snapped = Math.max(0, Math.min(GRID_MINUTES_PER_DAY - 30, Math.floor(rawMin / 15) * 15));
+    this.openCreateBlock({
+      date: localDate,
+      defaultStartTimeLocal: this.formatMinutesHm(snapped),
+      durationMinutes: 30,
+    });
+  }
+
+  protected onGridDayBodyKeyEnter(event: Event, localDate: string): void {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+    event.preventDefault();
+    this.openCreateBlock({ date: localDate, durationMinutes: 30 });
+  }
+
+  protected onGridBlockPointerDown(
+    event: PointerEvent,
+    block: ScheduledBlockDto,
+    startMinutes: number,
+    durationMinutes: number,
+    mode: 'move' | 'resize',
+  ): void {
+    if (event.button !== 0 || block.status === 'Completed' || block.status === 'Skipped') {
+      return;
+    }
+    const targetEl = event.target as HTMLElement | null;
+    if (targetEl?.closest('button')) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    this.activeDragCleanup?.();
+
+    const originDate = block.localDate;
+    this.gridDrag.set({
+      mode,
+      block,
+      originLocalDate: originDate,
+      previewLocalDate: originDate,
+      originStartMin: startMinutes,
+      originDurationMin: Math.max(15, durationMinutes),
+      previewStartMin: startMinutes,
+      previewDurationMin: Math.max(15, durationMinutes),
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      didMove: false,
+    });
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const current = this.gridDrag();
+      if (!current) {
+        return;
+      }
+      const dx = moveEvent.clientX - current.startClientX;
+      const dy = moveEvent.clientY - current.startClientY;
+      const movedEnough = current.didMove || Math.abs(dx) >= 4 || Math.abs(dy) >= 4;
+      const deltaMin = Math.round(((dy / GRID_HOUR_HEIGHT) * 60) / 15) * 15;
+
+      if (current.mode === 'move') {
+        const nextStart = Math.max(
+          0,
+          Math.min(
+            GRID_MINUTES_PER_DAY - current.originDurationMin,
+            current.originStartMin + deltaMin,
+          ),
+        );
+        const hoveredDay = this.findGridDayAtClientX(moveEvent.clientX) ?? current.previewLocalDate;
+        this.gridDrag.set({
+          ...current,
+          previewLocalDate: hoveredDay,
+          previewStartMin: nextStart,
+          didMove: movedEnough,
+        });
+      } else {
+        const nextDuration = Math.max(
+          15,
+          Math.min(
+            GRID_MINUTES_PER_DAY - current.originStartMin,
+            current.originDurationMin + deltaMin,
+          ),
+        );
+        this.gridDrag.set({
+          ...current,
+          previewDurationMin: nextDuration,
+          didMove: movedEnough,
+        });
+      }
+    };
+
+    const finishDrag = () => {
+      cleanup();
+      const finished = this.gridDrag();
+      this.gridDrag.set(null);
+      if (!finished) {
+        return;
+      }
+      if (finished.didMove) {
+        this.suppressNextSlotClick = true;
+        setTimeout(() => {
+          this.suppressNextSlotClick = false;
+        }, 50);
+      }
+
+      const changed =
+        finished.previewLocalDate !== finished.originLocalDate ||
+        finished.previewStartMin !== finished.originStartMin ||
+        finished.previewDurationMin !== finished.originDurationMin;
+
+      if (!changed) {
+        return;
+      }
+
+      this.persistGridBlockChange(
+        finished.block,
+        finished.previewLocalDate,
+        finished.previewStartMin,
+        finished.previewDurationMin,
+      );
+    };
+
+    const cleanup = () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', finishDrag);
+        window.removeEventListener('pointercancel', finishDrag);
+      }
+      if (this.activeDragCleanup === cleanup) {
+        this.activeDragCleanup = null;
+      }
+    };
+
+    this.activeDragCleanup = cleanup;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', finishDrag);
+      window.addEventListener('pointercancel', finishDrag);
+    }
+  }
+
+  private persistGridBlockChange(
+    block: ScheduledBlockDto,
+    targetLocalDate: string,
+    startMin: number,
+    durationMin: number,
+  ): void {
+    const tz = this.schedule()?.timeZoneId;
+    const startUtc = this.zonedDateTimeToIso(targetLocalDate, startMin, tz);
+    const endUtc = new Date(new Date(startUtc).getTime() + durationMin * 60_000).toISOString();
+
+    this.isWorking.set(true);
+    this.scheduleService
+      .updateBlock(block.id, {
+        title: block.title,
+        startUtc,
+        endUtc,
+        habitId: block.habitId,
+        routineStackId: block.routineStackId,
+        goalMilestoneId: block.goalMilestoneId,
+        bufferMinutes: block.bufferMinutes,
+        notes: block.notes,
+        isMinimumViable: block.isMinimumViable,
+      })
+      .subscribe({
+        next: (updated) => {
+          this.isWorking.set(false);
+          this.loadSchedule(false);
+          this.scheduleService.notifyScheduleChanged();
+          this.snackBar.open(
+            `Moved "${updated.title}" to ${updated.localDate} (${this.formatTimeRange(updated.startUtc, updated.endUtc)}).`,
+            'Close',
+            { duration: 3000 },
+          );
+        },
+        error: (err) => {
+          this.isWorking.set(false);
+          this.snackBar.open(err?.error?.detail || 'Could not update scheduled block.', 'Close', {
+            duration: 3500,
+          });
+        },
+      });
+  }
+
+  private findGridDayAtClientX(clientX: number): string | null {
+    const cols = this.hostElement.nativeElement.querySelectorAll(
+      '.grid-day-col[data-day]',
+    ) as NodeListOf<HTMLElement>;
+    for (const col of cols) {
+      const rect = col.getBoundingClientRect();
+      if (clientX >= rect.left && clientX <= rect.right) {
+        return col.getAttribute('data-day');
+      }
+    }
+    return null;
+  }
+
+  private layoutTimedBlocks(
+    items: {
+      block: ScheduledBlockDto;
+      startMinutes: number;
+      durationMinutes: number;
+      isDragging: boolean;
+      previewTimeLabel: string | null;
+    }[],
+  ): GridTimedBlockItem[] {
+    if (items.length === 0) {
+      return [];
+    }
+
+    const sorted = [...items].sort((a, b) => a.startMinutes - b.startMinutes);
+    const activeLanes: number[] = [];
+    const assignments = sorted.map((item) => {
+      const start = item.startMinutes;
+      const end = item.startMinutes + item.durationMinutes;
+      let lane = activeLanes.findIndex((laneEnd) => laneEnd <= start);
+      if (lane === -1) {
+        lane = activeLanes.length;
+        activeLanes.push(end);
+      } else {
+        activeLanes[lane] = end;
+      }
+      return { item, start, end, lane };
+    });
+
+    return assignments.map((entry) => {
+      let maxLane = entry.lane;
+      for (const other of assignments) {
+        if (other.start < entry.end && other.end > entry.start && other.lane > maxLane) {
+          maxLane = other.lane;
+        }
+      }
+      const laneCount = Math.max(1, maxLane + 1);
+      const widthPct = 100 / laneCount;
+      const leftPct = entry.lane * widthPct;
+      return {
+        block: entry.item.block,
+        startMinutes: entry.item.startMinutes,
+        durationMinutes: entry.item.durationMinutes,
+        topPx: (entry.item.startMinutes / 60) * GRID_HOUR_HEIGHT,
+        heightPx: Math.max(44, (entry.item.durationMinutes / 60) * GRID_HOUR_HEIGHT),
+        leftPct,
+        widthPct,
+        isOverdue: this.isBlockOverdue(entry.item.block),
+        isDragging: entry.item.isDragging,
+        previewTimeLabel: entry.item.previewTimeLabel,
+      };
+    });
+  }
+
+  private getMinutesInTimeZone(date: Date, timeZoneId?: string | null): number {
+    const safeTz = this.safeIntlTimeZone(timeZoneId);
+    if (!safeTz) {
+      return date.getHours() * 60 + date.getMinutes();
+    }
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: safeTz,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(date);
+      const h = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') % 24;
+      const m = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+      return h * 60 + m;
+    } catch {
+      return date.getHours() * 60 + date.getMinutes();
+    }
+  }
+
+  private zonedDateTimeToIso(
+    localDate: string,
+    minutesFromMidnight: number,
+    timeZoneId?: string | null,
+  ): string {
+    const [y, mo, d] = localDate.split('-').map(Number);
+    const clampedMin = Math.max(
+      0,
+      Math.min(GRID_MINUTES_PER_DAY - 1, Math.round(minutesFromMidnight)),
+    );
+    const h = Math.floor(clampedMin / 60);
+    const m = clampedMin % 60;
+    const safeTz = this.safeIntlTimeZone(timeZoneId);
+    if (!safeTz) {
+      return new Date(y, mo - 1, d, h, m, 0, 0).toISOString();
+    }
+
+    const desiredWallMs = Date.UTC(y, mo - 1, d, h, m, 0, 0);
+    let utcMs = desiredWallMs;
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+
+    for (let pass = 0; pass < 2; pass++) {
+      const parts = fmt.formatToParts(new Date(utcMs));
+      const wy = Number(parts.find((p) => p.type === 'year')?.value ?? y);
+      const wmo = Number(parts.find((p) => p.type === 'month')?.value ?? mo);
+      const wd = Number(parts.find((p) => p.type === 'day')?.value ?? d);
+      const wh = Number(parts.find((p) => p.type === 'hour')?.value ?? h) % 24;
+      const wm = Number(parts.find((p) => p.type === 'minute')?.value ?? m);
+      const actualWallMs = Date.UTC(wy, wmo - 1, wd, wh, wm, 0, 0);
+      utcMs += desiredWallMs - actualWallMs;
+    }
+
+    return new Date(utcMs).toISOString();
+  }
+
+  private formatMinutesHm(minutesFromMidnight: number): string {
+    const h = Math.floor(minutesFromMidnight / 60);
+    const m = minutesFromMidnight % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  private formatMinutesLabel(minutesFromMidnight: number): string {
+    const clamped = Math.max(0, Math.min(GRID_MINUTES_PER_DAY - 1, minutesFromMidnight));
+    const h = Math.floor(clamped / 60);
+    const m = clamped % 60;
+    const dt = new Date(2026, 0, 1, h, m, 0, 0);
+    return dt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   }
 
   private formatDayHeader(isoDate: string): string {

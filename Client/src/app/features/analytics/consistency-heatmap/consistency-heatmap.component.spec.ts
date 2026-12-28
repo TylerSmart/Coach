@@ -54,5 +54,13 @@ describe('ConsistencyHeatmapComponent', () => {
     const aria = cell.getAttribute('aria-label') ?? '';
     expect(aria).toContain('2/3 habits');
     expect(aria).toContain('2 milestones');
+
+    const selected: string[] = [];
+    componentRefSubscribe();
+    function componentRefSubscribe(): void {
+      fixture.componentInstance.dateSelected.subscribe((d) => selected.push(d));
+    }
+    (cell as HTMLButtonElement).click();
+    expect(selected).toEqual(['2026-12-23']);
   });
 });

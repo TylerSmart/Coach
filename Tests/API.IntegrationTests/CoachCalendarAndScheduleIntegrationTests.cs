@@ -2630,6 +2630,60 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         Assert.IsEmpty(dayAfterEnd.ExternalEvents);
     }
 
+    [TestMethod]
+    public async Task ProposeSchedule_SingleBlockRoutineIncludesAllNonUnscheduledMembers_AndEmptyHintWorks()
+    {
+        await RegisterAndAuthorizeAsync(_client, "routineblock@example.com", "routineblockuser");
+
+        // Empty user with 0 schedulable habits -> receives actionable EmptyProposalHint
+        var emptyPropose = await _client.PostAsJsonAsync(
+            "/api/schedule/propose",
+            new ProposeScheduleRequest(Days: 1)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, emptyPropose.StatusCode);
+        var emptyDto = (await emptyPropose.Content.ReadFromJsonAsync<DayScheduleDto>())!;
+        Assert.IsEmpty(emptyDto.Blocks);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(emptyDto.EmptyProposalHint));
+
+        // Create a single-block Routine Stack with two 20-min members where AutoScheduleEnabled is false on members
+        var stackResp = await _client.PostAsJsonAsync(
+            "/api/routines",
+            new UpsertRoutineStackRequest(
+                Name: "Morning Kickoff",
+                PreferredWindowStartLocal: "08:00",
+                PreferredWindowEndLocal: "11:00",
+                ScheduleAsSingleBlock: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, stackResp.StatusCode);
+        var stack = (await stackResp.Content.ReadFromJsonAsync<RoutineStackDto>())!;
+
+        foreach (var title in new[] { "Hydrate", "Stretch" })
+        {
+            var hResp = await _client.PostAsJsonAsync(
+                "/api/habits",
+                new UpsertHabitRequest(
+                    Title: title,
+                    RoutineStackId: stack.Id,
+                    EstimatedMinutes: 20,
+                    AutoScheduleEnabled: false
+                )
+            );
+            Assert.AreEqual(HttpStatusCode.Created, hResp.StatusCode);
+        }
+
+        var proposedResp = await _client.PostAsJsonAsync(
+            "/api/schedule/propose",
+            new ProposeScheduleRequest(Days: 1, ReplaceExistingProposals: true)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, proposedResp.StatusCode);
+        var proposed = (await proposedResp.Content.ReadFromJsonAsync<DayScheduleDto>())!;
+
+        var routineBlock = proposed.Blocks.FirstOrDefault(b => b.RoutineStackId == stack.Id);
+        Assert.IsNotNull(routineBlock, "Expected single-block routine proposal.");
+        Assert.AreEqual(40, routineBlock.DurationMinutes);
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,

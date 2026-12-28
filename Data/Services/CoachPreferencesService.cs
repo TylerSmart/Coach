@@ -97,6 +97,8 @@ public sealed class CoachPreferencesService(
         prefs.EnableAutoProposePush = request.EnableAutoProposePush;
         prefs.EnableOverdueBlockReminders = request.EnableOverdueBlockReminders;
         prefs.OverdueBlockGraceMinutes = Math.Clamp(request.OverdueBlockGraceMinutes, 5, 240);
+        prefs.AutoWeeklyBriefEnabled = request.AutoWeeklyBriefEnabled;
+        prefs.HasCompletedOnboarding = request.HasCompletedOnboarding;
 
         if (
             (!wasAutoProposeEnabled && prefs.AutoProposeScheduleEnabled)
@@ -107,6 +109,15 @@ public sealed class CoachPreferencesService(
         )
         {
             prefs.LastAutoProposedLocalDate = null;
+        }
+
+        var notifPrefs = await dbContext.UserNotificationPreferences.FirstOrDefaultAsync(
+            n => n.UserId == userId,
+            cancellationToken
+        );
+        if (notifPrefs is not null)
+        {
+            notifPrefs.TimeZoneId = tz;
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -124,6 +135,15 @@ public sealed class CoachPreferencesService(
             .Where(p => p.UserId == userId)
             .Select(p => p.TimeZoneId)
             .FirstOrDefaultAsync(cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(tz))
+        {
+            var clientTz = clientTimeZoneAccessor?.GetClientTimeZoneId();
+            if (IsRecognizedNonUtc(clientTz))
+            {
+                tz = clientTz!.Trim();
+            }
+        }
 
         return CoachServiceHelpers.ResolveUserLocalDate(tz ?? "UTC", utcNow);
     }
@@ -247,6 +267,9 @@ public sealed class CoachPreferencesService(
             p.LastAutoProposedLocalDate,
             p.LastAutoProposedAtUtc,
             p.EnableOverdueBlockReminders,
-            p.OverdueBlockGraceMinutes
+            p.OverdueBlockGraceMinutes,
+            p.AutoWeeklyBriefEnabled,
+            p.LastAutoWeeklyBriefLocalDate,
+            p.HasCompletedOnboarding
         );
 }

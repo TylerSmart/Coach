@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
@@ -17,6 +18,7 @@ describe('GoalsWorkspaceComponent', () => {
     await TestBed.configureTestingModule({
       imports: [GoalsWorkspaceComponent],
       providers: [
+        provideRouter([]),
         {
           provide: GoalsService,
           useValue: {
@@ -66,5 +68,14 @@ describe('GoalsWorkspaceComponent', () => {
     expect(component['formatCalendarReminderBadge']('None', null)).toBe('No cal reminder');
     expect(component['formatCalendarReminderBadge']('Default', null)).toBeNull();
     expect(component['formatCalendarReminderBadge'](null, null)).toBeNull();
+  });
+
+  it('hides filter bar on Areas & Rest Passes tab', () => {
+    expect(fixture.nativeElement.querySelector('[data-testid="goals-filter-bar"]')).not.toBeNull();
+
+    component['selectedTab'].set(3);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="goals-filter-bar"]')).toBeNull();
   });
 });

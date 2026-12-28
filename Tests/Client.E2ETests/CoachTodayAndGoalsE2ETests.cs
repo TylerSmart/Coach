@@ -705,4 +705,113 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await Expect(habitDialog.GetByTestId("habit-recurrence-weekday-2"))
             .ToHaveAttributeAsync("aria-pressed", "true");
     }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task OnboardingWizard_QuantitativeInProgress_BackfillAndCommandPaletteWorkEndToEnd()
+    {
+        await Page.SetViewportSizeAsync(1280, 800);
+        await RegisterAndLoginAsync();
+
+        // 1. Fresh empty account displays the 60s onboarding setup card on /today
+        var onboarding = Page.GetByTestId("today-onboarding-card");
+        await Expect(onboarding).ToBeVisibleAsync();
+        await onboarding.GetByTestId("onboarding-step1-next").ClickAsync();
+        await onboarding.GetByTestId("onboarding-template-water").ClickAsync();
+        await onboarding.GetByTestId("onboarding-step2-next").ClickAsync();
+        await onboarding.GetByTestId("onboarding-finish-btn").ClickAsync();
+        await Expect(onboarding).Not.ToBeVisibleAsync();
+
+        // 2. Quantitative InProgress + custom "Set" + -1 + tap-to-undo + quick timer
+        var waterCard = Page.Locator(
+            "app-habit-check-in-card",
+            new() { HasText = "Drink 64 oz Water" }
+        );
+        await Expect(waterCard).ToBeVisibleAsync();
+        await waterCard.Locator("button", new() { HasText = "+8" }).ClickAsync();
+        await Expect(waterCard.Locator(".status-pill")).ToContainTextAsync("In Progress");
+        await Expect(waterCard.GetByTestId("habit-quant-progress")).ToBeVisibleAsync();
+
+        await waterCard.GetByTestId("habit-custom-value-btn").ClickAsync();
+        await waterCard.GetByTestId("habit-custom-value-input").FillAsync("24");
+        await waterCard.GetByTestId("habit-custom-value-save").ClickAsync();
+        await Expect(waterCard).ToContainTextAsync("24");
+
+        await waterCard.GetByTestId("habit-dec-btn").ClickAsync();
+        await Expect(waterCard).ToContainTextAsync("23");
+
+        var walkCard = Page.Locator("app-habit-check-in-card", new() { HasText = "Morning Walk" });
+        await Expect(walkCard).ToBeVisibleAsync();
+        await walkCard.Locator("button.action-full").ClickAsync();
+        await Expect(walkCard.Locator(".status-pill")).ToContainTextAsync("Done");
+        // Tap active Done again to undo/clear today's log
+        await walkCard.Locator("button.action-full").ClickAsync();
+        await Expect(walkCard.Locator(".status-pill")).ToContainTextAsync("Pending");
+
+        // Quick timer button on habit card & global top-bar timer button
+        await walkCard.GetByTestId("habit-quick-timer-btn").ClickAsync();
+        await Expect(Page.Locator("app-focus-timer-dialog")).ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(Page.Locator("app-focus-timer-dialog")).ToHaveCountAsync(0);
+
+        await Page.GetByTestId("shell-timer-btn").ClickAsync();
+        await Expect(Page.Locator("app-focus-timer-dialog")).ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(Page.Locator("app-focus-timer-dialog")).ToHaveCountAsync(0);
+
+        // 3. Seed an active numeric Goal via API and test Goal custom Set on Today
+        var token = await Page.EvaluateAsync<string?>("() => localStorage.getItem('coach-token')");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(token));
+        using var apiClient = new HttpClient { BaseAddress = new Uri(ServerUrl) };
+        apiClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            token
+        );
+        var goalResp = await apiClient.PostAsJsonAsync(
+            "/api/goals",
+            new
+            {
+                title = "Run 50 Miles",
+                targetValue = 50,
+                targetUnit = "miles",
+                currentValue = 5,
+            }
+        );
+        goalResp.EnsureSuccessStatusCode();
+        var goalDto = await goalResp.Content.ReadFromJsonAsync<JsonElement>();
+        var goalId = goalDto.GetProperty("id").GetString()!;
+
+        await Page.ReloadAsync();
+        await Page.GetByTestId($"today-goal-custom-btn-{goalId}").ClickAsync();
+        await Page.GetByTestId($"today-goal-custom-input-{goalId}").FillAsync("20");
+        await Page.GetByTestId($"today-goal-custom-save-{goalId}").ClickAsync();
+        await Expect(Page.GetByTestId("today-goals-card")).ToContainTextAsync("20");
+
+        // 4. Bottom heatmap click backfills date and displays context banner
+        await Page.GetByTestId("today-heatmap-card")
+            .Locator("button.heat-cell.is-clickable")
+            .First.ClickAsync();
+        await Expect(Page.GetByTestId("today-date-context-banner")).ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("today-date-context-banner"))
+            .ToContainTextAsync("Backfilling");
+        await Page.GetByTestId("today-banner-reset-btn").ClickAsync();
+        await Expect(Page.GetByTestId("today-date-context-banner")).ToHaveCountAsync(0);
+
+        // 5. Ctrl+K command palette: done verb quick-log + goal highlight navigation + Areas tab hides filter bar
+        await Page.Keyboard.PressAsync("Control+k");
+        var searchInput = Page.GetByTestId("global-search-input");
+        await Expect(searchInput).ToBeVisibleAsync();
+        await searchInput.FillAsync("done Morning Walk");
+        await Page.GetByTestId("palette-log-done").First.ClickAsync();
+        await Expect(walkCard.Locator(".status-pill")).ToContainTextAsync("Done");
+
+        await Page.Keyboard.PressAsync("Control+k");
+        await Page.GetByTestId("global-search-input").FillAsync("Run 50 Miles");
+        await Page.GetByTestId("global-search-hit").First.ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex($@"/goals\?highlight={goalId}"));
+        await Expect(Page.Locator("mat-card.goal-card.is-highlighted")).ToBeVisibleAsync();
+
+        await Page.Locator(".mat-mdc-tab", new() { HasText = "Areas" }).ClickAsync();
+        await Expect(Page.GetByTestId("goals-filter-bar")).ToHaveCountAsync(0);
+    }
 }

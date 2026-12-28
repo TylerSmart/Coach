@@ -132,6 +132,32 @@
   color: var(--app-on-success-container);
 }
 
+.ramp-status-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.85rem;
+  background: var(--mat-sys-surface-container);
+  border: 1px solid var(--mat-sys-outline-variant);
+  font-size: 0.86rem;
+
+  span {
+    flex: 1 1 auto;
+  }
+
+  button[mat-icon-button] {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    --mat-icon-button-state-layer-size: 32px;
+    --mdc-icon-button-state-layer-size: 32px;
+    --mat-icon-button-touch-target-display: none;
+  }
+}
+
 .loading-box {
   display: flex;
   align-items: center;

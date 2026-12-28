@@ -1,6 +1,6 @@
-import { Component, ElementRef, computed, effect, input, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, input, output, viewChild } from '@angular/core';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { fromDateOnly } from '../../../core/api/iso-date';
+import { fromDateOnly, toDateOnly } from '../../../core/api/iso-date';
 import { HeatmapCellDto } from '../../../core/models/coach.models';
 
 const MONTH_NAMES = [
@@ -27,8 +27,12 @@ const MONTH_NAMES = [
 export class ConsistencyHeatmapComponent {
   readonly cells = input.required<HeatmapCellDto[]>();
   readonly scrollToEnd = input<boolean>(true);
+  readonly dateSelected = output<string>();
 
   private readonly scrollContainer = viewChild<ElementRef<HTMLElement>>('scrollContainer');
+  private readonly todayIso = toDateOnly(new Date());
+
+  protected readonly isCompactRange = computed<boolean>(() => this.weekColumns() <= 20);
 
   protected readonly paddedGrid = computed<(HeatmapCellDto | null)[]>(() => {
     const raw = this.cells();
@@ -106,6 +110,17 @@ export class ConsistencyHeatmapComponent {
         container.scrollLeft = shouldEnd ? container.scrollWidth : 0;
       }, 0);
     });
+  }
+
+  protected isFutureDate(date: string): boolean {
+    return date > this.todayIso;
+  }
+
+  protected onCellClick(cell: HeatmapCellDto): void {
+    if (this.isFutureDate(cell.date)) {
+      return;
+    }
+    this.dateSelected.emit(cell.date);
   }
 
   protected buildTooltip(cell: HeatmapCellDto): string {

@@ -33,6 +33,7 @@ import {
 export interface BlockEditDialogData {
   block?: ScheduledBlockDto;
   defaultDate?: string;
+  defaultStartTimeLocal?: string;
   defaultTitle?: string;
   defaultDurationMinutes?: number;
   defaultHabitId?: string | null;
@@ -138,6 +139,9 @@ export class BlockEditDialogComponent {
   private resolveInitialStartTime(): string {
     if (this.data?.block?.startUtc) {
       return this.formatLocalTime(new Date(this.data.block.startUtc));
+    }
+    if (this.data?.defaultStartTimeLocal) {
+      return this.data.defaultStartTimeLocal;
     }
     return '09:00';
   }

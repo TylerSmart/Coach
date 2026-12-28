@@ -1985,6 +1985,11 @@ namespace App.Data.Migrations
                         .HasColumnType("nvarchar(5)")
                         .HasDefaultValue("07:00");
 
+                    b.Property<bool>("AutoWeeklyBriefEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -2018,10 +2023,18 @@ namespace App.Data.Migrations
                     b.Property<int>("EnergyPeakWindow")
                         .HasColumnType("int");
 
+                    b.Property<bool>("HasCompletedOnboarding")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTimeOffset?>("LastAutoProposedAtUtc")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<DateOnly?>("LastAutoProposedLocalDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("LastAutoWeeklyBriefLocalDate")
                         .HasColumnType("date");
 
                     b.Property<DateTimeOffset>("ModifiedAt")

@@ -3,6 +3,7 @@ using System.Text.Json;
 using App.Core.Ai;
 using App.Core.Analytics;
 using App.Core.Coach;
+using App.Core.Exceptions;
 using App.Core.Notifications;
 using App.Core.Scheduling;
 using App.Data.Entities;
@@ -16,7 +17,8 @@ public sealed class AnalyticsService(
     IHabitService habitService,
     IGoalService goalService,
     INotificationService notificationService,
-    ICoachRealtimeNotifier realtimeNotifier
+    ICoachRealtimeNotifier realtimeNotifier,
+    ICoachAiService? coachAiService = null
 ) : IAnalyticsService
 {
     private static readonly JsonSerializerOptions ExportJsonOptions = new()
@@ -160,7 +162,15 @@ public sealed class AnalyticsService(
 
         var logsByHabit = allLogs
             .GroupBy(l => l.HabitId)
-            .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.LocalDate));
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                    g.GroupBy(x => x.LocalDate)
+                        .ToDictionary(
+                            dg => dg.Key,
+                            dg => dg.OrderByDescending(l => l.ModifiedAt).First()
+                        )
+            );
 
         var specsByHabit = habitEntities.ToDictionary(
             h => h.Id,
@@ -183,7 +193,7 @@ public sealed class AnalyticsService(
             kv => kv.Key,
             kv =>
                 (IReadOnlyDictionary<DateOnly, HabitLogPoint>)
-                    kv.Value.ToDictionary(x => x.LocalDate)
+                    kv.Value.GroupBy(x => x.LocalDate).ToDictionary(dg => dg.Key, dg => dg.Last())
         );
 
         // Current snapshot KPIs across scheduled habits (exclude Unscheduled checkbox habits from percentages)
@@ -268,7 +278,8 @@ public sealed class AnalyticsService(
                         continue;
                     }
 
-                    var countAsDue = scheduled && !(d == today && eff is null);
+                    var countAsDue =
+                        scheduled && !(d == today && eff is null or HabitLogStatus.InProgress);
                     if (countAsDue || eff is not null)
                     {
                         var completed = eff is HabitLogStatus.Full or HabitLogStatus.MinimumViable;
@@ -567,8 +578,19 @@ public sealed class AnalyticsService(
                 g => g.Key,
                 g =>
                     (IReadOnlyDictionary<DateOnly, HabitLogPoint>)
-                        g.Select(l => new HabitLogPoint(l.LocalDate, l.Status, l.LoggedValue))
-                            .ToDictionary(x => x.LocalDate)
+                        g.GroupBy(l => l.LocalDate)
+                            .ToDictionary(
+                                dg => dg.Key,
+                                dg =>
+                                {
+                                    var latest = dg.OrderByDescending(l => l.ModifiedAt).First();
+                                    return new HabitLogPoint(
+                                        latest.LocalDate,
+                                        latest.Status,
+                                        latest.LoggedValue
+                                    );
+                                }
+                            )
             );
 
         var vacationsByHabit = BuildVacationsByHabit(habitEntities, passes);
@@ -812,7 +834,8 @@ public sealed class AnalyticsService(
                     Title: h.Title,
                     IsMutedForPush: h.IsMutedForPush,
                     IsScheduledToday: h.Adherence.IsScheduledToday,
-                    HasLoggedToday: h.Adherence.TodayLog is not null,
+                    HasLoggedToday: h.Adherence.TodayLog is not null
+                        && h.Adherence.TodayLog.Status != HabitLogStatus.InProgress,
                     IsNeverMissTwiceActive: h.Adherence.IsNeverMissTwiceActive,
                     HasUpcomingScheduledBlockToday: upcomingHabitIds.Contains(h.Id)
                         || (
@@ -851,6 +874,49 @@ public sealed class AnalyticsService(
             }
 
             await EvaluateProgressiveRampUpsAsync(userId, cancellationToken);
+
+            if (
+                coachAiService is not null
+                && prefs.AutoWeeklyBriefEnabled
+                && localDt.DayOfWeek == DayOfWeek.Sunday
+                && localTime >= new TimeOnly(18, 0)
+                && prefs.LastAutoWeeklyBriefLocalDate != localDate
+                && !CoachNudgeEvaluator.IsWithinQuietHours(
+                    localTime,
+                    prefs.QuietHoursStartLocal,
+                    prefs.QuietHoursEndLocal
+                )
+            )
+            {
+                var hasAnyActivity =
+                    habits.Count > 0
+                    || await dbContext.Goals.AnyAsync(
+                        g => g.UserId == userId && g.Status == GoalStatus.Active,
+                        cancellationToken
+                    );
+
+                if (hasAnyActivity)
+                {
+                    try
+                    {
+                        var trackedPrefs = await dbContext.UserCoachPreferences.FirstOrDefaultAsync(
+                            p => p.UserId == userId,
+                            cancellationToken
+                        );
+                        if (trackedPrefs is not null)
+                        {
+                            trackedPrefs.LastAutoWeeklyBriefLocalDate = localDate;
+                            await dbContext.SaveChangesAsync(cancellationToken);
+                        }
+
+                        await coachAiService.EnqueueWeeklyBriefAsync(userId, cancellationToken);
+                    }
+                    catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        // Keep nudge pass resilient if brief generation fails for one user.
+                    }
+                }
+            }
         }
 
         return nudgesSent;
@@ -1001,6 +1067,787 @@ public sealed class AnalyticsService(
         });
 
         return CsvExportFormatter.SerializeRows(headers, rows);
+    }
+
+    public async Task<CoachImportResultDto> ImportJsonAsync(
+        Guid userId,
+        string archiveJson,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(archiveJson))
+        {
+            throw new DomainValidationException(
+                "Archive JSON content is required.",
+                "Invalid archive"
+            );
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(archiveJson);
+        }
+        catch (JsonException ex)
+        {
+            throw new DomainValidationException(
+                $"Invalid JSON archive: {ex.Message}",
+                "Invalid archive"
+            );
+        }
+
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new DomainValidationException(
+                    "Archive root must be a JSON object.",
+                    "Invalid archive"
+                );
+            }
+
+            var root = doc.RootElement;
+            var warnings = new List<string>();
+            var skippedDuplicates = 0;
+
+            var lifeAreasImported = 0;
+            var goalsImported = 0;
+            var milestonesImported = 0;
+            var routinesImported = 0;
+            var habitsImported = 0;
+            var logsImported = 0;
+            var passesImported = 0;
+
+            // Load existing owner records for idempotent merging
+            var existingAreas = await dbContext
+                .LifeAreas.Where(a => a.UserId == userId)
+                .ToListAsync(cancellationToken);
+            var areaByName = existingAreas
+                .GroupBy(a => a.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var areaIdMap = new Dictionary<Guid, Guid>();
+
+            if (TryGetArray(root, "lifeAreas", out var areasEl))
+            {
+                foreach (var item in areasEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+                    var name = TryGetString(item, "name")?.Trim();
+                    if (string.IsNullOrWhiteSpace(name))
+                    {
+                        continue;
+                    }
+
+                    var oldId = TryGetGuid(item, "id");
+                    if (areaByName.TryGetValue(name, out var existing))
+                    {
+                        skippedDuplicates++;
+                        if (oldId.HasValue)
+                        {
+                            areaIdMap[oldId.Value] = existing.Id;
+                        }
+                        continue;
+                    }
+
+                    var entity = new LifeArea
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        Name = Truncate(name, 80),
+                        IconName = Truncate(TryGetString(item, "iconName") ?? "category", 60),
+                        ColorToken = Truncate(TryGetString(item, "colorToken") ?? "primary", 40),
+                        SortOrder =
+                            TryGetInt(item, "sortOrder") ?? existingAreas.Count + lifeAreasImported,
+                        IsArchived = TryGetBool(item, "isArchived") ?? false,
+                    };
+                    dbContext.LifeAreas.Add(entity);
+                    areaByName[name] = entity;
+                    if (oldId.HasValue)
+                    {
+                        areaIdMap[oldId.Value] = entity.Id;
+                    }
+                    lifeAreasImported++;
+                }
+            }
+
+            var existingGoals = await dbContext
+                .Goals.Include(g => g.Milestones)
+                .Where(g => g.UserId == userId)
+                .ToListAsync(cancellationToken);
+            var goalByKey = existingGoals
+                .GroupBy(g => (Title: g.Title.Trim().ToLowerInvariant(), g.TargetDate))
+                .ToDictionary(g => g.Key, g => g.First());
+            var goalIdMap = new Dictionary<Guid, Guid>();
+
+            if (TryGetArray(root, "goals", out var goalsEl))
+            {
+                foreach (var item in goalsEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+                    var title = TryGetString(item, "title")?.Trim();
+                    if (string.IsNullOrWhiteSpace(title))
+                    {
+                        continue;
+                    }
+
+                    var oldId = TryGetGuid(item, "id");
+                    var targetDate = TryGetDateOnly(item, "targetDate");
+                    var key = (Title: title.ToLowerInvariant(), targetDate);
+
+                    Goal targetGoal;
+                    if (goalByKey.TryGetValue(key, out var existingGoal))
+                    {
+                        skippedDuplicates++;
+                        targetGoal = existingGoal;
+                    }
+                    else
+                    {
+                        var mappedAreaId =
+                            TryGetGuid(item, "lifeAreaId") is Guid srcAreaId
+                            && areaIdMap.TryGetValue(srcAreaId, out var newAreaId)
+                                ? newAreaId
+                                : (Guid?)null;
+
+                        targetGoal = new Goal
+                        {
+                            Id = Guid.NewGuid(),
+                            UserId = userId,
+                            LifeAreaId = mappedAreaId,
+                            Title = Truncate(title, 200),
+                            Description = TruncateNullable(TryGetString(item, "description"), 2000),
+                            WhyStatement = TruncateNullable(
+                                TryGetString(item, "whyStatement"),
+                                1000
+                            ),
+                            Status = TryGetEnum(item, "status", GoalStatus.Active),
+                            TargetDate = targetDate,
+                            TargetValue = TryGetDecimal(item, "targetValue"),
+                            TargetUnit = TruncateNullable(TryGetString(item, "targetUnit"), 40),
+                            CurrentValue = TryGetDecimal(item, "currentValue"),
+                            SortOrder = TryGetInt(item, "sortOrder") ?? 0,
+                        };
+                        dbContext.Goals.Add(targetGoal);
+                        goalByKey[key] = targetGoal;
+                        goalsImported++;
+                    }
+
+                    if (oldId.HasValue)
+                    {
+                        goalIdMap[oldId.Value] = targetGoal.Id;
+                    }
+
+                    if (TryGetArray(item, "milestones", out var milestonesEl))
+                    {
+                        var existingMsTitles = targetGoal
+                            .Milestones.Select(m => m.Title.Trim())
+                            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                        foreach (var msEl in milestonesEl.EnumerateArray())
+                        {
+                            if (msEl.ValueKind != JsonValueKind.Object)
+                            {
+                                continue;
+                            }
+                            var msTitle = TryGetString(msEl, "title")?.Trim();
+                            if (string.IsNullOrWhiteSpace(msTitle))
+                            {
+                                continue;
+                            }
+
+                            if (!existingMsTitles.Add(msTitle))
+                            {
+                                skippedDuplicates++;
+                                continue;
+                            }
+
+                            var isCompleted = TryGetBool(msEl, "isCompleted") ?? false;
+                            var ms = new GoalMilestone
+                            {
+                                Id = Guid.NewGuid(),
+                                GoalId = targetGoal.Id,
+                                Title = Truncate(msTitle, 200),
+                                Notes = TruncateNullable(TryGetString(msEl, "notes"), 1000),
+                                DueDate = TryGetDateOnly(msEl, "dueDate"),
+                                EstimatedMinutes = TryGetInt(msEl, "estimatedMinutes"),
+                                SortOrder = TryGetInt(msEl, "sortOrder") ?? 0,
+                                IsCompleted = isCompleted,
+                                CompletedAtUtc = isCompleted
+                                    ? (
+                                        TryGetDateTimeOffset(msEl, "completedAtUtc")
+                                        ?? DateTimeOffset.UtcNow
+                                    )
+                                    : null,
+                            };
+                            dbContext.GoalMilestones.Add(ms);
+                            targetGoal.Milestones.Add(ms);
+                            milestonesImported++;
+                        }
+                    }
+                }
+            }
+
+            var existingRoutines = await dbContext
+                .RoutineStacks.Where(r => r.UserId == userId)
+                .ToListAsync(cancellationToken);
+            var routineByName = existingRoutines
+                .GroupBy(r => r.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var routineIdMap = new Dictionary<Guid, Guid>();
+
+            if (TryGetArray(root, "routineStacks", out var routinesEl))
+            {
+                foreach (var item in routinesEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+                    var name = TryGetString(item, "name")?.Trim();
+                    if (string.IsNullOrWhiteSpace(name))
+                    {
+                        continue;
+                    }
+
+                    var oldId = TryGetGuid(item, "id");
+                    if (routineByName.TryGetValue(name, out var existing))
+                    {
+                        skippedDuplicates++;
+                        if (oldId.HasValue)
+                        {
+                            routineIdMap[oldId.Value] = existing.Id;
+                        }
+                        continue;
+                    }
+
+                    var routine = new RoutineStack
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        Name = Truncate(name, 120),
+                        Description = TruncateNullable(TryGetString(item, "description"), 500),
+                        PreferredWindowStartLocal = TruncateNullable(
+                            TryGetString(item, "preferredWindowStartLocal"),
+                            5
+                        ),
+                        PreferredWindowEndLocal = TruncateNullable(
+                            TryGetString(item, "preferredWindowEndLocal"),
+                            5
+                        ),
+                        ScheduleAsSingleBlock = TryGetBool(item, "scheduleAsSingleBlock") ?? true,
+                        IsArchived = TryGetBool(item, "isArchived") ?? false,
+                        SortOrder =
+                            TryGetInt(item, "sortOrder")
+                            ?? existingRoutines.Count + routinesImported,
+                    };
+                    dbContext.RoutineStacks.Add(routine);
+                    routineByName[name] = routine;
+                    if (oldId.HasValue)
+                    {
+                        routineIdMap[oldId.Value] = routine.Id;
+                    }
+                    routinesImported++;
+                }
+            }
+
+            var existingHabits = await dbContext
+                .Habits.Where(h => h.UserId == userId)
+                .ToListAsync(cancellationToken);
+            var habitByTitle = existingHabits
+                .GroupBy(h => h.Title.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var habitIdMap = new Dictionary<Guid, Guid>();
+            var pendingAnchorLinks = new List<(Habit Entity, Guid OldAnchorId)>();
+
+            if (TryGetArray(root, "habits", out var habitsEl))
+            {
+                foreach (var item in habitsEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+                    var title = TryGetString(item, "title")?.Trim();
+                    if (string.IsNullOrWhiteSpace(title))
+                    {
+                        continue;
+                    }
+
+                    var oldId = TryGetGuid(item, "id");
+                    if (habitByTitle.TryGetValue(title, out var existing))
+                    {
+                        skippedDuplicates++;
+                        if (oldId.HasValue)
+                        {
+                            habitIdMap[oldId.Value] = existing.Id;
+                        }
+                        continue;
+                    }
+
+                    Guid? mappedGoalId =
+                        TryGetGuid(item, "goalId") is Guid srcGoalId
+                        && goalIdMap.TryGetValue(srcGoalId, out var newGoalId)
+                            ? newGoalId
+                            : null;
+                    Guid? mappedAreaId =
+                        TryGetGuid(item, "lifeAreaId") is Guid srcAreaId
+                        && areaIdMap.TryGetValue(srcAreaId, out var newAreaId)
+                            ? newAreaId
+                            : null;
+                    Guid? mappedRoutineId =
+                        TryGetGuid(item, "routineStackId") is Guid srcRoutineId
+                        && routineIdMap.TryGetValue(srcRoutineId, out var newRoutineId)
+                            ? newRoutineId
+                            : null;
+
+                    var windows = new List<HabitPreferredWindowDto>();
+                    if (TryGetArray(item, "preferredWindows", out var windowsEl))
+                    {
+                        foreach (var w in windowsEl.EnumerateArray())
+                        {
+                            var s = TryGetString(w, "startLocal");
+                            if (!string.IsNullOrWhiteSpace(s))
+                            {
+                                windows.Add(
+                                    new HabitPreferredWindowDto(s, TryGetString(w, "endLocal"))
+                                );
+                            }
+                        }
+                    }
+
+                    var prefStart =
+                        windows.FirstOrDefault()?.StartLocal
+                        ?? TruncateNullable(TryGetString(item, "preferredWindowStartLocal"), 5);
+                    var prefEnd =
+                        windows.FirstOrDefault()?.EndLocal
+                        ?? TruncateNullable(TryGetString(item, "preferredWindowEndLocal"), 5);
+
+                    var cadence = TryGetEnum(item, "cadenceType", HabitCadenceType.Daily);
+                    var habitEntity = new Habit
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        GoalId = mappedGoalId,
+                        LifeAreaId = mappedAreaId,
+                        RoutineStackId = mappedRoutineId,
+                        RoutineOrder = TryGetInt(item, "routineOrder"),
+                        Title = Truncate(title, 200),
+                        Description = TruncateNullable(TryGetString(item, "description"), 1500),
+                        Kind = TryGetEnum(item, "kind", HabitKind.Build),
+                        CadenceType = cadence,
+                        WeekdaysMask = TryGetInt(item, "weekdaysMask") ?? CoachWeekdayMask.AllDays,
+                        TimesPerWeekTarget = TryGetInt(item, "timesPerWeekTarget"),
+                        EveryNDaysInterval = TryGetInt(item, "everyNDaysInterval"),
+                        RecurrenceInterval = TryGetInt(item, "recurrenceInterval"),
+                        RecurrenceDayOfMonth = TryGetInt(item, "recurrenceDayOfMonth"),
+                        RecurrenceMonthOfYear = TryGetInt(item, "recurrenceMonthOfYear"),
+                        RecurrenceMonthlyPattern = TryGetNullableEnum<RecurrenceMonthlyPattern>(
+                            item,
+                            "recurrenceMonthlyPattern"
+                        ),
+                        RecurrenceMonthlyOrdinal = TryGetNullableEnum<RecurrenceMonthlyOrdinal>(
+                            item,
+                            "recurrenceMonthlyOrdinal"
+                        ),
+                        RecurrenceMonthlyDayType = TryGetNullableEnum<RecurrenceMonthlyDayType>(
+                            item,
+                            "recurrenceMonthlyDayType"
+                        ),
+                        StartDate =
+                            TryGetDateOnly(item, "startDate")
+                            ?? DateOnly.FromDateTime(DateTime.UtcNow),
+                        TargetValue = TryGetDecimal(item, "targetValue"),
+                        TargetUnit = TruncateNullable(TryGetString(item, "targetUnit"), 40),
+                        MinimumViableTitle = TruncateNullable(
+                            TryGetString(item, "minimumViableTitle"),
+                            200
+                        ),
+                        MinimumViableTarget = TryGetDecimal(item, "minimumViableTarget"),
+                        MaxAllowedValue = TryGetDecimal(item, "maxAllowedValue"),
+                        AutoCleanMode = TryGetBool(item, "autoCleanMode") ?? false,
+                        CueText = TruncateNullable(TryGetString(item, "cueText"), 250),
+                        IfThenPlan = TruncateNullable(TryGetString(item, "ifThenPlan"), 500),
+                        WhyStatement = TruncateNullable(TryGetString(item, "whyStatement"), 1000),
+                        PreferredWindowStartLocal = prefStart,
+                        PreferredWindowEndLocal = prefEnd,
+                        PreferredWindowsJson = CoachServiceHelpers.SerializePreferredWindows(
+                            windows
+                        ),
+                        EstimatedMinutes = TryGetInt(item, "estimatedMinutes") ?? 20,
+                        BufferMinutes = TryGetInt(item, "bufferMinutes") ?? 5,
+                        AutoScheduleEnabled =
+                            cadence != HabitCadenceType.Unscheduled
+                            && (TryGetBool(item, "autoScheduleEnabled") ?? false),
+                        RampEnabled = TryGetBool(item, "rampEnabled") ?? false,
+                        RampStepDelta = TryGetDecimal(item, "rampStepDelta"),
+                        RampIntervalWeeks = TryGetInt(item, "rampIntervalWeeks"),
+                        RampMaxTarget = TryGetDecimal(item, "rampMaxTarget"),
+                        IsMutedForPush = TryGetBool(item, "isMutedForPush") ?? false,
+                        IsArchived = TryGetBool(item, "isArchived") ?? false,
+                    };
+
+                    dbContext.Habits.Add(habitEntity);
+                    habitByTitle[title] = habitEntity;
+                    if (oldId.HasValue)
+                    {
+                        habitIdMap[oldId.Value] = habitEntity.Id;
+                    }
+                    if (TryGetGuid(item, "stackedAfterHabitId") is Guid oldAnchorId)
+                    {
+                        pendingAnchorLinks.Add((habitEntity, oldAnchorId));
+                    }
+                    habitsImported++;
+                }
+
+                foreach (var (entity, oldAnchorId) in pendingAnchorLinks)
+                {
+                    if (
+                        habitIdMap.TryGetValue(oldAnchorId, out var newAnchorId)
+                        && newAnchorId != entity.Id
+                    )
+                    {
+                        entity.StackedAfterHabitId = newAnchorId;
+                    }
+                }
+            }
+
+            if (TryGetArray(root, "habitLogs", out var logsEl))
+            {
+                var targetHabitIds = habitIdMap.Values.Distinct().ToList();
+                var existingLogKeys =
+                    targetHabitIds.Count == 0
+                        ? new HashSet<(Guid HabitId, DateOnly LocalDate)>()
+                        : (
+                            await dbContext
+                                .HabitLogs.AsNoTracking()
+                                .Where(l =>
+                                    l.UserId == userId && targetHabitIds.Contains(l.HabitId)
+                                )
+                                .Select(l => new { l.HabitId, l.LocalDate })
+                                .ToListAsync(cancellationToken)
+                        )
+                            .Select(x => (x.HabitId, x.LocalDate))
+                            .ToHashSet();
+
+                foreach (var item in logsEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+                    var srcHabitId = TryGetGuid(item, "habitId");
+                    var localDate = TryGetDateOnly(item, "localDate");
+                    if (!srcHabitId.HasValue || !localDate.HasValue)
+                    {
+                        continue;
+                    }
+
+                    if (!habitIdMap.TryGetValue(srcHabitId.Value, out var targetHabitId))
+                    {
+                        warnings.Add(
+                            $"Skipped log on {localDate.Value:yyyy-MM-dd}: unmapped habit."
+                        );
+                        continue;
+                    }
+
+                    if (!existingLogKeys.Add((targetHabitId, localDate.Value)))
+                    {
+                        skippedDuplicates++;
+                        continue;
+                    }
+
+                    var tags = new List<string>();
+                    if (TryGetArray(item, "slipReasonTags", out var tagsEl))
+                    {
+                        foreach (var t in tagsEl.EnumerateArray())
+                        {
+                            if (t.ValueKind == JsonValueKind.String && t.GetString() is { } tag)
+                            {
+                                tags.Add(tag);
+                            }
+                        }
+                    }
+
+                    var logEntity = new HabitLog
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        HabitId = targetHabitId,
+                        LocalDate = localDate.Value,
+                        Status = TryGetEnum(item, "status", HabitLogStatus.Full),
+                        LoggedValue = TryGetDecimal(item, "loggedValue"),
+                        DurationSeconds = TryGetInt(item, "durationSeconds"),
+                        SlipReasonTagsJson = CoachServiceHelpers.SerializeTags(tags),
+                        Note = TruncateNullable(TryGetString(item, "note"), 1000),
+                        CompletedAtUtc = TryGetDateTimeOffset(item, "completedAtUtc"),
+                        LoggedByUserId = userId,
+                    };
+                    dbContext.HabitLogs.Add(logEntity);
+                    logsImported++;
+                }
+            }
+
+            if (TryGetArray(root, "vacationPasses", out var passesEl))
+            {
+                var existingPasses = await dbContext
+                    .VacationPasses.Where(v => v.UserId == userId)
+                    .Select(v => new
+                    {
+                        v.Title,
+                        v.StartDate,
+                        v.EndDate,
+                    })
+                    .ToListAsync(cancellationToken);
+                var existingPassKeys = existingPasses
+                    .Select(v => (Title: v.Title.Trim().ToLowerInvariant(), v.StartDate, v.EndDate))
+                    .ToHashSet();
+
+                foreach (var item in passesEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+                    var title = TryGetString(item, "title")?.Trim();
+                    var start = TryGetDateOnly(item, "startDate");
+                    var end = TryGetDateOnly(item, "endDate");
+                    if (
+                        string.IsNullOrWhiteSpace(title)
+                        || !start.HasValue
+                        || !end.HasValue
+                        || end < start
+                    )
+                    {
+                        continue;
+                    }
+
+                    var key = (Title: title.ToLowerInvariant(), start.Value, end.Value);
+                    if (!existingPassKeys.Add(key))
+                    {
+                        skippedDuplicates++;
+                        continue;
+                    }
+
+                    var appliesAll = TryGetBool(item, "appliesToAllHabits") ?? true;
+                    var mappedHabitIds = new List<Guid>();
+                    if (!appliesAll && TryGetArray(item, "habitIds", out var hidEl))
+                    {
+                        foreach (var hItem in hidEl.EnumerateArray())
+                        {
+                            if (
+                                hItem.ValueKind == JsonValueKind.String
+                                && Guid.TryParse(hItem.GetString(), out var oldHId)
+                                && habitIdMap.TryGetValue(oldHId, out var mappedHId)
+                            )
+                            {
+                                mappedHabitIds.Add(mappedHId);
+                            }
+                        }
+                    }
+
+                    if (!appliesAll && mappedHabitIds.Count == 0)
+                    {
+                        warnings.Add($"Skipped vacation pass '{title}': no matching habits found.");
+                        continue;
+                    }
+
+                    var pass = new VacationPass
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = userId,
+                        Title = Truncate(title, 120),
+                        StartDate = start.Value,
+                        EndDate = end.Value,
+                        AppliesToAllHabits = appliesAll,
+                    };
+                    foreach (var mh in mappedHabitIds.Distinct())
+                    {
+                        pass.Habits.Add(
+                            new VacationPassHabit { VacationPassId = pass.Id, HabitId = mh }
+                        );
+                    }
+                    dbContext.VacationPasses.Add(pass);
+                    passesImported++;
+                }
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            if (goalsImported > 0 || milestonesImported > 0)
+            {
+                await realtimeNotifier.NotifyUserAsync(
+                    userId,
+                    CoachRealtimeEvents.GoalChanged,
+                    new { Imported = true },
+                    cancellationToken
+                );
+            }
+
+            if (habitsImported > 0 || logsImported > 0 || passesImported > 0)
+            {
+                await realtimeNotifier.NotifyUserAsync(
+                    userId,
+                    CoachRealtimeEvents.HabitChanged,
+                    new { Imported = true },
+                    cancellationToken
+                );
+            }
+
+            return new CoachImportResultDto(
+                lifeAreasImported,
+                goalsImported,
+                milestonesImported,
+                routinesImported,
+                habitsImported,
+                logsImported,
+                passesImported,
+                skippedDuplicates,
+                warnings.Take(20).ToList()
+            );
+        }
+    }
+
+    private static bool TryGetPropertyIgnoreCase(
+        JsonElement obj,
+        string name,
+        out JsonElement value
+    )
+    {
+        if (obj.TryGetProperty(name, out value))
+        {
+            return true;
+        }
+
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static bool TryGetArray(JsonElement obj, string name, out JsonElement array) =>
+        TryGetPropertyIgnoreCase(obj, name, out array) && array.ValueKind == JsonValueKind.Array;
+
+    private static string? TryGetString(JsonElement obj, string name) =>
+        TryGetPropertyIgnoreCase(obj, name, out var val) && val.ValueKind == JsonValueKind.String
+            ? val.GetString()
+            : null;
+
+    private static Guid? TryGetGuid(JsonElement obj, string name) =>
+        TryGetString(obj, name) is { } s && Guid.TryParse(s, out var g) ? g : null;
+
+    private static bool? TryGetBool(JsonElement obj, string name) =>
+        TryGetPropertyIgnoreCase(obj, name, out var val)
+        && val.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? val.GetBoolean()
+            : null;
+
+    private static int? TryGetInt(JsonElement obj, string name) =>
+        TryGetPropertyIgnoreCase(obj, name, out var val)
+        && val.ValueKind == JsonValueKind.Number
+        && val.TryGetInt32(out var i)
+            ? i
+            : null;
+
+    private static decimal? TryGetDecimal(JsonElement obj, string name) =>
+        TryGetPropertyIgnoreCase(obj, name, out var val)
+        && val.ValueKind == JsonValueKind.Number
+        && val.TryGetDecimal(out var d)
+            ? d
+            : null;
+
+    private static DateOnly? TryGetDateOnly(JsonElement obj, string name) =>
+        TryGetString(obj, name) is { } s
+        && DateOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            ? d
+            : null;
+
+    private static DateTimeOffset? TryGetDateTimeOffset(JsonElement obj, string name) =>
+        TryGetString(obj, name) is { } s
+        && DateTimeOffset.TryParse(
+            s,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind,
+            out var dto
+        )
+            ? dto
+            : null;
+
+    private static TEnum TryGetEnum<TEnum>(JsonElement obj, string name, TEnum fallback)
+        where TEnum : struct, Enum
+    {
+        if (!TryGetPropertyIgnoreCase(obj, name, out var val))
+        {
+            return fallback;
+        }
+        if (
+            val.ValueKind == JsonValueKind.String
+            && Enum.TryParse<TEnum>(val.GetString(), ignoreCase: true, out var parsed)
+        )
+        {
+            return parsed;
+        }
+        if (val.ValueKind == JsonValueKind.Number && val.TryGetInt32(out var num))
+        {
+            var cast = (TEnum)Enum.ToObject(typeof(TEnum), num);
+            if (Enum.IsDefined(cast))
+            {
+                return cast;
+            }
+        }
+        return fallback;
+    }
+
+    private static TEnum? TryGetNullableEnum<TEnum>(JsonElement obj, string name)
+        where TEnum : struct, Enum
+    {
+        if (
+            !TryGetPropertyIgnoreCase(obj, name, out var val)
+            || val.ValueKind == JsonValueKind.Null
+        )
+        {
+            return null;
+        }
+        if (
+            val.ValueKind == JsonValueKind.String
+            && Enum.TryParse<TEnum>(val.GetString(), ignoreCase: true, out var parsed)
+        )
+        {
+            return parsed;
+        }
+        if (val.ValueKind == JsonValueKind.Number && val.TryGetInt32(out var num))
+        {
+            var cast = (TEnum)Enum.ToObject(typeof(TEnum), num);
+            if (Enum.IsDefined(cast))
+            {
+                return cast;
+            }
+        }
+        return null;
+    }
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
+
+    private static string? TruncateNullable(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
     private static (DateOnly StartDate, DateOnly EndDate, int? EffectiveYear) ResolveHeatmapRange(
@@ -1233,6 +2080,12 @@ public sealed class AnalyticsService(
                         daySlip++;
                         break;
                     case HabitLogStatus.Missed:
+                        dayMiss++;
+                        break;
+                    case HabitLogStatus.InProgress
+                        when d < today
+                            && scheduled
+                            && h.CadenceType != HabitCadenceType.TimesPerWeek:
                         dayMiss++;
                         break;
                     case null

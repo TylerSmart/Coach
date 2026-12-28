@@ -90,6 +90,7 @@ public enum HabitLogStatus
     PlannedSkip = 2,
     Slipped = 3,
     Missed = 4,
+    InProgress = 5,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

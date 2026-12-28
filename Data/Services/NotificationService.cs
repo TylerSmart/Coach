@@ -1,3 +1,4 @@
+using App.Core.Analytics;
 using App.Core.Exceptions;
 using App.Core.Notifications;
 using App.Core.Push;
@@ -346,10 +347,41 @@ public sealed class NotificationService(
         dbContext.UserNotifications.Add(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        var coachQuiet = false;
         if (
             input.BridgeToWebPush
             && (prefs?.EnableWebPush ?? true)
             && !IsWithinQuietHours(prefs, now)
+        )
+        {
+            var coachPrefs = await dbContext
+                .UserCoachPreferences.AsNoTracking()
+                .Where(c => c.UserId == input.UserId)
+                .Select(c => new
+                {
+                    c.TimeZoneId,
+                    c.QuietHoursStartLocal,
+                    c.QuietHoursEndLocal,
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (coachPrefs is not null)
+            {
+                var tz = CoachServiceHelpers.ResolveTimeZone(coachPrefs.TimeZoneId);
+                var localTime = TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, tz).DateTime);
+                coachQuiet = CoachNudgeEvaluator.IsWithinQuietHours(
+                    localTime,
+                    coachPrefs.QuietHoursStartLocal,
+                    coachPrefs.QuietHoursEndLocal
+                );
+            }
+        }
+
+        if (
+            input.BridgeToWebPush
+            && (prefs?.EnableWebPush ?? true)
+            && !IsWithinQuietHours(prefs, now)
+            && !coachQuiet
         )
         {
             try

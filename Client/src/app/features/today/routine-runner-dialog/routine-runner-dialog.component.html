@@ -29,6 +29,12 @@
   <mat-dialog-content class="dialog-content">
     <mat-progress-bar mode="determinate" [value]="progressPercent()"></mat-progress-bar>
 
+    @if (allPreviouslyCompleted() && !finished()) {
+      <p class="resume-hint" data-testid="routine-all-completed-hint">
+        All steps already logged — running again from step 1.
+      </p>
+    }
+
     @if (finished()) {
       <div class="finished-state">
         <mat-icon class="done-icon" aria-hidden="true">task_alt</mat-icon>
@@ -44,6 +50,9 @@
         @if (habit.minimumViableTitle) {
           <p class="step-meta">Minimum Viable: {{ habit.minimumViableTitle }}</p>
         }
+        @if (habit.whyStatement) {
+          <p class="step-meta">Why: {{ habit.whyStatement }}</p>
+        }
 
         <div class="step-timer-row">
           @if (timerService.session()?.habitId === habit.id) {
@@ -58,6 +67,10 @@
             </button>
           }
         </div>
+
+        <mat-slide-toggle [(ngModel)]="autoStartTimer" data-testid="routine-autostart-timer-toggle">
+          Auto-start step timers on advance
+        </mat-slide-toggle>
       </div>
     }
   </mat-dialog-content>

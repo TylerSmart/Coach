@@ -114,6 +114,43 @@
       <button mat-stroked-button type="button" (click)="loadToday()">Retry</button>
     </div>
   } @else if (plan(); as p) {
+    @if (isViewingDifferentDate()) {
+      <div class="date-context-banner" role="status" data-testid="today-date-context-banner">
+        <div class="date-context-info">
+          <mat-icon aria-hidden="true">{{
+            isViewingPastDate() ? 'history' : 'event_upcoming'
+          }}</mat-icon>
+          <span>
+            @if (isViewingPastDate()) {
+              <strong>Backfilling {{ p.localDate }}</strong> — check-ins update your historical logs
+              and consistency heatmap.
+            } @else {
+              <strong>Previewing {{ p.localDate }}</strong> — viewing upcoming scheduled habits and
+              calendar events.
+            }
+          </span>
+        </div>
+        <button
+          mat-stroked-button
+          type="button"
+          data-testid="today-banner-reset-btn"
+          (click)="resetToToday()"
+        >
+          Return to Today
+        </button>
+      </div>
+    }
+
+    @if (showOnboarding()) {
+      <app-onboarding-setup-card
+        [preferences]="userPreferences()"
+        (started)="onboardingInProgress.set(true)"
+        (completed)="onOnboardingCompleted()"
+        (dismissed)="onOnboardingCompleted()"
+        (habitsCreated)="onOnboardingHabitsCreated()"
+      />
+    }
+
     <!-- KPI Summary Strip -->
     <div class="kpi-strip">
       <mat-card class="kpi-card">
@@ -164,6 +201,7 @@
               [busy]="busyHabitIds().has(habit.id)"
               (logStatus)="onLogStatus($event)"
               (incrementValue)="onIncrementValue($event)"
+              (setLoggedValue)="onSetLoggedValue($event)"
               (openSlip)="openSlipDialog($event)"
               (openTimer)="openFocusTimer($event)"
               (openSos)="openSosRescue($event)"
@@ -176,86 +214,7 @@
       </section>
     }
 
-    <!-- Yearly Consistency Heatmap -->
-    <mat-card class="today-heatmap-card" data-testid="today-heatmap-card">
-      <div class="heatmap-card-head">
-        <div class="heatmap-head-copy">
-          <div class="ritual-header">
-            <mat-icon aria-hidden="true">calendar_view_month</mat-icon>
-            <h2>Yearly Consistency</h2>
-          </div>
-          @if (todayHeatmap(); as hm) {
-            <span class="heatmap-meta">
-              {{ hm.year ? hm.year + ' calendar year' : 'Last 12 months' }} ({{ hm.startDate }} –
-              {{ hm.endDate }}) · {{ todayHeatmapScopeLabel() }}
-            </span>
-          }
-        </div>
-
-        <div class="heatmap-controls">
-          <mat-form-field
-            appearance="outline"
-            subscriptSizing="dynamic"
-            class="compact-mat-field heatmap-scope-field"
-          >
-            <mat-label>Habit or goal</mat-label>
-            <mat-select
-              data-testid="today-heatmap-scope-select"
-              [value]="todayHeatmapScope()"
-              (selectionChange)="onTodayHeatmapScopeChange($event.value)"
-            >
-              <mat-option value="all">All Habits &amp; Goals</mat-option>
-              @if (goals().length > 0) {
-                <mat-optgroup label="Goals">
-                  @for (g of goals(); track g.id) {
-                    <mat-option [value]="'goal:' + g.id">{{ g.title }}</mat-option>
-                  }
-                </mat-optgroup>
-              }
-              @if (habitsForHeatmap().length > 0) {
-                <mat-optgroup label="Habits">
-                  @for (h of habitsForHeatmap(); track h.id) {
-                    <mat-option [value]="'habit:' + h.id">{{ h.title }}</mat-option>
-                  }
-                </mat-optgroup>
-              }
-            </mat-select>
-          </mat-form-field>
-
-          <mat-form-field
-            appearance="outline"
-            subscriptSizing="dynamic"
-            class="compact-mat-field heatmap-year-field"
-          >
-            <mat-label>Year</mat-label>
-            <mat-select
-              data-testid="today-heatmap-year-select"
-              [value]="todayHeatmapYear()"
-              (selectionChange)="onTodayHeatmapYearChange($event.value)"
-            >
-              <mat-option value="rolling">Last 12 months</mat-option>
-              @for (yr of todayHeatmap()?.availableYears ?? []; track yr) {
-                <mat-option [value]="yr">{{ yr }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-        </div>
-      </div>
-
-      @if (isLoadingHeatmap() && !todayHeatmap()) {
-        <div class="heatmap-loading">
-          <mat-spinner diameter="24"></mat-spinner>
-          <span>Loading yearly consistency...</span>
-        </div>
-      } @else if (todayHeatmap(); as hm) {
-        <app-consistency-heatmap
-          [cells]="hm.cells"
-          [scrollToEnd]="todayHeatmapYear() === 'rolling'"
-        />
-      }
-    </mat-card>
-
-    <!-- Two-Column Workspace -->
+    <!-- Two-Column Workspace (Above the Fold) -->
     <div class="today-columns">
       <!-- Left Column: Active Goals, Timeline & Milestones -->
       <div class="left-column">
@@ -265,27 +224,36 @@
           (createGoal)="openGoalDialog()"
           (editGoal)="openGoalDialog($event)"
           (incrementGoalValue)="onIncrementGoalValue($event)"
+          (setGoalValue)="onSetGoalValue($event)"
           (toggleMilestone)="onToggleGoalMilestone($event)"
         />
 
         <!-- Today's Calendar Timeline & Conflict Rescue -->
-        @if (todaySchedule(); as sched) {
-          @if (sched.blocks.length > 0 || sched.externalEvents.length > 0) {
-            <mat-card class="timeline-card" data-testid="today-timeline-card">
-              <div class="timeline-head">
-                <div class="ritual-header">
-                  <mat-icon aria-hidden="true">calendar_today</mat-icon>
-                  <h2>Today&rsquo;s Timeline</h2>
-                </div>
-                <a mat-button routerLink="/schedule">Planner</a>
+        @if (todayTimelineEntries().length > 0) {
+          <mat-card class="timeline-card" data-testid="today-timeline-card">
+            <div class="timeline-head">
+              <div class="ritual-header">
+                <mat-icon aria-hidden="true">calendar_today</mat-icon>
+                <h2>Today&rsquo;s Timeline</h2>
               </div>
+              <a mat-button routerLink="/schedule">Planner</a>
+            </div>
 
-              <div class="timeline-items">
-                @for (b of sched.blocks; track b.id) {
-                  <div class="mini-block" [class.has-conflict]="b.hasConflict">
+            <div class="timeline-items">
+              @for (entry of todayTimelineEntries(); track entry.key) {
+                @if (entry.kind === 'block') {
+                  @let b = entry.block;
+                  <div
+                    class="mini-block"
+                    [class.has-conflict]="b.hasConflict"
+                    [class.is-now]="entry.isNow"
+                  >
                     <div class="mini-block-head">
                       <span class="mini-time">{{ formatBlockTime(b.startUtc, b.endUtc) }}</span>
                       <div class="mini-badges">
+                        @if (entry.isNow) {
+                          <span class="now-indicator" data-testid="timeline-now-chip">Now</span>
+                        }
                         @if (
                           b.hasIgnoredConflicts &&
                           !b.hasConflict &&
@@ -300,6 +268,31 @@
                       </div>
                     </div>
                     <strong class="mini-title">{{ b.title }}</strong>
+
+                    @if (b.status !== 'Completed' && b.status !== 'Skipped') {
+                      <div class="mini-block-actions">
+                        <button
+                          mat-stroked-button
+                          type="button"
+                          data-testid="timeline-complete-block-btn"
+                          [disabled]="completingBlockIds().has(b.id)"
+                          (click)="completeTimelineBlock(b)"
+                        >
+                          <mat-icon>check</mat-icon>
+                          <span>Complete</span>
+                        </button>
+                        <button
+                          mat-button
+                          type="button"
+                          data-testid="timeline-timer-block-btn"
+                          (click)="openTimerForTimelineBlock(b)"
+                        >
+                          <mat-icon>timer</mat-icon>
+                          <span>Timer</span>
+                        </button>
+                      </div>
+                    }
+
                     @if (b.hasConflict) {
                       <span class="mini-conflict-note">{{ b.conflictReason }}</span>
                       <div class="mini-rescue-row">
@@ -335,21 +328,24 @@
                       </div>
                     }
                   </div>
-                }
-
-                @for (ev of sched.externalEvents; track ev.id) {
-                  @if (!ev.isCoachOwned) {
-                    <div class="mini-external">
+                } @else {
+                  @let ev = entry.event;
+                  <div class="mini-external" [class.is-now]="entry.isNow">
+                    <div class="mini-external-main">
                       <span class="mini-time">{{
                         formatBlockTime(ev.startUtc, ev.endUtc, ev.isAllDay)
                       }}</span>
-                      <span>{{ ev.title }}</span>
+                      @if (entry.isNow) {
+                        <span class="now-indicator" data-testid="timeline-now-chip">Now</span>
+                      }
+                      <span class="mini-external-source">{{ ev.sourceLabel }}</span>
                     </div>
-                  }
+                    <span class="mini-external-title">{{ ev.title }}</span>
+                  </div>
                 }
-              </div>
-            </mat-card>
-          }
+              }
+            </div>
+          </mat-card>
         }
 
         <!-- Due Goal Milestones -->
@@ -428,6 +424,7 @@
                   [busy]="busyHabitIds().has(habit.id)"
                   (logStatus)="onLogStatus($event)"
                   (incrementValue)="onIncrementValue($event)"
+                  (setLoggedValue)="onSetLoggedValue($event)"
                   (openSlip)="openSlipDialog($event)"
                   (openTimer)="openFocusTimer($event)"
                   (openSos)="openSosRescue($event)"
@@ -450,6 +447,7 @@
                   [busy]="busyHabitIds().has(habit.id)"
                   (logStatus)="onLogStatus($event)"
                   (incrementValue)="onIncrementValue($event)"
+                  (setLoggedValue)="onSetLoggedValue($event)"
                   (openSlip)="openSlipDialog($event)"
                   (openTimer)="openFocusTimer($event)"
                   (openSos)="openSosRescue($event)"
@@ -512,6 +510,7 @@
                     [busy]="busyHabitIds().has(habit.id)"
                     (logStatus)="onLogStatus($event)"
                     (incrementValue)="onIncrementValue($event)"
+                    (setLoggedValue)="onSetLoggedValue($event)"
                     (openSlip)="openSlipDialog($event)"
                     (openTimer)="openFocusTimer($event)"
                     (openSos)="openSosRescue($event)"
@@ -544,5 +543,104 @@
         }
       </div>
     </div>
+
+    <!-- Yearly Consistency Heatmap (below the fold so daily actions lead) -->
+    <mat-card class="today-heatmap-card" data-testid="today-heatmap-card">
+      <div class="heatmap-card-head">
+        <div class="heatmap-head-copy">
+          <div class="ritual-header">
+            <mat-icon aria-hidden="true">calendar_view_month</mat-icon>
+            <h2>Yearly Consistency</h2>
+          </div>
+          @if (todayHeatmap(); as hm) {
+            <span class="heatmap-meta">
+              {{ hm.year ? hm.year + ' calendar year' : 'Last 12 months' }} ({{ hm.startDate }} –
+              {{ hm.endDate }}) · {{ todayHeatmapScopeLabel() }} · Click any past day to backfill
+            </span>
+          }
+        </div>
+
+        <div class="heatmap-controls">
+          @if (!heatmapCollapsed()) {
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field heatmap-scope-field"
+            >
+              <mat-label>Habit or goal</mat-label>
+              <mat-select
+                data-testid="today-heatmap-scope-select"
+                [value]="todayHeatmapScope()"
+                (selectionChange)="onTodayHeatmapScopeChange($event.value)"
+              >
+                <mat-option value="all">All Habits &amp; Goals</mat-option>
+                @if (goals().length > 0) {
+                  <mat-optgroup label="Goals">
+                    @for (g of goals(); track g.id) {
+                      <mat-option [value]="'goal:' + g.id">{{ g.title }}</mat-option>
+                    }
+                  </mat-optgroup>
+                }
+                @if (habitsForHeatmap().length > 0) {
+                  <mat-optgroup label="Habits">
+                    @for (h of habitsForHeatmap(); track h.id) {
+                      <mat-option [value]="'habit:' + h.id">{{ h.title }}</mat-option>
+                    }
+                  </mat-optgroup>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field heatmap-year-field"
+            >
+              <mat-label>Year</mat-label>
+              <mat-select
+                data-testid="today-heatmap-year-select"
+                [value]="todayHeatmapYear()"
+                (selectionChange)="onTodayHeatmapYearChange($event.value)"
+              >
+                <mat-option value="rolling">Last 12 months</mat-option>
+                @for (yr of todayHeatmap()?.availableYears ?? []; track yr) {
+                  <mat-option [value]="yr">{{ yr }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          <button
+            mat-icon-button
+            type="button"
+            class="heatmap-collapse-btn"
+            data-testid="today-heatmap-collapse-btn"
+            [attr.aria-label]="
+              heatmapCollapsed() ? 'Expand yearly consistency' : 'Collapse yearly consistency'
+            "
+            [attr.aria-expanded]="!heatmapCollapsed()"
+            [matTooltip]="heatmapCollapsed() ? 'Expand heatmap' : 'Collapse heatmap'"
+            (click)="heatmapCollapsed.set(!heatmapCollapsed())"
+          >
+            <mat-icon>{{ heatmapCollapsed() ? 'expand_more' : 'expand_less' }}</mat-icon>
+          </button>
+        </div>
+      </div>
+
+      @if (!heatmapCollapsed()) {
+        @if (isLoadingHeatmap() && !todayHeatmap()) {
+          <div class="heatmap-loading">
+            <mat-spinner diameter="24"></mat-spinner>
+            <span>Loading yearly consistency...</span>
+          </div>
+        } @else if (todayHeatmap(); as hm) {
+          <app-consistency-heatmap
+            [cells]="hm.cells"
+            [scrollToEnd]="todayHeatmapYear() === 'rolling'"
+            (dateSelected)="onHeatmapDateSelected($event)"
+          />
+        }
+      }
+    </mat-card>
   }
 </section>

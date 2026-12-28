@@ -61,6 +61,7 @@ export class CoachSettingsComponent implements OnInit {
   protected readonly browserTimeZone = this.resolveBrowserTimeZone();
   protected readonly lastAutoProposedLocalDate = signal<string | null>(null);
   protected readonly lastAutoProposedAtUtc = signal<string | null>(null);
+  private hasCompletedOnboarding = false;
 
   protected readonly personas: readonly {
     value: CoachPersonaPreset;
@@ -114,6 +115,7 @@ export class CoachSettingsComponent implements OnInit {
     enableAutoProposePush: [true],
     enableOverdueBlockReminders: [true],
     overdueBlockGraceMinutes: [30, [Validators.required, Validators.min(5), Validators.max(240)]],
+    autoWeeklyBriefEnabled: [true],
   });
 
   ngOnInit(): void {
@@ -146,7 +148,9 @@ export class CoachSettingsComponent implements OnInit {
           enableAutoProposePush: prefs.enableAutoProposePush,
           enableOverdueBlockReminders: prefs.enableOverdueBlockReminders ?? true,
           overdueBlockGraceMinutes: prefs.overdueBlockGraceMinutes ?? 30,
+          autoWeeklyBriefEnabled: prefs.autoWeeklyBriefEnabled ?? true,
         });
+        this.hasCompletedOnboarding = prefs.hasCompletedOnboarding ?? false;
         this.lastAutoProposedLocalDate.set(prefs.lastAutoProposedLocalDate);
         this.lastAutoProposedAtUtc.set(prefs.lastAutoProposedAtUtc);
         this.isLoading.set(false);
@@ -214,6 +218,8 @@ export class CoachSettingsComponent implements OnInit {
       enableAutoProposePush: v.enableAutoProposePush,
       enableOverdueBlockReminders: v.enableOverdueBlockReminders,
       overdueBlockGraceMinutes: Number(v.overdueBlockGraceMinutes),
+      autoWeeklyBriefEnabled: v.autoWeeklyBriefEnabled,
+      hasCompletedOnboarding: this.hasCompletedOnboarding,
     };
 
     this.preferencesService.updatePreferences(req).subscribe({

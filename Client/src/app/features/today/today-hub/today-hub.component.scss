@@ -244,6 +244,40 @@
   gap: 0.5rem;
 }
 
+.heatmap-collapse-btn {
+  width: 36px;
+  height: 36px;
+  padding: 6px;
+  flex: 0 0 auto;
+  --mat-icon-button-state-layer-size: 36px;
+  --mdc-icon-button-state-layer-size: 36px;
+}
+
+.date-context-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.85rem;
+  background: color-mix(in srgb, var(--mat-sys-primary-container) 55%, var(--mat-sys-surface));
+  border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 40%, var(--mat-sys-outline-variant));
+  color: var(--mat-sys-on-surface);
+
+  .date-context-info {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.86rem;
+
+    mat-icon {
+      color: var(--mat-sys-primary);
+      flex: 0 0 auto;
+    }
+  }
+}
+
 .heatmap-scope-field {
   min-width: 210px;
 }
@@ -283,9 +317,39 @@
   flex-direction: column;
   gap: 0.25rem;
 
+  &.is-now {
+    border-color: var(--mat-sys-primary);
+    box-shadow: inset 3px 0 0 var(--mat-sys-primary);
+  }
+
   &.has-conflict {
     border-color: var(--mat-sys-error);
     background: color-mix(in srgb, var(--mat-sys-error-container) 24%, var(--mat-sys-surface));
+  }
+}
+
+.now-indicator {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.08rem 0.42rem;
+  border-radius: 9999px;
+  background: var(--mat-sys-primary);
+  color: var(--mat-sys-on-primary);
+}
+
+.mini-block-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+
+  button {
+    min-height: 28px;
+    font-size: 0.74rem;
+    padding: 0 0.5rem;
   }
 }
 
@@ -353,14 +417,41 @@
 
 .mini-external {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.35rem 0.6rem;
+  flex-direction: column;
+  gap: 0.18rem;
+  padding: 0.4rem 0.6rem;
   border-radius: 0.6rem;
   background: var(--mat-sys-surface-container);
+  border: 1px solid transparent;
   font-size: 0.8rem;
   color: var(--mat-sys-on-surface-variant);
+
+  &.is-now {
+    border-color: var(--mat-sys-primary);
+    background: color-mix(
+      in srgb,
+      var(--mat-sys-primary-container) 25%,
+      var(--mat-sys-surface-container)
+    );
+  }
+}
+
+.mini-external-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mini-external-source {
+  margin-left: auto;
+  font-size: 0.72rem;
+  opacity: 0.85;
+}
+
+.mini-external-title {
+  color: var(--mat-sys-on-surface);
+  font-weight: 500;
 }
 
 .ritual-header {

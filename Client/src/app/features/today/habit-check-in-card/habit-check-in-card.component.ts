@@ -1,9 +1,13 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, input, output, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatMenuModule } from '@angular/material/menu';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { HabitDto, HabitLogStatus } from '../../../core/models/coach.models';
 
@@ -11,10 +15,14 @@ import { HabitDto, HabitLogStatus } from '../../../core/models/coach.models';
   selector: 'app-habit-check-in-card',
   imports: [
     DecimalPipe,
+    FormsModule,
     MatButtonModule,
     MatCardModule,
+    MatFormFieldModule,
     MatIconModule,
+    MatInputModule,
     MatMenuModule,
+    MatProgressBarModule,
     MatTooltipModule,
   ],
   templateUrl: './habit-check-in-card.component.html',
@@ -27,6 +35,7 @@ export class HabitCheckInCardComponent {
 
   readonly logStatus = output<{ habit: HabitDto; status: HabitLogStatus }>();
   readonly incrementValue = output<{ habit: HabitDto; delta: number }>();
+  readonly setLoggedValue = output<{ habit: HabitDto; value: number }>();
   readonly openSlip = output<HabitDto>();
   readonly openTimer = output<HabitDto>();
   readonly openSos = output<HabitDto>();
@@ -34,10 +43,38 @@ export class HabitCheckInCardComponent {
   readonly shareHabit = output<HabitDto>();
   readonly clearTodayLog = output<HabitDto>();
 
+  protected readonly isEditingCustomValue = signal<boolean>(false);
+  protected customValueInput = 0;
+
   protected readonly isViewer = computed(() => (this.habit().accessRole ?? 'Owner') === 'Viewer');
   protected readonly todayLog = computed(() => this.habit().adherence.todayLog);
   protected readonly currentStatus = computed(() => this.todayLog()?.status ?? null);
   protected readonly loggedValue = computed(() => this.todayLog()?.loggedValue ?? 0);
+
+  protected readonly quantProgressPercent = computed(() => {
+    const target = this.habit().targetValue;
+    if (!target || target <= 0) {
+      return 0;
+    }
+    return Math.min(100, Math.round((this.loggedValue() / target) * 100));
+  });
+
+  protected readonly secondaryStep = computed<number | null>(() => {
+    const target = this.habit().targetValue ?? 0;
+    if (target >= 1000) {
+      return 500;
+    }
+    if (target >= 100) {
+      return 25;
+    }
+    if (target >= 40) {
+      return 8;
+    }
+    if (target >= 10) {
+      return 5;
+    }
+    return null;
+  });
 
   protected readonly sharedBadgeLabel = computed(() => {
     const h = this.habit();
@@ -76,6 +113,8 @@ export class HabitCheckInCardComponent {
         return 'Slip';
       case 'Missed':
         return 'Missed';
+      case 'InProgress':
+        return 'In progress';
       default:
         return 'Pending';
     }
@@ -106,6 +145,8 @@ export class HabitCheckInCardComponent {
         return 'Slipped';
       case 'Missed':
         return 'Missed';
+      case 'InProgress':
+        return 'In Progress';
     }
   });
 
@@ -139,6 +180,27 @@ export class HabitCheckInCardComponent {
   });
 
   protected onAction(status: HabitLogStatus): void {
+    if (this.currentStatus() === status) {
+      this.clearTodayLog.emit(this.habit());
+      return;
+    }
     this.logStatus.emit({ habit: this.habit(), status });
+  }
+
+  protected toggleCustomValueEditor(): void {
+    const next = !this.isEditingCustomValue();
+    if (next) {
+      this.customValueInput = this.loggedValue();
+    }
+    this.isEditingCustomValue.set(next);
+  }
+
+  protected submitCustomValue(): void {
+    const parsed = Number(this.customValueInput);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return;
+    }
+    this.isEditingCustomValue.set(false);
+    this.setLoggedValue.emit({ habit: this.habit(), value: parsed });
   }
 }

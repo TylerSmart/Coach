@@ -47,6 +47,27 @@
         </button>
       </div>
 
+      <div class="mode-pills" role="group" aria-label="Schedule layout">
+        <button
+          type="button"
+          class="view-pill"
+          data-testid="schedule-layout-agenda-btn"
+          [class.active]="viewLayout() === 'agenda'"
+          (click)="setViewLayout('agenda')"
+        >
+          Agenda
+        </button>
+        <button
+          type="button"
+          class="view-pill"
+          data-testid="schedule-layout-grid-btn"
+          [class.active]="viewLayout() === 'grid'"
+          (click)="setViewLayout('grid')"
+        >
+          Time Grid
+        </button>
+      </div>
+
       <div class="date-nav-group">
         <button mat-icon-button type="button" aria-label="Previous range" (click)="shiftRange(-1)">
           <mat-icon>chevron_left</mat-icon>
@@ -222,298 +243,462 @@
       </div>
     }
 
-    @if (viewDays() === 7 && boardCanScroll()) {
-      <div class="board-scroll-bar" data-testid="board-scroll-controls">
-        <span class="board-scroll-hint">7-day board — scroll sideways or use the arrows</span>
-        <div class="board-scroll-buttons">
-          <button
-            mat-stroked-button
-            type="button"
-            [disabled]="!boardCanScrollLeft()"
-            (click)="scrollBoard(-1)"
-            aria-label="Scroll schedule left"
-            data-testid="board-scroll-left"
-          >
-            <mat-icon>chevron_left</mat-icon>
-            <span>Earlier</span>
-          </button>
-          <button
-            mat-stroked-button
-            type="button"
-            [disabled]="!boardCanScrollRight()"
-            (click)="scrollBoard(1)"
-            aria-label="Scroll schedule right"
-            data-testid="board-scroll-right"
-          >
-            <span>Later</span>
-            <mat-icon iconPositionEnd>chevron_right</mat-icon>
-          </button>
-        </div>
-      </div>
-    }
-
-    <div
-      #daysBoard
-      class="days-stack"
-      [class.days-board]="viewDays() === 7"
-      data-testid="schedule-days-container"
-    >
-      @for (day of groupedDays(); track day.localDate) {
-        <mat-card class="day-card" [class.is-today]="day.isToday">
-          <div class="day-card-head">
-            <div>
-              <div class="day-title-row">
-                <h2>{{ day.label }}</h2>
-                @if (day.isToday) {
-                  <span class="today-chip">Today</span>
-                }
-              </div>
-              <span class="day-iso">{{ day.localDate }}</span>
-            </div>
-            <button mat-button type="button" (click)="openCreateBlock({ date: day.localDate })">
-              <mat-icon>add</mat-icon>
-              <span>Add Block</span>
+    @if (viewLayout() === 'agenda') {
+      @if (viewDays() === 7 && boardCanScroll()) {
+        <div class="board-scroll-bar" data-testid="board-scroll-controls">
+          <span class="board-scroll-hint">7-day board — scroll sideways or use the arrows</span>
+          <div class="board-scroll-buttons">
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="!boardCanScrollLeft()"
+              (click)="scrollBoard(-1)"
+              aria-label="Scroll schedule left"
+              data-testid="board-scroll-left"
+            >
+              <mat-icon>chevron_left</mat-icon>
+              <span>Earlier</span>
+            </button>
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="!boardCanScrollRight()"
+              (click)="scrollBoard(1)"
+              aria-label="Scroll schedule right"
+              data-testid="board-scroll-right"
+            >
+              <span>Later</span>
+              <mat-icon iconPositionEnd>chevron_right</mat-icon>
             </button>
           </div>
+        </div>
+      }
 
-          @if (day.entries.length === 0) {
-            <div class="empty-day">
-              <p>
-                No calendar events or Coach blocks for this day yet. Mark habits as
-                <em>auto-schedule</em> in Goals or click Propose Schedule.
-              </p>
+      <div
+        #daysBoard
+        class="days-stack"
+        [class.days-board]="viewDays() === 7"
+        data-testid="schedule-days-container"
+      >
+        @for (day of groupedDays(); track day.localDate) {
+          <mat-card class="day-card" [class.is-today]="day.isToday">
+            <div class="day-card-head">
+              <div>
+                <div class="day-title-row">
+                  <h2>{{ day.label }}</h2>
+                  @if (day.isToday) {
+                    <span class="today-chip">Today</span>
+                  }
+                </div>
+                <span class="day-iso">{{ day.localDate }}</span>
+              </div>
+              <button mat-button type="button" (click)="openCreateBlock({ date: day.localDate })">
+                <mat-icon>add</mat-icon>
+                <span>Add Block</span>
+              </button>
             </div>
-          } @else {
-            <div class="timeline-list">
-              @for (entry of day.entries; track entry.trackKey) {
-                @if (entry.kind === 'external' && entry.external; as ev) {
-                  <div class="timeline-item is-external" [class.is-free]="ev.busyState === 'Free'">
-                    <div class="time-col">
-                      <span class="time-label">{{
-                        formatTimeRange(ev.startUtc, ev.endUtc, ev.isAllDay)
-                      }}</span>
-                      <span class="source-pill">{{ ev.sourceType }} · {{ ev.sourceLabel }}</span>
-                    </div>
-                    <div class="detail-col">
-                      <strong>{{ ev.title }}</strong>
-                      <div class="busy-tag-row">
-                        <span class="busy-tag">{{ ev.busyState }} · Read-only</span>
-                        @if (ev.isGoalOnlySource) {
-                          <span class="goal-only-chip">Goal-only</span>
-                        }
+
+            @if (day.entries.length === 0) {
+              <div class="empty-day">
+                <p>
+                  No calendar events or Coach blocks for this day yet. Mark habits as
+                  <em>auto-schedule</em> in Goals or click Propose Schedule.
+                </p>
+              </div>
+            } @else {
+              <div class="timeline-list">
+                @for (entry of day.entries; track entry.trackKey) {
+                  @if (entry.kind === 'external' && entry.external; as ev) {
+                    <div
+                      class="timeline-item is-external"
+                      [class.is-free]="ev.busyState === 'Free'"
+                    >
+                      <div class="time-col">
+                        <span class="time-label">{{
+                          formatTimeRange(ev.startUtc, ev.endUtc, ev.isAllDay)
+                        }}</span>
+                        <span class="source-pill">{{ ev.sourceType }} · {{ ev.sourceLabel }}</span>
                       </div>
-                    </div>
-                  </div>
-                } @else if (entry.kind === 'block' && entry.block; as block) {
-                  <div
-                    class="timeline-item is-coach-block"
-                    [class.is-proposed]="block.status === 'Proposed'"
-                    [class.is-synced]="block.status === 'Synced'"
-                    [class.is-completed]="block.status === 'Completed'"
-                    [class.is-skipped]="block.status === 'Skipped'"
-                    [class.is-conflict]="block.hasConflict"
-                    [class.is-overdue]="isBlockOverdue(block)"
-                    [class.is-highlighted]="highlightedBlockId() === block.id"
-                    [attr.data-testid]="'schedule-block-' + block.id"
-                  >
-                    <div class="time-col">
-                      <span class="time-label">{{
-                        formatTimeRange(block.startUtc, block.endUtc)
-                      }}</span>
-                      <span class="duration-sub"
-                        >{{ block.durationMinutes }} min (+{{ block.bufferMinutes }}m buffer)</span
-                      >
-                    </div>
-
-                    <div class="detail-col">
-                      <div class="block-title-row">
-                        <strong>{{ block.title }}</strong>
-                        <span
-                          class="status-chip"
-                          [class.chip-proposed]="block.status === 'Proposed'"
-                          [class.chip-synced]="block.status === 'Synced'"
-                          [class.chip-completed]="block.status === 'Completed'"
-                          [class.chip-conflict]="block.hasConflict"
-                        >
-                          {{ block.status }}
-                        </span>
-                        @if (isBlockOverdue(block)) {
-                          <span class="overdue-chip" data-testid="overdue-block-chip">
-                            Needs check-in
-                          </span>
-                        }
-                        @if (block.isMinimumViable) {
-                          <span class="min-chip">Min Viable</span>
-                        }
-                        @if (
-                          block.hasIgnoredConflicts &&
-                          !block.hasConflict &&
-                          block.status !== 'Completed' &&
-                          block.status !== 'Skipped'
-                        ) {
-                          <span class="ignored-conflict-chip" data-testid="overlap-allowed-chip">
-                            Overlap allowed
-                            <button
-                              type="button"
-                              class="chip-reset-btn"
-                              data-testid="restore-conflict-check-btn"
-                              aria-label="Restore conflict warnings for this block"
-                              [disabled]="isWorking()"
-                              (click)="restoreIgnoredConflicts(block)"
-                            >
-                              <mat-icon aria-hidden="true">close</mat-icon>
-                            </button>
-                          </span>
-                        }
-                      </div>
-
-                      @if (block.conflictReason) {
-                        <p class="conflict-text">{{ block.conflictReason }}</p>
-                      } @else if (block.notes) {
-                        <p class="block-notes">{{ block.notes }}</p>
-                      }
-
-                      @if (block.hasConflict) {
-                        <div class="rescue-actions">
-                          <button
-                            matButton="tonal"
-                            type="button"
-                            [disabled]="isWorking()"
-                            (click)="resolveConflict(block, 'MoveToNextOpenSlot')"
-                          >
-                            <mat-icon>schedule</mat-icon>
-                            <span>Next Open Slot</span>
-                          </button>
-                          <button
-                            mat-stroked-button
-                            type="button"
-                            [disabled]="isWorking()"
-                            (click)="resolveConflict(block, 'SwitchToMinimumViable')"
-                          >
-                            <mat-icon>compress</mat-icon>
-                            <span>Min Viable</span>
-                          </button>
-                          <button
-                            mat-stroked-button
-                            type="button"
-                            [disabled]="isWorking()"
-                            (click)="resolveConflict(block, 'MarkPlannedSkip')"
-                          >
-                            <mat-icon>pause_circle</mat-icon>
-                            <span>Planned Skip</span>
-                          </button>
-                          <button
-                            mat-stroked-button
-                            type="button"
-                            data-testid="ignore-conflict-btn"
-                            [disabled]="isWorking()"
-                            (click)="resolveConflict(block, 'IgnoreConflict')"
-                          >
-                            <mat-icon>visibility_off</mat-icon>
-                            <span>Ignore</span>
-                          </button>
-                        </div>
-                      }
-
-                      @if (isBlockOverdue(block) && !block.hasConflict) {
-                        <div class="overdue-actions" data-testid="overdue-block-actions">
-                          <button
-                            matButton="tonal"
-                            type="button"
-                            [disabled]="isWorking()"
-                            (click)="completeBlock(block)"
-                            data-testid="overdue-complete-btn"
-                          >
-                            <mat-icon>task_alt</mat-icon>
-                            <span>Complete</span>
-                          </button>
-                          <button
-                            mat-stroked-button
-                            type="button"
-                            [disabled]="isWorking()"
-                            (click)="rescheduleBlock(block, 'LaterToday')"
-                            data-testid="overdue-later-today-btn"
-                          >
-                            <mat-icon>schedule</mat-icon>
-                            <span>Later Today</span>
-                          </button>
-                          @if (canRescheduleLaterThisWeek(block)) {
-                            <button
-                              mat-stroked-button
-                              type="button"
-                              [disabled]="isWorking()"
-                              (click)="rescheduleBlock(block, 'LaterThisWeek')"
-                              data-testid="overdue-later-week-btn"
-                            >
-                              <mat-icon>date_range</mat-icon>
-                              <span>Later This Week</span>
-                            </button>
+                      <div class="detail-col">
+                        <strong>{{ ev.title }}</strong>
+                        <div class="busy-tag-row">
+                          <span class="busy-tag">{{ ev.busyState }} · Read-only</span>
+                          @if (ev.isGoalOnlySource) {
+                            <span class="goal-only-chip">Goal-only</span>
                           }
-                          @if (!canRescheduleLaterThisWeek(block) && !block.isMinimumViable) {
+                        </div>
+                      </div>
+                    </div>
+                  } @else if (entry.kind === 'block' && entry.block; as block) {
+                    <div
+                      class="timeline-item is-coach-block"
+                      [class.is-proposed]="block.status === 'Proposed'"
+                      [class.is-synced]="block.status === 'Synced'"
+                      [class.is-completed]="block.status === 'Completed'"
+                      [class.is-skipped]="block.status === 'Skipped'"
+                      [class.is-conflict]="block.hasConflict"
+                      [class.is-overdue]="isBlockOverdue(block)"
+                      [class.is-highlighted]="highlightedBlockId() === block.id"
+                      [attr.data-testid]="'schedule-block-' + block.id"
+                    >
+                      <div class="time-col">
+                        <span class="time-label">{{
+                          formatTimeRange(block.startUtc, block.endUtc)
+                        }}</span>
+                        <span class="duration-sub"
+                          >{{ block.durationMinutes }} min (+{{ block.bufferMinutes }}m
+                          buffer)</span
+                        >
+                      </div>
+
+                      <div class="detail-col">
+                        <div class="block-title-row">
+                          <strong>{{ block.title }}</strong>
+                          <span
+                            class="status-chip"
+                            [class.chip-proposed]="block.status === 'Proposed'"
+                            [class.chip-synced]="block.status === 'Synced'"
+                            [class.chip-completed]="block.status === 'Completed'"
+                            [class.chip-conflict]="block.hasConflict"
+                          >
+                            {{ block.status }}
+                          </span>
+                          @if (isBlockOverdue(block)) {
+                            <span class="overdue-chip" data-testid="overdue-block-chip">
+                              Needs check-in
+                            </span>
+                          }
+                          @if (block.isMinimumViable) {
+                            <span class="min-chip">Min Viable</span>
+                          }
+                          @if (
+                            block.hasIgnoredConflicts &&
+                            !block.hasConflict &&
+                            block.status !== 'Completed' &&
+                            block.status !== 'Skipped'
+                          ) {
+                            <span class="ignored-conflict-chip" data-testid="overlap-allowed-chip">
+                              Overlap allowed
+                              <button
+                                type="button"
+                                class="chip-reset-btn"
+                                data-testid="restore-conflict-check-btn"
+                                aria-label="Restore conflict warnings for this block"
+                                [disabled]="isWorking()"
+                                (click)="restoreIgnoredConflicts(block)"
+                              >
+                                <mat-icon aria-hidden="true">close</mat-icon>
+                              </button>
+                            </span>
+                          }
+                        </div>
+
+                        @if (block.conflictReason) {
+                          <p class="conflict-text">{{ block.conflictReason }}</p>
+                        } @else if (block.notes) {
+                          <p class="block-notes">{{ block.notes }}</p>
+                        }
+
+                        @if (block.hasConflict) {
+                          <div class="rescue-actions">
+                            <button
+                              matButton="tonal"
+                              type="button"
+                              [disabled]="isWorking()"
+                              (click)="resolveConflict(block, 'MoveToNextOpenSlot')"
+                            >
+                              <mat-icon>schedule</mat-icon>
+                              <span>Next Open Slot</span>
+                            </button>
                             <button
                               mat-stroked-button
                               type="button"
                               [disabled]="isWorking()"
-                              (click)="rescheduleBlock(block, 'LaterToday', true)"
-                              data-testid="overdue-min-viable-btn"
+                              (click)="resolveConflict(block, 'SwitchToMinimumViable')"
                             >
                               <mat-icon>compress</mat-icon>
                               <span>Min Viable</span>
                             </button>
-                          }
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              [disabled]="isWorking()"
+                              (click)="resolveConflict(block, 'MarkPlannedSkip')"
+                            >
+                              <mat-icon>pause_circle</mat-icon>
+                              <span>Planned Skip</span>
+                            </button>
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              data-testid="ignore-conflict-btn"
+                              [disabled]="isWorking()"
+                              (click)="resolveConflict(block, 'IgnoreConflict')"
+                            >
+                              <mat-icon>visibility_off</mat-icon>
+                              <span>Ignore</span>
+                            </button>
+                          </div>
+                        }
+
+                        @if (isBlockOverdue(block) && !block.hasConflict) {
+                          <div class="overdue-actions" data-testid="overdue-block-actions">
+                            <button
+                              matButton="tonal"
+                              type="button"
+                              [disabled]="isWorking()"
+                              (click)="completeBlock(block)"
+                              data-testid="overdue-complete-btn"
+                            >
+                              <mat-icon>task_alt</mat-icon>
+                              <span>Complete</span>
+                            </button>
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              [disabled]="isWorking()"
+                              (click)="rescheduleBlock(block, 'LaterToday')"
+                              data-testid="overdue-later-today-btn"
+                            >
+                              <mat-icon>schedule</mat-icon>
+                              <span>Later Today</span>
+                            </button>
+                            @if (canRescheduleLaterThisWeek(block)) {
+                              <button
+                                mat-stroked-button
+                                type="button"
+                                [disabled]="isWorking()"
+                                (click)="rescheduleBlock(block, 'LaterThisWeek')"
+                                data-testid="overdue-later-week-btn"
+                              >
+                                <mat-icon>date_range</mat-icon>
+                                <span>Later This Week</span>
+                              </button>
+                            }
+                            @if (!canRescheduleLaterThisWeek(block) && !block.isMinimumViable) {
+                              <button
+                                mat-stroked-button
+                                type="button"
+                                [disabled]="isWorking()"
+                                (click)="rescheduleBlock(block, 'LaterToday', true)"
+                                data-testid="overdue-min-viable-btn"
+                              >
+                                <mat-icon>compress</mat-icon>
+                                <span>Min Viable</span>
+                              </button>
+                            }
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              [disabled]="isWorking()"
+                              (click)="resolveConflict(block, 'MarkPlannedSkip')"
+                              data-testid="overdue-skip-btn"
+                            >
+                              <mat-icon>pause_circle</mat-icon>
+                              <span>Skip</span>
+                            </button>
+                          </div>
+                        }
+                      </div>
+
+                      <div class="block-controls">
+                        @if (block.status !== 'Completed' && block.status !== 'Skipped') {
                           <button
-                            mat-stroked-button
+                            mat-icon-button
                             type="button"
                             [disabled]="isWorking()"
-                            (click)="resolveConflict(block, 'MarkPlannedSkip')"
-                            data-testid="overdue-skip-btn"
+                            aria-label="Mark block completed"
+                            data-testid="complete-block-btn"
+                            (click)="completeBlock(block)"
                           >
-                            <mat-icon>pause_circle</mat-icon>
-                            <span>Skip</span>
+                            <mat-icon>task_alt</mat-icon>
                           </button>
-                        </div>
-                      }
-                    </div>
-
-                    <div class="block-controls">
-                      @if (block.status !== 'Completed' && block.status !== 'Skipped') {
+                        }
                         <button
                           mat-icon-button
                           type="button"
-                          [disabled]="isWorking()"
-                          aria-label="Mark block completed"
-                          data-testid="complete-block-btn"
-                          (click)="completeBlock(block)"
+                          aria-label="Edit block"
+                          (click)="openEditBlock(block)"
                         >
-                          <mat-icon>task_alt</mat-icon>
+                          <mat-icon>edit</mat-icon>
                         </button>
-                      }
-                      <button
-                        mat-icon-button
-                        type="button"
-                        aria-label="Edit block"
-                        (click)="openEditBlock(block)"
-                      >
-                        <mat-icon>edit</mat-icon>
-                      </button>
-                      <button
-                        mat-icon-button
-                        type="button"
-                        class="btn-destructive-icon"
-                        aria-label="Delete block"
-                        (click)="deleteBlock(block)"
-                      >
-                        <mat-icon>delete</mat-icon>
-                      </button>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="btn-destructive-icon"
+                          aria-label="Delete block"
+                          (click)="deleteBlock(block)"
+                        >
+                          <mat-icon>delete</mat-icon>
+                        </button>
+                      </div>
                     </div>
+                  }
+                }
+              </div>
+            }
+          </mat-card>
+        }
+      </div>
+    } @else {
+      <div
+        class="time-grid-shell"
+        [class.is-week-grid]="viewDays() === 7"
+        data-testid="schedule-time-grid"
+      >
+        <div class="time-grid-header-row">
+          <div class="time-grid-axis-head">Local</div>
+          <div class="time-grid-day-headers">
+            @for (col of gridColumns(); track col.localDate) {
+              <div class="time-grid-day-head" [class.is-today]="col.isToday">
+                <div class="grid-day-head-top">
+                  <strong>{{ col.label }}</strong>
+                  @if (col.isToday) {
+                    <span class="today-chip">Today</span>
+                  }
+                </div>
+                <span class="day-iso">{{ col.localDate }}</span>
+                @if (col.allDayEvents.length > 0) {
+                  <div class="grid-all-day-row">
+                    @for (ev of col.allDayEvents; track ev.id) {
+                      <span class="grid-all-day-chip">{{ ev.title }}</span>
+                    }
                   </div>
                 }
-              }
-            </div>
-          }
-        </mat-card>
-      }
-    </div>
+              </div>
+            }
+          </div>
+        </div>
+
+        <div #gridScrollBody class="time-grid-scroll-body">
+          <div class="time-grid-axis" [style.height.px]="gridTotalHeight">
+            @for (hr of gridHours; track hr) {
+              <div class="time-grid-hour-label" [style.height.px]="gridHourHeight">
+                <span>{{ formatGridHour(hr) }}</span>
+              </div>
+            }
+          </div>
+
+          <div class="time-grid-columns">
+            @for (col of gridColumns(); track col.localDate) {
+              <div
+                class="grid-day-col"
+                tabindex="0"
+                role="region"
+                [attr.aria-label]="col.label + ' time grid — press Enter to add a block'"
+                [class.is-drag-target]="gridDrag()?.previewLocalDate === col.localDate"
+                [attr.data-day]="col.localDate"
+                [style.height.px]="gridTotalHeight"
+                (click)="onGridDayBodyClick($event, col.localDate)"
+                (keydown.enter)="onGridDayBodyKeyEnter($event, col.localDate)"
+              >
+                @for (hr of gridHours; track hr) {
+                  <div
+                    class="grid-hour-slot"
+                    [style.top.px]="hr * gridHourHeight"
+                    [style.height.px]="gridHourHeight"
+                  ></div>
+                }
+
+                @for (evItem of col.timedEvents; track evItem.event.id) {
+                  <div
+                    class="grid-external"
+                    [class.is-free]="evItem.event.busyState === 'Free'"
+                    [style.top.px]="evItem.topPx"
+                    [style.height.px]="evItem.heightPx"
+                    [title]="evItem.event.title + ' (' + evItem.timeLabel + ')'"
+                  >
+                    <span class="grid-ext-title">{{ evItem.event.title }}</span>
+                    <span class="grid-ext-time">{{ evItem.timeLabel }}</span>
+                  </div>
+                }
+
+                @for (item of col.timedBlocks; track item.block.id) {
+                  <div
+                    class="grid-block"
+                    [class.is-proposed]="item.block.status === 'Proposed'"
+                    [class.is-synced]="item.block.status === 'Synced'"
+                    [class.is-completed]="item.block.status === 'Completed'"
+                    [class.is-skipped]="item.block.status === 'Skipped'"
+                    [class.is-conflict]="item.block.hasConflict"
+                    [class.is-overdue]="item.isOverdue"
+                    [class.is-dragging]="item.isDragging"
+                    [attr.data-testid]="'grid-block-' + item.block.id"
+                    [style.top.px]="item.topPx"
+                    [style.height.px]="item.heightPx"
+                    [style.left.%]="item.leftPct"
+                    [style.width.%]="item.widthPct"
+                    (pointerdown)="
+                      onGridBlockPointerDown(
+                        $event,
+                        item.block,
+                        item.startMinutes,
+                        item.durationMinutes,
+                        'move'
+                      )
+                    "
+                  >
+                    <div class="grid-block-head">
+                      <strong class="grid-block-title">{{ item.block.title }}</strong>
+                      <div class="grid-block-actions">
+                        @if (item.block.status !== 'Completed' && item.block.status !== 'Skipped') {
+                          <button
+                            mat-icon-button
+                            type="button"
+                            class="grid-mini-btn"
+                            aria-label="Mark block completed"
+                            (click)="completeBlock(item.block); $event.stopPropagation()"
+                          >
+                            <mat-icon>task_alt</mat-icon>
+                          </button>
+                        }
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="grid-mini-btn"
+                          aria-label="Edit block"
+                          (click)="openEditBlock(item.block); $event.stopPropagation()"
+                        >
+                          <mat-icon>edit</mat-icon>
+                        </button>
+                      </div>
+                    </div>
+                    <span class="grid-block-time">
+                      {{
+                        item.previewTimeLabel ??
+                          formatTimeRange(item.block.startUtc, item.block.endUtc)
+                      }}
+                      @if (item.block.status === 'Proposed') {
+                        · Draft
+                      } @else if (item.block.hasConflict) {
+                        · Conflict
+                      }
+                    </span>
+
+                    @if (item.block.status !== 'Completed' && item.block.status !== 'Skipped') {
+                      <div
+                        class="grid-block-resize-handle"
+                        data-testid="grid-block-resize-handle"
+                        title="Drag bottom edge to resize"
+                        (pointerdown)="
+                          onGridBlockPointerDown(
+                            $event,
+                            item.block,
+                            item.startMinutes,
+                            item.durationMinutes,
+                            'resize'
+                          )
+                        "
+                      ></div>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+    }
 
     @if (s.unplacedItems.length > 0) {
       <mat-card class="unplaced-card">

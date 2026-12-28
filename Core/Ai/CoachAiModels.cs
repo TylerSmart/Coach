@@ -30,7 +30,16 @@ public sealed record GoalArchitectDraftHabitDto(
     string? CueText,
     string? IfThenPlan,
     string? WhyStatement,
-    int EstimatedMinutes
+    int EstimatedMinutes,
+    int? WeekdaysMask = null,
+    int? EveryNDaysInterval = null,
+    int? RecurrenceInterval = null,
+    int? RecurrenceDayOfMonth = null,
+    int? RecurrenceMonthOfYear = null,
+    RecurrenceMonthlyPattern? RecurrenceMonthlyPattern = null,
+    RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null,
+    bool AutoScheduleEnabled = false
 );
 
 public sealed record GoalArchitectDraftDto(

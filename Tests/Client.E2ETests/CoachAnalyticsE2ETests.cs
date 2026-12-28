@@ -132,4 +132,36 @@ public sealed class CoachAnalyticsE2ETests : E2ETestBase
 
     private static void AssertNoOverflow(bool overflowed, string route) =>
         Assert.IsFalse(overflowed, $"Route '{route}' overflowed horizontally at 360x800.");
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task AnalyticsImportNotice_HeatmapBackfill_AndUnifiedLocalQuietHoursWork()
+    {
+        await Page.SetViewportSizeAsync(1280, 800);
+        await RegisterAndLoginAsync();
+        await CreateHabitViaGoalsAsync("Evening Read");
+
+        await Page.Locator("nav.desktop-nav a[routerlink='/analytics']").ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Analytics");
+        await Expect(Page.GetByTestId("import-json-btn")).ToBeVisibleAsync();
+
+        await Page.GetByTestId("check-ramp-up-btn").ClickAsync();
+        await Expect(Page.GetByTestId("ramp-status-notice")).ToBeVisibleAsync();
+
+        // Click past heatmap cell -> navigates to /today?date=... with backfill banner
+        await Page.GetByTestId("consistency-heatmap")
+            .Locator("button.heat-cell.is-clickable")
+            .First.ClickAsync();
+        await Expect(Page)
+            .ToHaveURLAsync(new System.Text.RegularExpressions.Regex(@"/today\?date="));
+        await Expect(Page.GetByTestId("today-date-context-banner")).ToBeVisibleAsync();
+
+        // Account Settings -> Notifications shows unified local Quiet Hours inputs (not UTC dropdowns)
+        await Page.Locator("button.user-profile-btn").ClickAsync();
+        await Page.GetByTestId("notifications-menu-item").ClickAsync();
+        var prefsPanel = Page.GetByTestId("notification-preferences-panel");
+        await Expect(prefsPanel).ToBeVisibleAsync();
+        await Expect(prefsPanel.GetByTestId("pref-quiet-start-input")).ToBeVisibleAsync();
+        await Expect(prefsPanel.GetByTestId("pref-quiet-end-input")).ToBeVisibleAsync();
+    }
 }

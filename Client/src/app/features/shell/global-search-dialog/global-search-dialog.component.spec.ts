@@ -7,7 +7,9 @@ import { GoalDto, HabitDto } from '../../../core/models/coach.models';
 import { AccountService } from '../../../core/services/account/account.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
+import { ScheduleService } from '../../../core/services/schedule/schedule.service';
 import { ThemeService } from '../../../core/services/theme/theme.service';
+import { TodayService } from '../../../core/services/today/today.service';
 import { GlobalSearchDialogComponent } from './global-search-dialog.component';
 
 describe('GlobalSearchDialogComponent', () => {
@@ -18,9 +20,19 @@ describe('GlobalSearchDialogComponent', () => {
   let mockHabitsService: {
     getHabits: ReturnType<typeof vi.fn>;
     createHabit: ReturnType<typeof vi.fn>;
+    recordLog: ReturnType<typeof vi.fn>;
+    notifyHabitsChanged: ReturnType<typeof vi.fn>;
   };
   let mockGoalsService: {
     getGoals: ReturnType<typeof vi.fn>;
+    notifyGoalsChanged: ReturnType<typeof vi.fn>;
+  };
+  let mockScheduleService: {
+    proposeSchedule: ReturnType<typeof vi.fn>;
+    notifyScheduleChanged: ReturnType<typeof vi.fn>;
+  };
+  let mockTodayService: {
+    requestRefresh: ReturnType<typeof vi.fn>;
   };
   let mockThemeService: { openThemeSettingsDialog: ReturnType<typeof vi.fn> };
   let mockAccountService: { openAccountSettingsDialog: ReturnType<typeof vi.fn> };
@@ -125,9 +137,19 @@ describe('GlobalSearchDialogComponent', () => {
     mockHabitsService = {
       getHabits: vi.fn().mockReturnValue(of(sampleHabits)),
       createHabit: vi.fn(),
+      recordLog: vi.fn().mockReturnValue(of({ id: 'log-1', status: 'Full' })),
+      notifyHabitsChanged: vi.fn(),
     };
     mockGoalsService = {
       getGoals: vi.fn().mockReturnValue(of(sampleGoals)),
+      notifyGoalsChanged: vi.fn(),
+    };
+    mockScheduleService = {
+      proposeSchedule: vi.fn().mockReturnValue(of({ blocks: [] })),
+      notifyScheduleChanged: vi.fn(),
+    };
+    mockTodayService = {
+      requestRefresh: vi.fn(),
     };
     mockThemeService = { openThemeSettingsDialog: vi.fn() };
     mockAccountService = { openAccountSettingsDialog: vi.fn() };
@@ -141,6 +163,8 @@ describe('GlobalSearchDialogComponent', () => {
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
         { provide: HabitsService, useValue: mockHabitsService },
         { provide: GoalsService, useValue: mockGoalsService },
+        { provide: ScheduleService, useValue: mockScheduleService },
+        { provide: TodayService, useValue: mockTodayService },
         { provide: ThemeService, useValue: mockThemeService },
         { provide: AccountService, useValue: mockAccountService },
       ],
@@ -184,11 +208,44 @@ describe('GlobalSearchDialogComponent', () => {
     const router = TestBed.inject(Router);
     vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
-    component.onArrowDown(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
-    expect(component['activeIndex']()).toBe(1);
+    component['searchControl'].setValue('Today Hub');
+    fixture.detectChanges();
 
     component.onEnter(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(mockDialogRef.close).toHaveBeenCalled();
     expect(router.navigate).toHaveBeenCalledWith(['/today']);
+  });
+
+  it('supports done command prefix, inline quick-log, and goal highlight navigation', () => {
+    const router = TestBed.inject(Router);
+    vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    component['searchControl'].setValue('done Mobility');
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelectorAll('[data-testid="global-search-quick-action"]').length,
+    ).toBe(0);
+    const doneBtn = fixture.nativeElement.querySelector(
+      '[data-testid="palette-log-done"]',
+    ) as HTMLButtonElement | null;
+    expect(doneBtn).toBeTruthy();
+    doneBtn!.click();
+
+    expect(mockHabitsService.recordLog).toHaveBeenCalledWith(
+      'h-1',
+      expect.objectContaining({ status: 'Full' }),
+    );
+    expect(mockHabitsService.notifyHabitsChanged).toHaveBeenCalled();
+    expect(mockTodayService.requestRefresh).toHaveBeenCalled();
+
+    component['searchControl'].setValue('Half Marathon');
+    fixture.detectChanges();
+    const goalHit = component['matchedItems']().find((i) => i.type === 'goal');
+    expect(goalHit).toBeTruthy();
+    component.selectResult(goalHit!);
+    expect(router.navigate).toHaveBeenCalledWith(['/goals'], {
+      queryParams: { highlight: 'g-1' },
+    });
   });
 });

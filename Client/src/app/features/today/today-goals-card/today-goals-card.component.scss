@@ -180,6 +180,17 @@
   font-size: 0.72rem;
 }
 
+.goal-custom-form {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.goal-custom-field {
+  flex: 1 1 130px;
+}
+
 .milestones-toggle-btn {
   display: inline-flex;
   align-items: center;

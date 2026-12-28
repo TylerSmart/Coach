@@ -3,6 +3,7 @@ import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
 import {
+  CoachImportResultDto,
   ConsistencyHeatmapDto,
   HabitAnalyticsOverviewDto,
   RampUpEvaluationResultDto,
@@ -57,6 +58,10 @@ export class AnalyticsService {
 
   exportCsv(): Observable<Blob> {
     return this.http.get(apiUrl('/export/csv'), { responseType: 'blob' });
+  }
+
+  importJson(archiveJson: string): Observable<CoachImportResultDto> {
+    return this.http.post<CoachImportResultDto>(apiUrl('/export/import'), { archiveJson });
   }
 
   private buildScopeParams(

@@ -160,7 +160,7 @@ public sealed record RecordHabitLogRequest(
     DateOnly? LocalDate = null,
     HabitLogStatus? Status = null,
     [Range(0, 1000000)] decimal? LoggedValue = null,
-    [Range(0, 1000000)] decimal? IncrementBy = null,
+    [Range(-1000000, 1000000)] decimal? IncrementBy = null,
     [Range(0, 86400)] int? DurationSeconds = null,
     IReadOnlyList<string>? SlipReasonTags = null,
     [MaxLength(1000)] string? Note = null,

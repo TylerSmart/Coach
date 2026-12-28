@@ -45,7 +45,8 @@ export type RecurrenceMonthlyDayType =
   | 'Weekday'
   | 'WeekendDay';
 
-export type HabitLogStatus = 'Full' | 'MinimumViable' | 'PlannedSkip' | 'Slipped' | 'Missed';
+export type HabitLogStatus =
+  'Full' | 'MinimumViable' | 'PlannedSkip' | 'Slipped' | 'Missed' | 'InProgress';
 
 export type ShareRole = 'Viewer' | 'Collaborator';
 
@@ -171,6 +172,9 @@ export interface UserCoachPreferencesDto {
   lastAutoProposedAtUtc: string | null;
   enableOverdueBlockReminders?: boolean;
   overdueBlockGraceMinutes?: number;
+  autoWeeklyBriefEnabled?: boolean;
+  lastAutoWeeklyBriefLocalDate?: string | null;
+  hasCompletedOnboarding?: boolean;
 }
 
 export interface UpdateCoachPreferencesRequest {
@@ -193,6 +197,8 @@ export interface UpdateCoachPreferencesRequest {
   enableAutoProposePush: boolean;
   enableOverdueBlockReminders?: boolean;
   overdueBlockGraceMinutes?: number;
+  autoWeeklyBriefEnabled?: boolean;
+  hasCompletedOnboarding?: boolean;
 }
 
 export interface LifeAreaDto {
@@ -758,6 +764,7 @@ export interface DayScheduleDto {
   unplacedItems: UnplacedScheduleItemDto[];
   conflictCount: number;
   proposedCount: number;
+  emptyProposalHint?: string | null;
 }
 
 export interface ProposeScheduleRequest {
@@ -996,6 +1003,15 @@ export interface GoalArchitectDraftHabitDto {
   ifThenPlan: string | null;
   whyStatement: string | null;
   estimatedMinutes: number;
+  weekdaysMask?: number | null;
+  everyNDaysInterval?: number | null;
+  recurrenceInterval?: number | null;
+  recurrenceDayOfMonth?: number | null;
+  recurrenceMonthOfYear?: number | null;
+  recurrenceMonthlyPattern?: RecurrenceMonthlyPattern | null;
+  recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
+  autoScheduleEnabled?: boolean;
 }
 
 export interface GoalArchitectDraftDto {
@@ -1174,4 +1190,16 @@ export interface HabitAnalyticsOverviewDto {
 export interface RampUpEvaluationResultDto {
   proposalsCreated: number;
   proposals: CoachProposalDto[];
+}
+
+export interface CoachImportResultDto {
+  lifeAreasImported: number;
+  goalsImported: number;
+  milestonesImported: number;
+  routineStacksImported: number;
+  habitsImported: number;
+  habitLogsImported: number;
+  vacationPassesImported: number;
+  skippedDuplicates: number;
+  warnings: string[];
 }

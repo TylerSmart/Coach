@@ -1,4 +1,4 @@
-<div class="heatmap-wrap" data-testid="consistency-heatmap">
+<div class="heatmap-wrap" [class.is-compact]="isCompactRange()" data-testid="consistency-heatmap">
   @if (paddedGrid().length === 0) {
     <p class="empty-note">No logged history yet for this timeframe.</p>
   } @else {
@@ -30,12 +30,25 @@
         <div class="heatmap-grid" role="img" aria-label="Consistency calendar heatmap">
           @for (cell of paddedGrid(); track $index) {
             @if (cell) {
-              <div
-                class="heat-cell"
-                [class]="'heat-cell level-' + cell.level"
-                [matTooltip]="buildTooltip(cell)"
-                [attr.aria-label]="buildTooltip(cell)"
-              ></div>
+              @if (isFutureDate(cell.date)) {
+                <div
+                  class="heat-cell"
+                  [class]="'heat-cell level-' + cell.level"
+                  [attr.data-date]="cell.date"
+                  [matTooltip]="buildTooltip(cell)"
+                  [attr.aria-label]="buildTooltip(cell)"
+                ></div>
+              } @else {
+                <button
+                  type="button"
+                  class="heat-cell is-clickable"
+                  [class]="'heat-cell is-clickable level-' + cell.level"
+                  [attr.data-date]="cell.date"
+                  [matTooltip]="buildTooltip(cell) + ' · Click to view date'"
+                  [attr.aria-label]="buildTooltip(cell)"
+                  (click)="onCellClick(cell)"
+                ></button>
+              }
             } @else {
               <div class="heat-cell is-pad" aria-hidden="true"></div>
             }

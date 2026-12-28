@@ -85,6 +85,16 @@
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+
+  &.is-highlighted {
+    border-color: var(--mat-sys-primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--mat-sys-primary) 24%, transparent);
+    background: color-mix(
+      in srgb,
+      var(--mat-sys-primary-container) 18%,
+      var(--mat-sys-surface-container-low)
+    );
+  }
 }
 
 .card-head {

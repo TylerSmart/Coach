@@ -13,6 +13,17 @@ public sealed class HabitService(
     ICoachCalendarEventSyncer calendarEventSyncer
 ) : IHabitService
 {
+    private static readonly SemaphoreSlim[] LogStripeLocks = Enumerable
+        .Range(0, 64)
+        .Select(_ => new SemaphoreSlim(1, 1))
+        .ToArray();
+
+    private static SemaphoreSlim GetLogStripeLock(Guid habitId, Guid userId, DateOnly localDate)
+    {
+        var hash = HashCode.Combine(habitId, userId, localDate.DayNumber) & 0x7FFFFFFF;
+        return LogStripeLocks[hash % LogStripeLocks.Length];
+    }
+
     public async Task<IReadOnlyList<HabitDto>> GetHabitsAsync(
         Guid userId,
         bool includeArchived = false,
@@ -439,24 +450,6 @@ public sealed class HabitService(
             ? null
             : request.ClientMutationId.Trim();
 
-        if (mutationId is not null)
-        {
-            var existingByMutation = await dbContext
-                .HabitLogs.AsNoTracking()
-                .Include(l => l.User)
-                .Include(l => l.LoggedByUser)
-                .FirstOrDefaultAsync(
-                    l =>
-                        l.ClientMutationId == mutationId
-                        && (l.UserId == userId || l.LoggedByUserId == userId),
-                    cancellationToken
-                );
-            if (existingByMutation is not null)
-            {
-                return CoachServiceHelpers.MapLogDto(existingByMutation);
-            }
-        }
-
         var localDate =
             request.LocalDate
             ?? await preferencesService.GetUserLocalDateAsync(
@@ -464,93 +457,126 @@ public sealed class HabitService(
                 cancellationToken: cancellationToken
             );
 
-        var log = await dbContext
-            .HabitLogs.Include(l => l.User)
-            .Include(l => l.LoggedByUser)
-            .FirstOrDefaultAsync(
-                l =>
-                    l.HabitId == habitId
-                    && l.UserId == effectiveLogUserId
-                    && l.LocalDate == localDate,
+        var stripeLock = GetLogStripeLock(habitId, effectiveLogUserId, localDate);
+        await stripeLock.WaitAsync(cancellationToken);
+        HabitLogDto dto;
+        bool updatedScheduleBlocks;
+        try
+        {
+            if (mutationId is not null)
+            {
+                var existingByMutation = await dbContext
+                    .HabitLogs.AsNoTracking()
+                    .Include(l => l.User)
+                    .Include(l => l.LoggedByUser)
+                    .FirstOrDefaultAsync(
+                        l =>
+                            l.ClientMutationId == mutationId
+                            && (l.UserId == userId || l.LoggedByUserId == userId),
+                        cancellationToken
+                    );
+                if (existingByMutation is not null)
+                {
+                    return CoachServiceHelpers.MapLogDto(existingByMutation);
+                }
+            }
+
+            var log = await dbContext
+                .HabitLogs.Include(l => l.User)
+                .Include(l => l.LoggedByUser)
+                .FirstOrDefaultAsync(
+                    l =>
+                        l.HabitId == habitId
+                        && l.UserId == effectiveLogUserId
+                        && l.LocalDate == localDate,
+                    cancellationToken
+                );
+
+            var isNew = log is null;
+            log ??= new HabitLog
+            {
+                Id = Guid.NewGuid(),
+                UserId = effectiveLogUserId,
+                HabitId = habitId,
+                LocalDate = localDate,
+            };
+
+            decimal? nextValue = request.LoggedValue;
+            if (request.IncrementBy.HasValue)
+            {
+                nextValue = Math.Max(0m, (log.LoggedValue ?? 0m) + request.IncrementBy.Value);
+            }
+            else if (!nextValue.HasValue && log.LoggedValue.HasValue && request.Status is null)
+            {
+                nextValue = log.LoggedValue;
+            }
+
+            var nextStatus = DetermineLogStatus(habit, request.Status, nextValue);
+            log.Status = nextStatus;
+            log.LoggedValue = nextValue;
+            log.LoggedByUserId = userId;
+            if (request.DurationSeconds.HasValue)
+            {
+                log.DurationSeconds = request.DurationSeconds.Value;
+            }
+
+            if (request.SlipReasonTags is not null)
+            {
+                log.SlipReasonTagsJson = CoachServiceHelpers.SerializeTags(request.SlipReasonTags);
+            }
+            else if (nextStatus is HabitLogStatus.Full or HabitLogStatus.MinimumViable)
+            {
+                log.SlipReasonTagsJson = null;
+            }
+
+            if (request.Note is not null)
+            {
+                log.Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+            }
+
+            log.CompletedAtUtc = nextStatus switch
+            {
+                HabitLogStatus.Full or HabitLogStatus.MinimumViable => DateTimeOffset.UtcNow,
+                HabitLogStatus.InProgress => null,
+                _ => log.CompletedAtUtc,
+            };
+            log.ClientMutationId = mutationId;
+
+            if (isNew)
+            {
+                dbContext.HabitLogs.Add(log);
+            }
+
+            updatedScheduleBlocks = await SyncHabitLogToScheduledBlocksAsync(
+                userId,
+                habit,
+                localDate,
+                nextStatus,
                 cancellationToken
             );
 
-        var isNew = log is null;
-        log ??= new HabitLog
-        {
-            Id = Guid.NewGuid(),
-            UserId = effectiveLogUserId,
-            HabitId = habitId,
-            LocalDate = localDate,
-        };
+            await dbContext.SaveChangesAsync(cancellationToken);
 
-        decimal? nextValue = request.LoggedValue;
-        if (request.IncrementBy.HasValue)
-        {
-            nextValue = (log.LoggedValue ?? 0m) + request.IncrementBy.Value;
+            var actorUsername =
+                habit.UserId == userId
+                    ? habit.User.Username
+                    : await dbContext
+                        .Users.AsNoTracking()
+                        .Where(u => u.Id == userId)
+                        .Select(u => u.Username)
+                        .FirstOrDefaultAsync(cancellationToken);
+
+            dto = CoachServiceHelpers.MapLogDto(log) with
+            {
+                LoggedByUserId = userId,
+                LoggedByUsername =
+                    actorUsername ?? log.LoggedByUser?.Username ?? log.User?.Username,
+            };
         }
-        else if (!nextValue.HasValue && log.LoggedValue.HasValue && request.Status is null)
+        finally
         {
-            nextValue = log.LoggedValue;
+            stripeLock.Release();
         }
-
-        var nextStatus = DetermineLogStatus(habit, request.Status, nextValue);
-        log.Status = nextStatus;
-        log.LoggedValue = nextValue;
-        log.LoggedByUserId = userId;
-        if (request.DurationSeconds.HasValue)
-        {
-            log.DurationSeconds = request.DurationSeconds.Value;
-        }
-
-        if (request.SlipReasonTags is not null)
-        {
-            log.SlipReasonTagsJson = CoachServiceHelpers.SerializeTags(request.SlipReasonTags);
-        }
-        else if (nextStatus is HabitLogStatus.Full or HabitLogStatus.MinimumViable)
-        {
-            log.SlipReasonTagsJson = null;
-        }
-
-        if (request.Note is not null)
-        {
-            log.Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
-        }
-
-        log.CompletedAtUtc = nextStatus is HabitLogStatus.Full or HabitLogStatus.MinimumViable
-            ? DateTimeOffset.UtcNow
-            : log.CompletedAtUtc;
-        log.ClientMutationId = mutationId;
-
-        if (isNew)
-        {
-            dbContext.HabitLogs.Add(log);
-        }
-
-        var updatedScheduleBlocks = await SyncHabitLogToScheduledBlocksAsync(
-            userId,
-            habit,
-            localDate,
-            nextStatus,
-            cancellationToken
-        );
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        var actorUsername =
-            habit.UserId == userId
-                ? habit.User.Username
-                : await dbContext
-                    .Users.AsNoTracking()
-                    .Where(u => u.Id == userId)
-                    .Select(u => u.Username)
-                    .FirstOrDefaultAsync(cancellationToken);
-
-        var dto = CoachServiceHelpers.MapLogDto(log) with
-        {
-            LoggedByUserId = userId,
-            LoggedByUsername = actorUsername ?? log.LoggedByUser?.Username ?? log.User?.Username,
-        };
 
         var recipients = GetHabitParticipantIds(habit);
         await realtimeNotifier.NotifyUsersAsync(
@@ -561,6 +587,7 @@ public sealed class HabitService(
                 habitId,
                 localDate,
                 status = dto.Status,
+                clientMutationId = dto.ClientMutationId,
             },
             cancellationToken
         );
@@ -715,17 +742,29 @@ public sealed class HabitService(
         var effectiveLogUserId =
             habit.SharingMode == HabitSharingMode.SharedCompletion ? habit.UserId : userId;
 
-        var log = await dbContext.HabitLogs.FirstOrDefaultAsync(
-            l => l.HabitId == habitId && l.UserId == effectiveLogUserId && l.LocalDate == localDate,
-            cancellationToken
-        );
-        if (log is null)
+        var stripeLock = GetLogStripeLock(habitId, effectiveLogUserId, localDate);
+        await stripeLock.WaitAsync(cancellationToken);
+        try
         {
-            return false;
-        }
+            var log = await dbContext.HabitLogs.FirstOrDefaultAsync(
+                l =>
+                    l.HabitId == habitId
+                    && l.UserId == effectiveLogUserId
+                    && l.LocalDate == localDate,
+                cancellationToken
+            );
+            if (log is null)
+            {
+                return false;
+            }
 
-        dbContext.HabitLogs.Remove(log);
-        await dbContext.SaveChangesAsync(cancellationToken);
+            dbContext.HabitLogs.Remove(log);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            stripeLock.Release();
+        }
 
         await realtimeNotifier.NotifyUsersAsync(
             GetHabitParticipantIds(habit),
@@ -1171,6 +1210,8 @@ public sealed class HabitService(
             {
                 return HabitLogStatus.MinimumViable;
             }
+
+            return HabitLogStatus.InProgress;
         }
 
         return HabitLogStatus.Full;

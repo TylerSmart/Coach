@@ -1,5 +1,14 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -13,6 +22,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
+import { ActivatedRoute } from '@angular/router';
 import { catchError, of } from 'rxjs';
 import {
   AvailableCalendarSourceDto,
@@ -77,11 +87,14 @@ export class GoalsWorkspaceComponent implements OnInit {
   private readonly calendarService = inject(CalendarService);
   private readonly sharingService = inject(SharingService, { optional: true });
   private readonly realtimeService = inject(CoachRealtimeService, { optional: true });
+  private readonly route = inject(ActivatedRoute);
+  private readonly hostElement = inject(ElementRef<HTMLElement>);
   private readonly destroyRef = inject(DestroyRef);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
   protected readonly selectedTab = signal<number>(0);
+  protected readonly highlightedGoalId = signal<string | null>(null);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly searchQuery = signal<string>('');
   protected readonly selectedAreaId = signal<string | null>(null);
@@ -152,7 +165,35 @@ export class GoalsWorkspaceComponent implements OnInit {
     });
   });
 
+  constructor() {
+    effect((onCleanup) => {
+      const targetId = this.highlightedGoalId();
+      this.filteredGoals();
+      if (!targetId || this.selectedTab() !== 0 || typeof requestAnimationFrame !== 'function') {
+        return;
+      }
+      const rafId = requestAnimationFrame(() => {
+        const card = this.hostElement.nativeElement.querySelector(
+          `[data-testid="goal-card-${targetId}"]`,
+        ) as HTMLElement | null;
+        if (card && typeof card.scrollIntoView === 'function') {
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+      onCleanup(() => {
+        if (typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafId);
+        }
+      });
+    });
+  }
+
   ngOnInit(): void {
+    this.applyHighlightParam(this.route.snapshot.queryParamMap.get('highlight'));
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      this.applyHighlightParam(params.get('highlight'));
+    });
+
     this.loadAll();
 
     this.goalsService.goalsChanged$
@@ -541,6 +582,19 @@ export class GoalsWorkspaceComponent implements OnInit {
       return `Cal: ${minutes}m before`;
     }
     return null;
+  }
+
+  private applyHighlightParam(highlightId: string | null): void {
+    const trimmed = highlightId?.trim() || null;
+    if (!trimmed) {
+      this.highlightedGoalId.set(null);
+      return;
+    }
+    this.highlightedGoalId.set(trimmed);
+    this.selectedTab.set(0);
+    this.searchQuery.set('');
+    this.selectedAreaId.set(null);
+    this.selectedScopeFilter.set('all');
   }
 
   protected formatHabitWindows(habit: HabitDto): string | null {

@@ -119,10 +119,13 @@ describe('RoutineRunnerDialogComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Hydrate 16oz');
     component['completeStep']('Full');
 
-    expect(mockHabitsService.recordLog).toHaveBeenCalledWith('h-1', {
-      status: 'Full',
-      durationSeconds: null,
-    });
+    expect(mockHabitsService.recordLog).toHaveBeenCalledWith(
+      'h-1',
+      expect.objectContaining({
+        status: 'Full',
+        durationSeconds: null,
+      }),
+    );
     expect(component['finished']()).toBe(true);
   });
 });

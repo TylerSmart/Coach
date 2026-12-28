@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using App.Core.Authentication;
+using App.Core.Coach;
 using App.Core.Notifications;
 using App.Core.Push;
 using Microsoft.AspNetCore.TestHost;
@@ -176,6 +178,84 @@ public sealed class NotificationsIntegrationTests
 
         // Feed got security notification, but quiet hours suppressed Web Push bridge
         Assert.HasCount(1, pushRecorder.Sent);
+    }
+
+    [TestMethod]
+    public async Task LocalCoachPreferencesQuietHours_SuppressesWebPushWhilePersistingInAppNotification()
+    {
+        var pushRecorder = new RecordingPushNotificationService();
+        using var factory = new AppWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IPushNotificationService>();
+                services.AddSingleton<IPushNotificationService>(pushRecorder);
+            });
+        });
+        using var client = factory.CreateClient();
+
+        var auth = await RegisterAndAuthorizeAsync(
+            client,
+            "local-quiet@example.com",
+            "localquietuser"
+        );
+
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var localNow = TimeOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, denverTz).DateTime
+        );
+        var quietStart = localNow.AddMinutes(-30).ToString("HH:mm", CultureInfo.InvariantCulture);
+        var quietEnd = localNow.AddMinutes(30).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+        // Disable legacy UTC quiet hours while setting active local quiet hours in Coach Preferences
+        var notifPrefResp = await client.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnGeneral: true,
+                NotifyOnSystem: true,
+                NotifyOnTaskActivity: true,
+                NotifyOnSecurity: true,
+                EnableWebPush: true,
+                QuietHoursStartUtc: null,
+                QuietHoursEndUtc: null,
+                TimeZoneId: "America/Denver"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, notifPrefResp.StatusCode);
+
+        var coachPrefResp = await client.PutAsJsonAsync(
+            "/api/preferences",
+            new UpdateCoachPreferencesRequest(
+                TimeZoneId: "America/Denver",
+                QuietHoursStartLocal: quietStart,
+                QuietHoursEndLocal: quietEnd
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, coachPrefResp.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            var created = await svc.NotifyAsync(
+                new CreateNotificationInput(
+                    auth.Id,
+                    NotificationType.TaskActivity,
+                    "Quiet hours local test",
+                    "Should appear in feed but suppress Web Push."
+                )
+            );
+            Assert.IsTrue(created);
+        }
+
+        var feed = (await client.GetFromJsonAsync<NotificationFeedDto>("/api/notifications"))!;
+        Assert.IsTrue(
+            feed.Items.Any(i => i.Title == "Quiet hours local test"),
+            "Expected notification in in-app feed."
+        );
+        Assert.IsEmpty(
+            pushRecorder.Sent,
+            "Local Coach Preferences quiet hours should suppress Web Push."
+        );
     }
 
     private sealed record UnreadCountPayload(int UnreadCount);

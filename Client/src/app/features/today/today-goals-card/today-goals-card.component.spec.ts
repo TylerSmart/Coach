@@ -72,5 +72,13 @@ describe('TodayGoalsCardComponent', () => {
     (el.querySelector('[data-testid="today-goal-ms-toggle-g-1"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(el.textContent).toContain('First 5K check');
+
+    const setValues: number[] = [];
+    component.setGoalValue.subscribe((e) => setValues.push(e.value));
+    (el.querySelector('[data-testid="today-goal-custom-btn-g-1"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    component['customGoalValue'] = 45;
+    (el.querySelector('[data-testid="today-goal-custom-save-g-1"]') as HTMLButtonElement).click();
+    expect(setValues).toEqual([45]);
   });
 });

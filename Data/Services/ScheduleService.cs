@@ -611,6 +611,38 @@ public sealed class ScheduleService(
             );
         }
 
+        string? emptyProposalHint = null;
+        if (newlyCreatedBlocks.Count == 0 && unplacedAll.Count == 0)
+        {
+            var hasAnyAutoScheduledSource =
+                habits.Any(h =>
+                    h.AutoScheduleEnabled && h.CadenceType != HabitCadenceType.Unscheduled
+                )
+                || routines.Count > 0
+                || milestones.Count > 0;
+
+            if (!hasAnyAutoScheduledSource)
+            {
+                emptyProposalHint =
+                    "No habits have Auto-Schedule enabled yet. Turn on Auto-Schedule in a habit's Schedule step, or enable 'Schedule as single block' on a Routine Stack.";
+            }
+            else if (effectiveEnd < today)
+            {
+                emptyProposalHint =
+                    "Selected dates are in the past. Switch to Today or upcoming days to propose blocks.";
+            }
+            else
+            {
+                emptyProposalHint =
+                    "All auto-scheduled items in this range are already placed, completed, or paused.";
+            }
+        }
+        else if (newlyCreatedBlocks.Count == 0 && unplacedAll.Count > 0)
+        {
+            emptyProposalHint =
+                $"Could not fit {unplacedAll.Count} item(s) into the remaining open slots for this range — try tomorrow or adjust your active day window.";
+        }
+
         var schedule = await BuildScheduleDtoAsync(
             userId,
             effectiveStart,
@@ -618,7 +650,8 @@ public sealed class ScheduleService(
             userTz,
             prefs.TimeZoneId,
             unplacedAll,
-            cancellationToken
+            cancellationToken,
+            emptyProposalHint
         );
 
         return (schedule, newlyCreatedBlocks.Count, newlyCreatedBlocks);
@@ -2099,7 +2132,8 @@ public sealed class ScheduleService(
         TimeZoneInfo userTz,
         string timeZoneId,
         IReadOnlyList<UnplacedScheduleItemDto> unplacedItems,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        string? emptyProposalHint = null
     )
     {
         var rangeStartUtc = DeterministicScheduler.LocalToUtc(startDate, TimeOnly.MinValue, userTz);
@@ -2174,7 +2208,8 @@ public sealed class ScheduleService(
             blockDtos,
             unplacedItems,
             blockDtos.Count(b => b.HasConflict),
-            blockDtos.Count(b => b.Status == ScheduledBlockStatus.Proposed)
+            blockDtos.Count(b => b.Status == ScheduledBlockStatus.Proposed),
+            emptyProposalHint
         );
     }
 
@@ -2439,7 +2474,9 @@ public sealed class ScheduleService(
             }
 
             var routineHabits = habits
-                .Where(h => h.RoutineStackId == routine.Id && h.AutoScheduleEnabled)
+                .Where(h =>
+                    h.RoutineStackId == routine.Id && h.CadenceType != HabitCadenceType.Unscheduled
+                )
                 .ToList();
             if (routineHabits.Count == 0)
             {

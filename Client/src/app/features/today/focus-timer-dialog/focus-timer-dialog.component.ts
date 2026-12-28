@@ -24,6 +24,7 @@ export interface FocusTimerDialogData {
   habit?: HabitDto | null;
   title?: string;
   defaultMinutes?: number;
+  localDate?: string | null;
 }
 
 @Component({
@@ -96,6 +97,7 @@ export class FocusTimerDialogComponent {
 
     this.habitsService
       .recordLog(habitId, {
+        localDate: this.data?.localDate ?? undefined,
         status,
         durationSeconds: Math.max(1, elapsedSeconds),
         loggedValue: loggedMinutes,

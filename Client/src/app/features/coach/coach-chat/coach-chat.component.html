@@ -18,21 +18,15 @@
     } @else {
       <div class="sessions-list">
         @for (conv of conversations(); track conv.id) {
-          <div
-            class="session-item"
-            role="button"
-            tabindex="0"
-            [class.active]="activeConversationId() === conv.id"
-            (click)="selectConversation(conv.id)"
-            (keydown.enter)="selectConversation(conv.id)"
-          >
-            <div class="session-copy">
+          <div class="session-item" [class.active]="activeConversationId() === conv.id">
+            <button type="button" class="session-select-btn" (click)="selectConversation(conv.id)">
               <span class="session-title">{{ conv.title }}</span>
               <span class="session-meta">{{ conv.modifiedAt | date: 'short' }}</span>
-            </div>
+            </button>
             <button
               mat-icon-button
               type="button"
+              class="compact-icon-btn"
               aria-label="Delete session"
               (click)="deleteConversation(conv, $event)"
             >
@@ -59,11 +53,26 @@
       @if (messages().length === 0) {
         <div class="empty-chat">
           <mat-icon aria-hidden="true">psychology</mat-icon>
-          <p>
-            Ask about today&rsquo;s bottlenecks, how to adapt a habit during a hectic week, or what
-            to shrink first. Coach never mutates data silently — any adjustment arrives as a 1-click
-            proposal.
-          </p>
+          <div class="empty-chat-copy">
+            <p>
+              Ask about today&rsquo;s bottlenecks, how to adapt a habit during a hectic week, or
+              what to shrink first. Coach never mutates data silently — any adjustment arrives as a
+              1-click proposal.
+            </p>
+            <div class="starter-chips" role="group" aria-label="Starter coaching prompts">
+              @for (prompt of starterPrompts; track prompt) {
+                <button
+                  type="button"
+                  class="starter-chip"
+                  data-testid="chat-starter-chip"
+                  [disabled]="isSending()"
+                  (click)="sendStarterPrompt(prompt)"
+                >
+                  {{ prompt }}
+                </button>
+              }
+            </div>
+          </div>
         </div>
       } @else {
         @for (msg of messages(); track msg.id) {

@@ -145,7 +145,9 @@ public sealed class TodayService(
         var slipped = scheduledHabits.Count(h =>
             h.Adherence.TodayLog?.Status is HabitLogStatus.Slipped or HabitLogStatus.Missed
         );
-        var remaining = scheduledHabits.Count(h => h.Adherence.TodayLog is null);
+        var remaining = scheduledHabits.Count(h =>
+            h.Adherence.TodayLog is null || h.Adherence.TodayLog.Status == HabitLogStatus.InProgress
+        );
         var avgConsistency =
             scheduledPool.Count == 0
                 ? 0.0

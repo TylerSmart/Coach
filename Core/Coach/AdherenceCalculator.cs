@@ -275,7 +275,7 @@ public static class AdherenceCalculator
             return new RampEvaluationResult(false, false, currentTarget, currentTarget, 0, "");
         }
 
-        var logByDate = logs.ToDictionary(l => l.LocalDate);
+        var logByDate = logs.GroupBy(l => l.LocalDate).ToDictionary(dg => dg.Key, dg => dg.Last());
         var adherence = ComputeRollingConsistency(spec, logByDate, vacations, today, intervalDays);
 
         if (adherence >= 85.0 && (!maxTarget.HasValue || currentTarget < maxTarget.Value))
@@ -504,8 +504,8 @@ public static class AdherenceCalculator
                 continue;
             }
 
-            // Do not penalize today if unlogged yet
-            if (d == today && eff is null)
+            // Do not penalize today if unlogged yet or still in progress
+            if (d == today && eff is null or HabitLogStatus.InProgress)
             {
                 continue;
             }
@@ -574,7 +574,7 @@ public static class AdherenceCalculator
                 continue;
             }
 
-            if (d == today && eff is null)
+            if (d == today && eff is null or HabitLogStatus.InProgress)
             {
                 continue;
             }
@@ -723,7 +723,7 @@ public static class AdherenceCalculator
         var neverMissTwice =
             previousWeekMissed
             && currentWeekPositives < weeklyTarget
-            && todayEff is null
+            && todayEff is null or HabitLogStatus.InProgress
             && !IsOnVacation(today, vacations);
 
         return (Math.Clamp(strength, 0, 100), currentWeekStreak, bestWeekStreak, neverMissTwice);

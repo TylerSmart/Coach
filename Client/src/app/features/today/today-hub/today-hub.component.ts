@@ -10,15 +10,18 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { RouterLink } from '@angular/router';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toDateOnly } from '../../../core/api/iso-date';
 import {
   ConflictResolutionAction,
   ConsistencyHeatmapDto,
   DayScheduleDto,
+  ExternalCalendarEventDto,
   GoalDto,
   GoalMilestoneDto,
   HabitDto,
+  HabitLogDto,
   HabitLogStatus,
   LifeAreaDto,
   RoutineStackDto,
@@ -27,11 +30,13 @@ import {
   TodayMilestoneItemDto,
   TodayPlanDto,
   TodayRoutineGroupDto,
+  UserCoachPreferencesDto,
 } from '../../../core/models/coach.models';
 import {
   AnalyticsService,
   parseAnalyticsScope,
 } from '../../../core/services/analytics/analytics.service';
+import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
@@ -54,6 +59,7 @@ import {
 import { AnytimeHabitRowComponent } from '../anytime-habit-row/anytime-habit-row.component';
 import { FocusTimerDialogComponent } from '../focus-timer-dialog/focus-timer-dialog.component';
 import { HabitCheckInCardComponent } from '../habit-check-in-card/habit-check-in-card.component';
+import { OnboardingSetupCardComponent } from '../onboarding-setup-card/onboarding-setup-card.component';
 import { RoutineRunnerDialogComponent } from '../routine-runner-dialog/routine-runner-dialog.component';
 import {
   SlipLogDialogComponent,
@@ -61,6 +67,24 @@ import {
 } from '../slip-log-dialog/slip-log-dialog.component';
 import { SosRescueDialogComponent } from '../sos-rescue-dialog/sos-rescue-dialog.component';
 import { TodayGoalsCardComponent } from '../today-goals-card/today-goals-card.component';
+
+export type TodayTimelineEntry =
+  | {
+      key: string;
+      kind: 'block';
+      sortMs: number;
+      isAllDay: boolean;
+      isNow: boolean;
+      block: ScheduledBlockDto;
+    }
+  | {
+      key: string;
+      kind: 'external';
+      sortMs: number;
+      isAllDay: boolean;
+      isNow: boolean;
+      event: ExternalCalendarEventDto;
+    };
 
 @Component({
   selector: 'app-today-hub',
@@ -74,9 +98,11 @@ import { TodayGoalsCardComponent } from '../today-goals-card/today-goals-card.co
     MatIconModule,
     MatProgressSpinnerModule,
     MatSelectModule,
+    MatTooltipModule,
     ConsistencyHeatmapComponent,
     HabitCheckInCardComponent,
     AnytimeHabitRowComponent,
+    OnboardingSetupCardComponent,
     TodayGoalsCardComponent,
   ],
   templateUrl: './today-hub.component.html',
@@ -85,6 +111,7 @@ import { TodayGoalsCardComponent } from '../today-goals-card/today-goals-card.co
 export class TodayHubComponent implements OnInit {
   private readonly todayService = inject(TodayService);
   private readonly analyticsService = inject(AnalyticsService);
+  private readonly preferencesService = inject(CoachPreferencesService);
   private readonly habitsService = inject(HabitsService);
   private readonly goalsService = inject(GoalsService);
   private readonly lifeAreasService = inject(LifeAreasService);
@@ -92,6 +119,7 @@ export class TodayHubComponent implements OnInit {
   private readonly scheduleService = inject(ScheduleService);
   private readonly realtimeService = inject(CoachRealtimeService);
   private readonly sharingService = inject(SharingService, { optional: true });
+  private readonly route = inject(ActivatedRoute);
   protected readonly offlineQueue = inject(OfflineCheckInQueueService);
   protected readonly pendingInvitations = this.sharingService?.pendingInvitations ?? signal([]);
   protected readonly respondingShareId = signal<string | null>(null);
@@ -100,13 +128,20 @@ export class TodayHubComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly plan = signal<TodayPlanDto | null>(null);
+  protected readonly actualTodayIso = signal<string | null>(null);
+  protected readonly userPreferences = signal<UserCoachPreferencesDto | null>(null);
+  protected readonly onboardingDismissed = signal<boolean>(false);
+  protected readonly onboardingInProgress = signal<boolean>(false);
   protected readonly todaySchedule = signal<DayScheduleDto | null>(null);
   protected readonly selectedDate = signal<string | undefined>(undefined);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly loadError = signal<string | null>(null);
   protected readonly busyHabitIds = signal<Set<string>>(new Set());
   protected readonly busyGoalIds = signal<Set<string>>(new Set());
+  protected readonly completingBlockIds = signal<Set<string>>(new Set());
   protected readonly showUnscheduled = signal<boolean>(false);
+  protected readonly heatmapCollapsed = signal<boolean>(false);
+  protected readonly nowMs = signal<number>(Date.now());
 
   protected readonly goals = signal<GoalDto[]>([]);
   protected readonly habitsForHeatmap = signal<HabitDto[]>([]);
@@ -117,6 +152,95 @@ export class TodayHubComponent implements OnInit {
 
   private lifeAreasCache: LifeAreaDto[] = [];
   private routinesCache: RoutineStackDto[] = [];
+  private readonly recentMutationIds = new Map<string, number>();
+  private readonly pendingIncrements = new Map<
+    string,
+    {
+      habit: HabitDto;
+      delta: number;
+      localDate?: string;
+      snapshot: TodayPlanDto | null;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+
+  protected readonly isViewingDifferentDate = computed<boolean>(() => {
+    const p = this.plan();
+    const actual = this.actualTodayIso();
+    return !!p && !!actual && p.localDate !== actual;
+  });
+
+  protected readonly isViewingPastDate = computed<boolean>(() => {
+    const p = this.plan();
+    const actual = this.actualTodayIso();
+    return !!p && !!actual && p.localDate < actual;
+  });
+
+  protected readonly showOnboarding = computed<boolean>(() => {
+    const prefs = this.userPreferences();
+    const p = this.plan();
+    if (!prefs || !p || prefs.hasCompletedOnboarding || this.onboardingDismissed()) {
+      return false;
+    }
+    if (this.isViewingDifferentDate()) {
+      return false;
+    }
+    const totalHabits =
+      p.routines.reduce((sum, r) => sum + r.habits.length, 0) +
+      p.standaloneHabits.length +
+      (p.anytimeHabits?.length ?? 0) +
+      p.unscheduledActiveHabits.length;
+    return this.onboardingInProgress() || (totalHabits === 0 && (p.activeGoals?.length ?? 0) === 0);
+  });
+
+  protected readonly todayTimelineEntries = computed<TodayTimelineEntry[]>(() => {
+    const sched = this.todaySchedule();
+    if (!sched) {
+      return [];
+    }
+    const now = this.nowMs();
+    const entries: TodayTimelineEntry[] = [];
+
+    for (const block of sched.blocks) {
+      const startMs = Date.parse(block.startUtc);
+      const endMs = Date.parse(block.endUtc);
+      const isNow =
+        block.status !== 'Completed' && block.status !== 'Skipped' && now >= startMs && now < endMs;
+      entries.push({
+        key: `block-${block.id}`,
+        kind: 'block',
+        sortMs: startMs,
+        isAllDay: false,
+        isNow,
+        block,
+      });
+    }
+
+    for (const ev of sched.externalEvents) {
+      if (ev.isCoachOwned) {
+        continue;
+      }
+      const startMs = Date.parse(ev.startUtc);
+      const endMs = Date.parse(ev.endUtc);
+      const isNow = !ev.isAllDay && now >= startMs && now < endMs;
+      entries.push({
+        key: `ext-${ev.id}`,
+        kind: 'external',
+        sortMs: ev.isAllDay ? 0 : startMs,
+        isAllDay: ev.isAllDay,
+        isNow,
+        event: ev,
+      });
+    }
+
+    entries.sort((a, b) => {
+      if (a.isAllDay !== b.isAllDay) {
+        return a.isAllDay ? -1 : 1;
+      }
+      return a.sortMs - b.sortMs;
+    });
+    return entries;
+  });
 
   protected readonly todayHeatmapScopeLabel = computed<string>(() => {
     const scope = this.todayHeatmapScope();
@@ -149,9 +273,38 @@ export class TodayHubComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    const initialDate = this.route.snapshot.queryParamMap.get('date');
+    if (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
+      this.selectedDate.set(initialDate);
+    }
+
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const dateParam = params.get('date');
+      if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && this.selectedDate() !== dateParam) {
+        this.selectedDate.set(dateParam);
+        this.loadToday(false, false);
+      }
+    });
+
+    this.loadPreferences();
     this.loadToday(true, false);
     this.loadPickerCaches();
     this.loadTodayHeatmap(true);
+
+    const nowTicker =
+      typeof window !== 'undefined'
+        ? window.setInterval(() => this.nowMs.set(Date.now()), 60_000)
+        : null;
+
+    this.destroyRef.onDestroy(() => {
+      if (nowTicker !== null) {
+        window.clearInterval(nowTicker);
+      }
+      for (const pending of this.pendingIncrements.values()) {
+        clearTimeout(pending.timer);
+      }
+      this.pendingIncrements.clear();
+    });
 
     this.todayService.todayRefresh$
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -167,9 +320,16 @@ export class TodayHubComponent implements OnInit {
       this.loadPickerCaches();
     });
 
-    this.realtimeService.events$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+    this.realtimeService.events$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((ev) => {
+      const payload = ev.payload as { clientMutationId?: string | null } | null;
+      const mutId = payload?.clientMutationId;
+      if (mutId && this.consumeRecentMutationId(mutId)) {
+        return;
+      }
       this.loadToday(false);
-      this.loadPickerCaches();
+      if (ev.eventType !== 'habit.logged') {
+        this.loadPickerCaches();
+      }
       this.sharingService?.refreshPendingInvitationsSafe?.();
     });
 
@@ -190,8 +350,17 @@ export class TodayHubComponent implements OnInit {
     }
     this.loadError.set(null);
 
-    this.todayService.getTodayPlan(this.selectedDate()).subscribe({
+    const requestedDate = this.selectedDate();
+    this.todayService.getTodayPlan(requestedDate).subscribe({
       next: (dto) => {
+        if (!requestedDate) {
+          this.actualTodayIso.set(dto.localDate);
+        } else if (!this.actualTodayIso()) {
+          this.todayService.getTodayPlan(undefined).subscribe({
+            next: (todayDto) => this.actualTodayIso.set(todayDto.localDate),
+            error: () => this.actualTodayIso.set(toDateOnly(new Date())),
+          });
+        }
         this.plan.set(dto);
         this.isLoading.set(false);
         this.loadTodaySchedule(dto.localDate);
@@ -204,6 +373,40 @@ export class TodayHubComponent implements OnInit {
         this.loadError.set(err?.error?.detail || 'Could not load today’s coaching plan.');
       },
     });
+  }
+
+  private loadPreferences(): void {
+    this.preferencesService.getPreferences().subscribe({
+      next: (prefs) => this.userPreferences.set(prefs),
+      error: () => undefined,
+    });
+  }
+
+  protected onOnboardingCompleted(): void {
+    this.onboardingInProgress.set(false);
+    this.onboardingDismissed.set(true);
+    this.loadPreferences();
+    this.loadToday(false);
+    this.loadPickerCaches();
+    this.loadTodayHeatmap(false);
+  }
+
+  protected onOnboardingHabitsCreated(): void {
+    this.onboardingInProgress.set(true);
+    this.loadToday(false);
+    this.loadPickerCaches();
+    this.loadTodayHeatmap(false);
+  }
+
+  protected onHeatmapDateSelected(localDate: string): void {
+    if (!localDate) {
+      return;
+    }
+    this.selectedDate.set(localDate);
+    this.loadToday(false, false);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 
   protected loadTodayHeatmap(showSpinner = false): void {
@@ -265,8 +468,14 @@ export class TodayHubComponent implements OnInit {
 
   protected onLogStatus(event: { habit: HabitDto; status: HabitLogStatus }): void {
     const targetDate = this.plan()?.localDate;
-    this.setHabitBusy(event.habit.id, true);
-    const mutationId = `mut_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const snapshot = this.plan();
+    const mutationId = this.createMutationId();
+    this.applyOptimisticHabitLog(
+      event.habit,
+      event.status,
+      event.status === 'Full' ? (event.habit.targetValue ?? null) : null,
+      mutationId,
+    );
 
     this.habitsService
       .recordLog(event.habit.id, {
@@ -276,11 +485,9 @@ export class TodayHubComponent implements OnInit {
       })
       .subscribe({
         next: () => {
-          this.setHabitBusy(event.habit.id, false);
           this.loadToday(false);
         },
         error: async (err) => {
-          this.setHabitBusy(event.habit.id, false);
           if (
             err?.status === 0 ||
             (typeof navigator !== 'undefined' && navigator.onLine === false)
@@ -294,6 +501,9 @@ export class TodayHubComponent implements OnInit {
               duration: 3000,
             });
           } else {
+            if (snapshot) {
+              this.plan.set(snapshot);
+            }
             this.snackBar.open(err?.error?.detail || 'Failed to log habit.', 'Close', {
               duration: 3000,
             });
@@ -303,20 +513,97 @@ export class TodayHubComponent implements OnInit {
   }
 
   protected onIncrementValue(event: { habit: HabitDto; delta: number }): void {
+    const habit = event.habit;
     const targetDate = this.plan()?.localDate;
-    this.setHabitBusy(event.habit.id, true);
+    const currentValue = habit.adherence.todayLog?.loggedValue ?? 0;
+    const nextValue = Math.max(0, currentValue + event.delta);
+    const nextStatus: HabitLogStatus =
+      habit.targetValue && habit.targetValue > 0 && nextValue >= habit.targetValue
+        ? 'Full'
+        : 'InProgress';
+
+    const existing = this.pendingIncrements.get(habit.id);
+    const snapshot = existing?.snapshot ?? this.plan();
+    if (existing) {
+      clearTimeout(existing.timer);
+    }
+
+    this.applyOptimisticHabitLog(habit, nextStatus, nextValue, null);
+
+    const accumulatedDelta = (existing?.delta ?? 0) + event.delta;
+    const timer = setTimeout(() => {
+      const pending = this.pendingIncrements.get(habit.id);
+      if (!pending) {
+        return;
+      }
+      this.pendingIncrements.delete(habit.id);
+      if (pending.delta === 0) {
+        if (pending.snapshot) {
+          this.plan.set(pending.snapshot);
+        }
+        return;
+      }
+      const mutationId = this.createMutationId();
+      this.habitsService
+        .recordLog(habit.id, {
+          localDate: pending.localDate,
+          incrementBy: pending.delta,
+          clientMutationId: mutationId,
+        })
+        .subscribe({
+          next: () => {
+            this.loadToday(false);
+          },
+          error: () => {
+            if (pending.snapshot) {
+              this.plan.set(pending.snapshot);
+            }
+            this.snackBar.open('Could not update value.', 'Close', { duration: 3000 });
+          },
+        });
+    }, 350);
+
+    this.pendingIncrements.set(habit.id, {
+      habit,
+      delta: accumulatedDelta,
+      localDate: targetDate,
+      snapshot,
+      timer,
+    });
+  }
+
+  protected onSetLoggedValue(event: { habit: HabitDto; value: number }): void {
+    const targetDate = this.plan()?.localDate;
+    const snapshot = this.plan();
+    const pending = this.pendingIncrements.get(event.habit.id);
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.pendingIncrements.delete(event.habit.id);
+    }
+
+    const clamped = Math.max(0, event.value);
+    const nextStatus: HabitLogStatus =
+      event.habit.targetValue && event.habit.targetValue > 0 && clamped >= event.habit.targetValue
+        ? 'Full'
+        : 'InProgress';
+    const mutationId = this.createMutationId();
+    this.applyOptimisticHabitLog(event.habit, nextStatus, clamped, mutationId);
+
     this.habitsService
       .recordLog(event.habit.id, {
         localDate: targetDate,
-        incrementBy: event.delta,
+        loggedValue: clamped,
+        status: nextStatus,
+        clientMutationId: mutationId,
       })
       .subscribe({
         next: () => {
-          this.setHabitBusy(event.habit.id, false);
           this.loadToday(false);
         },
         error: () => {
-          this.setHabitBusy(event.habit.id, false);
+          if (snapshot) {
+            this.plan.set(snapshot);
+          }
           this.snackBar.open('Could not update value.', 'Close', { duration: 3000 });
         },
       });
@@ -327,14 +614,22 @@ export class TodayHubComponent implements OnInit {
     if (!targetDate) {
       return;
     }
-    this.setHabitBusy(habit.id, true);
+    const pending = this.pendingIncrements.get(habit.id);
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.pendingIncrements.delete(habit.id);
+    }
+    const snapshot = this.plan();
+    this.applyOptimisticHabitClear(habit);
+
     this.habitsService.deleteLog(habit.id, targetDate).subscribe({
       next: () => {
-        this.setHabitBusy(habit.id, false);
         this.loadToday(false);
       },
       error: () => {
-        this.setHabitBusy(habit.id, false);
+        if (snapshot) {
+          this.plan.set(snapshot);
+        }
         this.snackBar.open('Could not clear log.', 'Close', { duration: 3000 });
       },
     });
@@ -366,11 +661,55 @@ export class TodayHubComponent implements OnInit {
     });
   }
 
-  protected openFocusTimer(habit?: HabitDto): void {
+  protected openFocusTimer(
+    habit?: HabitDto,
+    titleOverride?: string,
+    defaultMinutes?: number,
+  ): void {
     this.dialog.open(FocusTimerDialogComponent, {
       width: '440px',
       maxWidth: '95vw',
-      data: habit ? { habit } : null,
+      data: {
+        habit: habit ?? null,
+        title: titleOverride ?? habit?.title,
+        defaultMinutes: defaultMinutes ?? habit?.estimatedMinutes,
+        localDate: this.plan()?.localDate ?? null,
+      },
+    });
+  }
+
+  protected openTimerForTimelineBlock(block: ScheduledBlockDto): void {
+    const matchingHabit = block.habitId
+      ? this.allTodayHabits().find((h) => h.id === block.habitId)
+      : undefined;
+    this.openFocusTimer(matchingHabit, block.title, block.durationMinutes);
+  }
+
+  protected completeTimelineBlock(block: ScheduledBlockDto): void {
+    if (this.completingBlockIds().has(block.id)) {
+      return;
+    }
+    this.completingBlockIds.update((curr) => new Set(curr).add(block.id));
+    this.scheduleService.completeBlock(block.id, {}).subscribe({
+      next: () => {
+        this.completingBlockIds.update((curr) => {
+          const next = new Set(curr);
+          next.delete(block.id);
+          return next;
+        });
+        this.loadTodaySchedule(this.plan()?.localDate);
+        this.loadToday(false);
+        this.scheduleService.notifyScheduleChanged();
+        this.snackBar.open(`Completed "${block.title}".`, 'Close', { duration: 2500 });
+      },
+      error: () => {
+        this.completingBlockIds.update((curr) => {
+          const next = new Set(curr);
+          next.delete(block.id);
+          return next;
+        });
+        this.snackBar.open('Could not complete scheduled block.', 'Close', { duration: 3000 });
+      },
     });
   }
 
@@ -386,7 +725,11 @@ export class TodayHubComponent implements OnInit {
     const ref = this.dialog.open(RoutineRunnerDialogComponent, {
       width: '520px',
       maxWidth: '95vw',
-      data: { routineName: routine.name, habits: routine.habits },
+      data: {
+        routineName: routine.name,
+        habits: routine.habits,
+        localDate: this.plan()?.localDate ?? null,
+      },
     });
     ref.afterClosed().subscribe(() => this.loadToday(false));
   }
@@ -415,8 +758,15 @@ export class TodayHubComponent implements OnInit {
   }
 
   protected onIncrementGoalValue(event: { goal: GoalDto; delta: number }): void {
-    const g = event.goal;
-    const nextValue = Math.max(0, (g.currentValue ?? 0) + event.delta);
+    const nextValue = Math.max(0, (event.goal.currentValue ?? 0) + event.delta);
+    this.persistGoalValue(event.goal, nextValue);
+  }
+
+  protected onSetGoalValue(event: { goal: GoalDto; value: number }): void {
+    this.persistGoalValue(event.goal, Math.max(0, event.value));
+  }
+
+  private persistGoalValue(g: GoalDto, nextValue: number): void {
     this.setGoalBusy(g.id, true);
     this.goalsService
       .updateGoal(g.id, {
@@ -613,6 +963,169 @@ export class TodayHubComponent implements OnInit {
     this.routinesService.getAll().subscribe({
       next: (list) => (this.routinesCache = list),
       error: () => undefined,
+    });
+  }
+
+  private createMutationId(): string {
+    const id = `mut_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const now = Date.now();
+    this.recentMutationIds.set(id, now);
+    for (const [key, ts] of this.recentMutationIds.entries()) {
+      if (now - ts > 15_000) {
+        this.recentMutationIds.delete(key);
+      }
+    }
+    return id;
+  }
+
+  private consumeRecentMutationId(id: string): boolean {
+    if (!this.recentMutationIds.has(id)) {
+      return false;
+    }
+    this.recentMutationIds.delete(id);
+    return true;
+  }
+
+  private applyOptimisticHabitLog(
+    habit: HabitDto,
+    nextStatus: HabitLogStatus,
+    nextValue: number | null,
+    mutationId: string | null,
+  ): void {
+    const p = this.plan();
+    if (!p) {
+      return;
+    }
+    const existing = habit.adherence.todayLog;
+    const optimisticLog: HabitLogDto = {
+      id: existing?.id ?? `opt-${habit.id}`,
+      habitId: habit.id,
+      localDate: p.localDate,
+      status: nextStatus,
+      loggedValue: nextValue,
+      durationSeconds: existing?.durationSeconds ?? null,
+      slipReasonTags: existing?.slipReasonTags ?? [],
+      note: existing?.note ?? null,
+      completedAtUtc: nextStatus === 'InProgress' ? null : new Date().toISOString(),
+      clientMutationId: mutationId,
+      modifiedAt: new Date().toISOString(),
+      loggedByUserId: existing?.loggedByUserId ?? null,
+      loggedByUsername: existing?.loggedByUsername ?? null,
+    };
+    this.patchHabitInPlan(habit.id, optimisticLog);
+  }
+
+  private applyOptimisticHabitClear(habit: HabitDto): void {
+    this.patchHabitInPlan(habit.id, null);
+  }
+
+  private patchHabitInPlan(habitId: string, nextLog: HabitLogDto | null): void {
+    this.plan.update((curr) => {
+      if (!curr) {
+        return curr;
+      }
+
+      let prevStatus: HabitLogStatus | null = null;
+      let isAnytime = false;
+      let isScheduled = false;
+
+      const mapHabit = (h: HabitDto): HabitDto => {
+        if (h.id !== habitId) {
+          return h;
+        }
+        prevStatus = h.adherence.todayLog?.status ?? null;
+        return {
+          ...h,
+          adherence: {
+            ...h.adherence,
+            todayLog: nextLog,
+          },
+        };
+      };
+
+      const neverMissTwiceHabits = curr.neverMissTwiceHabits.map((h) => {
+        if (h.id === habitId) {
+          isScheduled = true;
+        }
+        return mapHabit(h);
+      });
+      const routines = curr.routines.map((r) => {
+        const habits = r.habits.map((h) => {
+          if (h.id === habitId) {
+            isScheduled = true;
+          }
+          return mapHabit(h);
+        });
+        const completedCount = habits.filter(
+          (h) =>
+            h.adherence.todayLog?.status === 'Full' ||
+            h.adherence.todayLog?.status === 'MinimumViable',
+        ).length;
+        return { ...r, habits, completedCount };
+      });
+      const standaloneHabits = curr.standaloneHabits.map((h) => {
+        if (h.id === habitId) {
+          isScheduled = true;
+        }
+        return mapHabit(h);
+      });
+      const anytimeHabits = (curr.anytimeHabits ?? []).map((h) => {
+        if (h.id === habitId) {
+          isAnytime = true;
+        }
+        return mapHabit(h);
+      });
+      const unscheduledActiveHabits = curr.unscheduledActiveHabits.map(mapHabit);
+
+      const nextStatus = nextLog?.status ?? null;
+      const s = { ...curr.summary };
+
+      if (isAnytime) {
+        const wasDone = prevStatus === 'Full' || prevStatus === 'MinimumViable' ? 1 : 0;
+        const isDone = nextStatus === 'Full' || nextStatus === 'MinimumViable' ? 1 : 0;
+        s.completedAnytimeToday = Math.max(0, (s.completedAnytimeToday ?? 0) + (isDone - wasDone));
+      }
+
+      if (isScheduled) {
+        const wasFull = prevStatus === 'Full' ? 1 : 0;
+        const isFull = nextStatus === 'Full' ? 1 : 0;
+        const wasMv = prevStatus === 'MinimumViable' ? 1 : 0;
+        const isMv = nextStatus === 'MinimumViable' ? 1 : 0;
+        const wasSkip = prevStatus === 'PlannedSkip' ? 1 : 0;
+        const isSkip = nextStatus === 'PlannedSkip' ? 1 : 0;
+        const wasSlip = prevStatus === 'Slipped' ? 1 : 0;
+        const isSlip = nextStatus === 'Slipped' ? 1 : 0;
+        const wasResolved =
+          prevStatus === 'Full' ||
+          prevStatus === 'MinimumViable' ||
+          prevStatus === 'PlannedSkip' ||
+          prevStatus === 'Slipped'
+            ? 1
+            : 0;
+        const isResolved =
+          nextStatus === 'Full' ||
+          nextStatus === 'MinimumViable' ||
+          nextStatus === 'PlannedSkip' ||
+          nextStatus === 'Slipped'
+            ? 1
+            : 0;
+
+        s.completedFullToday = Math.max(0, s.completedFullToday + (isFull - wasFull));
+        s.completedMinimumViableToday = Math.max(0, s.completedMinimumViableToday + (isMv - wasMv));
+        s.plannedSkipsToday = Math.max(0, s.plannedSkipsToday + (isSkip - wasSkip));
+        s.slippedToday = Math.max(0, s.slippedToday + (isSlip - wasSlip));
+        s.remainingToday = Math.max(0, s.remainingToday - (isResolved - wasResolved));
+      }
+
+      return {
+        ...curr,
+        summary: s,
+        neverMissTwiceHabits,
+        routines,
+        standaloneHabits,
+        anytimeHabits,
+        unscheduledActiveHabits,
+      };
     });
   }
 

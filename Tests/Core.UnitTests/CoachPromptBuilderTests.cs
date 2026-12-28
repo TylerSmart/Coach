@@ -63,4 +63,21 @@ public sealed class CoachPromptBuilderTests
         );
         Assert.IsTrue(sos.ActionSteps.Any(s => s.Contains("2 pages", StringComparison.Ordinal)));
     }
+
+    [TestMethod]
+    public void BuildFallbackGoalArchitectDraft_ParsesRelativeMonthsDistillsTitleAndSetsSundayReview()
+    {
+        var today = new DateOnly(2026, 6, 1);
+        var draft = CoachPromptBuilder.BuildFallbackGoalArchitectDraft(
+            "I want to build a clean TypeScript CLI tool in 3 months",
+            lifeAreaId: null,
+            localToday: today
+        );
+
+        Assert.AreEqual(today.AddDays(90), draft.SuggestedTargetDate);
+        Assert.IsFalse(draft.GoalTitle.Contains("I want to", StringComparison.OrdinalIgnoreCase));
+        Assert.HasCount(2, draft.Habits);
+        Assert.AreEqual(CoachWeekdayMask.Sunday, draft.Habits[1].WeekdaysMask);
+        Assert.IsTrue(draft.Habits[0].AutoScheduleEnabled);
+    }
 }

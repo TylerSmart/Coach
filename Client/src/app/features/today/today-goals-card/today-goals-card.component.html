@@ -98,6 +98,16 @@
                   >
                     +1
                   </button>
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    class="goal-inc-btn"
+                    [disabled]="busyGoalIds().has(goal.id)"
+                    [attr.data-testid]="'today-goal-custom-btn-' + goal.id"
+                    (click)="toggleCustomEditor(goal)"
+                  >
+                    Set
+                  </button>
                 }
               </div>
             }
@@ -130,6 +140,36 @@
               </button>
             }
           </div>
+
+          @if (editingGoalId() === goal.id) {
+            <form class="goal-custom-form" (ngSubmit)="submitGoalValue(goal)">
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                class="compact-mat-field goal-custom-field"
+              >
+                <mat-label>Total ({{ goal.targetUnit || 'units' }})</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  name="customGoalValue"
+                  [attr.data-testid]="'today-goal-custom-input-' + goal.id"
+                  [(ngModel)]="customGoalValue"
+                />
+              </mat-form-field>
+              <button
+                type="submit"
+                mat-flat-button
+                color="primary"
+                class="goal-inc-btn"
+                [attr.data-testid]="'today-goal-custom-save-' + goal.id"
+              >
+                Save
+              </button>
+            </form>
+          }
 
           @if (isExpanded(goal.id) && goal.milestones.length > 0) {
             <div class="goal-milestones-drawer">

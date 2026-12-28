@@ -2,7 +2,10 @@
   <div class="prefs-header">
     <div>
       <h3>Alert Preferences &amp; Quiet Hours</h3>
-      <p>Choose which {{ appName }} events notify you and configure quiet hours for Web Push.</p>
+      <p>
+        Choose which {{ appName }} events notify you and configure local quiet hours for Web Push
+        and Coach nudges.
+      </p>
     </div>
   </div>
 
@@ -46,27 +49,54 @@
         </mat-form-field>
 
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Quiet Start (UTC)</mat-label>
-          <mat-select formControlName="quietHoursStartUtc">
-            <mat-option [value]="null">Off</mat-option>
-            @for (hour of utcHours; track hour) {
-              <mat-option [value]="hour">{{ hour.toString().padStart(2, '0') }}:00</mat-option>
-            }
-          </mat-select>
+          <mat-label>Quiet start (local)</mat-label>
+          <input
+            matInput
+            [matTimepicker]="quietStartPicker"
+            formControlName="quietHoursStartLocal"
+            data-testid="pref-quiet-start-input"
+            placeholder="Off"
+          />
+          <mat-timepicker-toggle matIconSuffix [for]="quietStartPicker" />
+          <mat-timepicker #quietStartPicker />
         </mat-form-field>
 
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Quiet End (UTC)</mat-label>
-          <mat-select formControlName="quietHoursEndUtc">
-            <mat-option [value]="null">Off</mat-option>
-            @for (hour of utcHours; track hour) {
-              <mat-option [value]="hour">{{ hour.toString().padStart(2, '0') }}:00</mat-option>
-            }
-          </mat-select>
+          <mat-label>Quiet end (local)</mat-label>
+          <input
+            matInput
+            [matTimepicker]="quietEndPicker"
+            formControlName="quietHoursEndLocal"
+            data-testid="pref-quiet-end-input"
+            placeholder="Off"
+          />
+          <mat-timepicker-toggle matIconSuffix [for]="quietEndPicker" />
+          <mat-timepicker #quietEndPicker />
         </mat-form-field>
       </div>
 
       <div class="prefs-actions">
+        <div class="prefs-links">
+          <button
+            mat-button
+            type="button"
+            data-testid="pref-coach-settings-link"
+            (click)="openCoachSettings()"
+          >
+            <mat-icon>tune</mat-icon>
+            <span>Coach Preferences</span>
+          </button>
+          @if (form.value.quietHoursStartLocal || form.value.quietHoursEndLocal) {
+            <button
+              mat-button
+              type="button"
+              data-testid="pref-clear-quiet-hours-btn"
+              (click)="clearQuietHours()"
+            >
+              Clear quiet hours
+            </button>
+          }
+        </div>
         <button
           mat-flat-button
           color="primary"

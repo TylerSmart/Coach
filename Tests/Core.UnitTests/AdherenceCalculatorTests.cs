@@ -253,4 +253,43 @@ public sealed class AdherenceCalculatorTests
         Assert.IsFalse(stepDown.IsStepUp);
         Assert.AreEqual(15m, stepDown.ProposedTarget);
     }
+
+    [TestMethod]
+    public void EvaluateHabit_QuantitativeInProgressOnTodayRemainsUnpenalized_AndMissedOncePast()
+    {
+        var start = Today.AddDays(-2);
+        var spec = new HabitScheduleSpec(
+            Guid.NewGuid(),
+            HabitKind.Quantitative,
+            HabitCadenceType.Daily,
+            null,
+            null,
+            null,
+            start,
+            TargetValue: 64m,
+            null,
+            false
+        );
+
+        var logs = new List<HabitLogPoint>
+        {
+            new(Today.AddDays(-2), HabitLogStatus.Full, 64m),
+            new(Today, HabitLogStatus.InProgress, 16m),
+        };
+
+        var snapWithTodayInProgress = AdherenceCalculator.EvaluateHabit(spec, logs, [], Today);
+        // Day -2 is Full, Day -1 is unlogged Missed, Today is InProgress (unpenalized remaining today -> 1/2 past days)
+        Assert.AreEqual(50.0, snapWithTodayInProgress.Rolling30DayConsistency);
+        Assert.AreEqual(0, snapWithTodayInProgress.CurrentStreak);
+
+        // Once tomorrow arrives, yesterday's partial InProgress without reaching target counts as Missed
+        var pastOnlyLogs = new List<HabitLogPoint>
+        {
+            new(Today.AddDays(-2), HabitLogStatus.Full, 64m),
+            new(Today.AddDays(-1), HabitLogStatus.InProgress, 16m),
+        };
+        var snapNextDay = AdherenceCalculator.EvaluateHabit(spec, pastOnlyLogs, [], Today);
+        Assert.AreEqual(50.0, snapNextDay.Rolling30DayConsistency);
+        Assert.IsTrue(snapNextDay.IsNeverMissTwiceActive);
+    }
 }

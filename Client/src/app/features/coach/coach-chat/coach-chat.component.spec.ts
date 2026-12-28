@@ -45,4 +45,21 @@ describe('CoachChatComponent', () => {
   it('creates and starts new conversation', () => {
     expect(component).toBeTruthy();
   });
+
+  it('renders starter prompt chips when a thread has no messages', () => {
+    component['conversations'].set([
+      {
+        id: 'c-1',
+        title: 'Session',
+        createdAt: '2026-12-22T00:00:00Z',
+        modifiedAt: '2026-12-22T00:00:00Z',
+        messageCount: 0,
+      },
+    ]);
+    component['activeConversationId'].set('c-1');
+    fixture.detectChanges();
+
+    const chips = fixture.nativeElement.querySelectorAll('[data-testid="chat-starter-chip"]');
+    expect(chips.length).toBeGreaterThanOrEqual(3);
+  });
 });

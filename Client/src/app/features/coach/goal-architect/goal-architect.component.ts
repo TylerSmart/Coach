@@ -10,21 +10,19 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
 import { forkJoin, of, switchMap } from 'rxjs';
 import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
 import { fromDateOnly, toDateOnly, toDateOnlyOrNull } from '../../../core/api/iso-date';
-import {
-  GoalArchitectDraftDto,
-  HabitCadenceType,
-  HabitKind,
-  LifeAreaDto,
-} from '../../../core/models/coach.models';
+import { GoalArchitectDraftDto, HabitKind, LifeAreaDto } from '../../../core/models/coach.models';
 import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { LifeAreasService } from '../../../core/services/life-areas/life-areas.service';
+import { HabitRecurrenceValue } from '../../../core/utils/recurrence-presets';
+import { RecurrencePickerComponent } from '../../../shared/components/recurrence-picker/recurrence-picker.component';
 
 interface EditableMilestone {
   included: boolean;
@@ -36,13 +34,13 @@ interface EditableHabit {
   included: boolean;
   title: string;
   kind: HabitKind;
-  cadenceType: HabitCadenceType;
-  timesPerWeekTarget: number | null;
+  recurrence: HabitRecurrenceValue;
   minimumViableTitle: string;
   cueText: string;
   ifThenPlan: string;
   whyStatement: string;
   estimatedMinutes: number;
+  autoScheduleEnabled: boolean;
 }
 
 @Component({
@@ -60,6 +58,8 @@ interface EditableHabit {
     MatInputModule,
     MatProgressSpinnerModule,
     MatSelectModule,
+    MatSlideToggleModule,
+    RecurrencePickerComponent,
   ],
   providers: [provideCoachDateAdapter()],
   templateUrl: './goal-architect.component.html',
@@ -82,6 +82,7 @@ export class GoalArchitectComponent implements OnInit {
 
   protected promptText = '';
   protected selectedLifeAreaId: string | null = null;
+  protected readonly todayAnchor = new Date();
 
   // Editable review-before-save draft state
   protected draftGoalTitle = '';
@@ -187,16 +188,23 @@ export class GoalArchitectComponent implements OnInit {
                 goalId: createdGoal.id,
                 lifeAreaId: this.selectedLifeAreaId,
                 kind: h.kind,
-                cadenceType: h.cadenceType,
-                weekdaysMask: 127,
-                timesPerWeekTarget:
-                  h.cadenceType === 'TimesPerWeek' ? (h.timesPerWeekTarget ?? 3) : null,
+                cadenceType: h.recurrence.cadenceType,
+                weekdaysMask: h.recurrence.weekdaysMask,
+                timesPerWeekTarget: h.recurrence.timesPerWeekTarget,
+                everyNDaysInterval: h.recurrence.everyNDaysInterval,
+                recurrenceInterval: h.recurrence.recurrenceInterval,
+                recurrenceDayOfMonth: h.recurrence.recurrenceDayOfMonth,
+                recurrenceMonthOfYear: h.recurrence.recurrenceMonthOfYear,
+                recurrenceMonthlyPattern: h.recurrence.recurrenceMonthlyPattern,
+                recurrenceMonthlyOrdinal: h.recurrence.recurrenceMonthlyOrdinal,
+                recurrenceMonthlyDayType: h.recurrence.recurrenceMonthlyDayType,
                 startDate: toDateOnly(new Date()),
                 minimumViableTitle: h.minimumViableTitle.trim() || null,
                 cueText: h.cueText.trim() || null,
                 ifThenPlan: h.ifThenPlan.trim() || null,
                 whyStatement: h.whyStatement.trim() || null,
                 estimatedMinutes: h.estimatedMinutes || 20,
+                autoScheduleEnabled: h.autoScheduleEnabled,
               }),
             );
 
@@ -240,13 +248,24 @@ export class GoalArchitectComponent implements OnInit {
       included: true,
       title: h.title,
       kind: h.kind,
-      cadenceType: h.cadenceType,
-      timesPerWeekTarget: h.timesPerWeekTarget,
+      recurrence: {
+        cadenceType: h.cadenceType,
+        weekdaysMask: h.weekdaysMask ?? (h.cadenceType === 'SpecificWeekdays' ? 31 : 127),
+        timesPerWeekTarget: h.timesPerWeekTarget,
+        everyNDaysInterval: h.everyNDaysInterval ?? null,
+        recurrenceInterval: h.recurrenceInterval ?? null,
+        recurrenceDayOfMonth: h.recurrenceDayOfMonth ?? null,
+        recurrenceMonthOfYear: h.recurrenceMonthOfYear ?? null,
+        recurrenceMonthlyPattern: h.recurrenceMonthlyPattern ?? null,
+        recurrenceMonthlyOrdinal: h.recurrenceMonthlyOrdinal ?? null,
+        recurrenceMonthlyDayType: h.recurrenceMonthlyDayType ?? null,
+      },
       minimumViableTitle: h.minimumViableTitle ?? '',
       cueText: h.cueText ?? '',
       ifThenPlan: h.ifThenPlan ?? '',
       whyStatement: h.whyStatement ?? '',
       estimatedMinutes: h.estimatedMinutes || 20,
+      autoScheduleEnabled: h.autoScheduleEnabled ?? false,
     }));
     this.hasDraft.set(true);
   }

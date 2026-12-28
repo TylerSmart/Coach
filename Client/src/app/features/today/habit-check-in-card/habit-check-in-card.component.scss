@@ -33,6 +33,10 @@
     );
   }
 
+  &.is-in-progress {
+    border-color: color-mix(in srgb, var(--app-chart-1) 50%, var(--mat-sys-outline-variant));
+  }
+
   &.is-slip {
     border-color: color-mix(in srgb, var(--mat-sys-error) 50%, var(--mat-sys-outline-variant));
   }
@@ -115,6 +119,11 @@
     color: var(--mat-sys-on-tertiary-container);
   }
 
+  &.status-in-progress {
+    background: var(--mat-sys-secondary-container);
+    color: var(--mat-sys-on-secondary-container);
+  }
+
   &.status-skip {
     background: var(--mat-sys-secondary-container);
     color: var(--mat-sys-on-secondary-container);
@@ -185,13 +194,19 @@
 
 .quant-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  padding: 0.4rem 0.65rem;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.45rem 0.65rem;
   border-radius: 0.6rem;
   background: var(--mat-sys-surface-container);
+
+  .quant-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
 
   .quant-progress {
     font-size: 0.84rem;
@@ -201,7 +216,19 @@
 
   .quant-steppers {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.35rem;
+  }
+
+  .quant-custom-form {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .quant-custom-field {
+    flex: 1 1 130px;
   }
 }
 

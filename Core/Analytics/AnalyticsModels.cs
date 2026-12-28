@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using App.Core.Ai;
 using App.Core.Coach;
 
@@ -84,6 +85,20 @@ public sealed record RampUpEvaluationResultDto(
     IReadOnlyList<CoachProposalDto> Proposals
 );
 
+public sealed record CoachArchiveImportRequest([Required] string ArchiveJson);
+
+public sealed record CoachImportResultDto(
+    int LifeAreasImported,
+    int GoalsImported,
+    int MilestonesImported,
+    int RoutineStacksImported,
+    int HabitsImported,
+    int HabitLogsImported,
+    int VacationPassesImported,
+    int SkippedDuplicates,
+    IReadOnlyList<string> Warnings
+);
+
 public interface IAnalyticsService
 {
     Task<HabitAnalyticsOverviewDto> GetOverviewAsync(
@@ -117,4 +132,10 @@ public interface IAnalyticsService
     Task<string> ExportJsonAsync(Guid userId, CancellationToken cancellationToken = default);
 
     Task<string> ExportCsvAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    Task<CoachImportResultDto> ImportJsonAsync(
+        Guid userId,
+        string archiveJson,
+        CancellationToken cancellationToken = default
+    );
 }

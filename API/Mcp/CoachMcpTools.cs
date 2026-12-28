@@ -559,6 +559,34 @@ public sealed class CoachMcpTools(
         );
 
     [McpServerTool(
+        Name = "get_schedule",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
+    [Description(
+        "Get the user's Coach schedule, including external read-only Google/ICS calendar events, scheduled Coach blocks, conflicts, and unplaced items."
+    )]
+    public Task<CallToolResult> GetScheduleAsync(
+        [Description("Optional start date yyyy-MM-dd (defaults to user's today)")]
+            string? startDate = null,
+        [Description("Number of days to retrieve (1-7, default 1)")] int days = 1,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await scheduleService.GetScheduleAsync(
+                    CurrentUserId,
+                    ParseOptionalDate(startDate, nameof(startDate)),
+                    days,
+                    cancellationToken
+                )
+        );
+
+    [McpServerTool(
         Name = "propose_daily_schedule",
         ReadOnly = false,
         Destructive = false,
@@ -590,6 +618,56 @@ public sealed class CoachMcpTools(
                     ),
                     cancellationToken
                 )
+        );
+
+    [McpServerTool(
+        Name = "confirm_schedule_blocks",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
+    [Description(
+        "Confirm proposed schedule blocks (optionally syncing them to the dedicated Coach Google Calendar)."
+    )]
+    public Task<CallToolResult> ConfirmScheduleBlocksAsync(
+        [Description(
+            "Optional list of specific scheduled block IDs to confirm (omit/null to confirm all Proposed blocks)"
+        )]
+            IReadOnlyList<Guid>? blockIds = null,
+        [Description("Whether to sync confirmed blocks to Google Calendar (default true)")]
+            bool syncToGoogleCalendar = true,
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await scheduleService.ConfirmBlocksAsync(
+                    CurrentUserId,
+                    new ConfirmScheduleBlocksRequest(blockIds, syncToGoogleCalendar),
+                    cancellationToken
+                )
+        );
+
+    [McpServerTool(
+        Name = "generate_weekly_brief",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
+    [Description(
+        "Generate or queue a new Weekly Coaching Brief summarizing the past 7 days of consistency, friction tags, and 1-click proposals."
+    )]
+    public Task<CallToolResult> GenerateWeeklyBriefAsync(
+        ClaimsPrincipal? user = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(
+            user,
+            async () =>
+                await coachAiService.EnqueueWeeklyBriefAsync(CurrentUserId, cancellationToken)
         );
 
     [McpServerTool(

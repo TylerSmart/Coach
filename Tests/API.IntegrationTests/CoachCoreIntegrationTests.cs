@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using App.Core.Authentication;
 using App.Core.Coach;
+using App.Core.Notifications;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace App.API.IntegrationTests;
@@ -504,5 +505,92 @@ public sealed class CoachCoreIntegrationTests
         // Check Today plan on June 21 (21st -> Pay Rent scheduled)
         var jun21 = await _client.GetFromJsonAsync<TodayPlanDto>("/api/today?date=2026-06-21");
         Assert.IsTrue(jun21!.StandaloneHabits.Any(h => h.Id == monthly21.Id));
+    }
+
+    [TestMethod]
+    public async Task QuantitativeHabit_PartialProgressReturnsInProgress_AndDecrementClampsAtZero()
+    {
+        await RegisterAndAuthenticateAsync(_client, "quant@example.com", "quantuser");
+
+        var habitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(
+                Title: "Drink Water",
+                Kind: HabitKind.Quantitative,
+                CadenceType: HabitCadenceType.Daily,
+                TargetValue: 64m,
+                TargetUnit: "oz"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, habitResp.StatusCode);
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var localDate = new DateOnly(2026, 12, 20);
+        // Partial +8 -> InProgress (not Full!)
+        var partialResp = await _client.PostAsJsonAsync(
+            $"/api/habits/{habit.Id}/logs",
+            new RecordHabitLogRequest(LocalDate: localDate, IncrementBy: 8m)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, partialResp.StatusCode);
+        var partialLog = (await partialResp.Content.ReadFromJsonAsync<HabitLogDto>())!;
+        Assert.AreEqual(HabitLogStatus.InProgress, partialLog.Status);
+        Assert.AreEqual(8m, partialLog.LoggedValue);
+        Assert.IsNull(partialLog.CompletedAtUtc);
+
+        // Decrement by -20 -> clamps at 0
+        var decResp = await _client.PostAsJsonAsync(
+            $"/api/habits/{habit.Id}/logs",
+            new RecordHabitLogRequest(LocalDate: localDate, IncrementBy: -20m)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, decResp.StatusCode);
+        var decLog = (await decResp.Content.ReadFromJsonAsync<HabitLogDto>())!;
+        Assert.AreEqual(0m, decLog.LoggedValue);
+        Assert.AreEqual(HabitLogStatus.InProgress, decLog.Status);
+
+        // Today plan treats InProgress as remaining (0 completed full)
+        var plan = (
+            await _client.GetFromJsonAsync<TodayPlanDto>($"/api/today?date={localDate:yyyy-MM-dd}")
+        )!;
+        Assert.AreEqual(0, plan.Summary.CompletedFullToday);
+        Assert.AreEqual(1, plan.Summary.RemainingToday);
+
+        // Reach target 64 -> Full
+        var fullResp = await _client.PostAsJsonAsync(
+            $"/api/habits/{habit.Id}/logs",
+            new RecordHabitLogRequest(LocalDate: localDate, IncrementBy: 64m)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, fullResp.StatusCode);
+        var fullLog = (await fullResp.Content.ReadFromJsonAsync<HabitLogDto>())!;
+        Assert.AreEqual(HabitLogStatus.Full, fullLog.Status);
+        Assert.IsNotNull(fullLog.CompletedAtUtc);
+    }
+
+    [TestMethod]
+    public async Task RegisterWithClientTimeZoneHeader_BootstrapsPreferencesAndWelcomeNotification()
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/auth/register")
+        {
+            Content = JsonContent.Create(
+                new RegisterRequest("tzboot@example.com", "tzbootuser", "Password123!")
+            ),
+        };
+        req.Headers.Add("X-Coach-TimeZone", "America/New_York");
+
+        var resp = await _client.SendAsync(req);
+        Assert.AreEqual(HttpStatusCode.OK, resp.StatusCode);
+        var auth = (await resp.Content.ReadFromJsonAsync<AuthResponse>())!;
+
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            auth.Token
+        );
+
+        var prefs = await _client.GetFromJsonAsync<UserCoachPreferencesDto>("/api/preferences");
+        Assert.IsNotNull(prefs);
+        Assert.AreEqual("America/New_York", prefs.TimeZoneId);
+
+        var feed = await _client.GetFromJsonAsync<NotificationFeedDto>("/api/notifications");
+        Assert.IsNotNull(feed);
+        Assert.IsTrue(feed.Items.Any(n => n.ActionUrl == "/today"));
     }
 }

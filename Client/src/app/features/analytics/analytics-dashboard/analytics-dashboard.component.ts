@@ -7,6 +7,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { Router } from '@angular/router';
 import { toDateOnly } from '../../../core/api/iso-date';
 import {
   CoachProposalDto,
@@ -45,6 +46,7 @@ export class AnalyticsDashboardComponent implements OnInit {
   private readonly habitsService = inject(HabitsService);
   private readonly goalsService = inject(GoalsService);
   private readonly coachAiService = inject(CoachAiService);
+  private readonly router = inject(Router);
   private readonly snackBar = inject(MatSnackBar);
 
   protected readonly overview = signal<HabitAnalyticsOverviewDto | null>(null);
@@ -53,6 +55,7 @@ export class AnalyticsDashboardComponent implements OnInit {
   protected readonly selectedScope = signal<string>('all');
   protected readonly selectedDays = signal<30 | 90 | 365>(90);
   protected readonly rampProposals = signal<CoachProposalDto[]>([]);
+  protected readonly rampEvaluationMessage = signal<string | null>(null);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly isWorking = signal<boolean>(false);
 
@@ -101,22 +104,29 @@ export class AnalyticsDashboardComponent implements OnInit {
     this.loadOverview();
   }
 
+  protected onHeatmapDateSelected(localDate: string): void {
+    if (!localDate) {
+      return;
+    }
+    void this.router.navigate(['/today'], { queryParams: { date: localDate } });
+  }
+
   protected checkRampUps(): void {
     this.isWorking.set(true);
     this.analyticsService.evaluateRampUps().subscribe({
       next: (res) => {
         this.isWorking.set(false);
         this.rampProposals.set(res.proposals);
-        this.snackBar.open(
+        const msg =
           res.proposalsCreated > 0
             ? `Generated ${res.proposalsCreated} progressive ramp-up proposal(s) for review.`
-            : 'No ramp-up adjustments triggered right now.',
-          'Close',
-          { duration: 3200 },
-        );
+            : 'No ramp-up adjustments triggered right now — keep logging ramp-enabled habits.';
+        this.rampEvaluationMessage.set(msg);
+        this.snackBar.open(msg, 'Close', { duration: 3500 });
       },
       error: () => {
         this.isWorking.set(false);
+        this.snackBar.open('Could not evaluate ramp-ups right now.', 'Close', { duration: 3000 });
       },
     });
   }
@@ -150,6 +160,62 @@ export class AnalyticsDashboardComponent implements OnInit {
       next: (blob) => this.saveBlob(blob, `coach-logs-${toDateOnly(new Date())}.csv`),
       error: () => this.snackBar.open('Could not export CSV.', 'Close', { duration: 3000 }),
     });
+  }
+
+  protected onImportFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (!file) {
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      if (!content.trim()) {
+        this.snackBar.open('Selected file is empty.', 'Close', { duration: 3000 });
+        return;
+      }
+
+      this.isWorking.set(true);
+      this.analyticsService.importJson(content).subscribe({
+        next: (res) => {
+          this.isWorking.set(false);
+          const total =
+            res.lifeAreasImported +
+            res.goalsImported +
+            res.milestonesImported +
+            res.routineStacksImported +
+            res.habitsImported +
+            res.habitLogsImported +
+            res.vacationPassesImported;
+          const summary =
+            total > 0
+              ? `Imported ${res.habitsImported} habit(s), ${res.habitLogsImported} log(s), ${res.goalsImported} goal(s). (${res.skippedDuplicates} duplicate(s) skipped)`
+              : `No new records imported (${res.skippedDuplicates} duplicate(s) skipped).`;
+          this.snackBar.open(summary, 'Close', { duration: 4500 });
+          this.habitsService.getHabits().subscribe({
+            next: (list) => this.habits.set(list),
+            error: () => undefined,
+          });
+          this.goalsService.getGoals().subscribe({
+            next: (list) => this.goals.set(list),
+            error: () => undefined,
+          });
+          this.loadOverview(false);
+        },
+        error: (err) => {
+          this.isWorking.set(false);
+          this.snackBar.open(err?.error?.detail || 'Could not import JSON archive.', 'Close', {
+            duration: 4000,
+          });
+        },
+      });
+    };
+    reader.readAsText(file);
+    if (input) {
+      input.value = '';
+    }
   }
 
   private saveBlob(blob: Blob, fileName: string): void {

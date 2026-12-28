@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using App.Core.Coach;
 
 namespace App.Core.Ai;
@@ -97,23 +99,36 @@ public static class CoachPromptBuilder
     )
     {
         var cleanPrompt = prompt.Trim();
-        var title = cleanPrompt.Length > 80 ? $"{cleanPrompt[..77]}..." : cleanPrompt;
+        var goalTitle = DistillGoalTitle(cleanPrompt);
+        var practiceTitle = DistillPracticeTitle(cleanPrompt);
+        var targetDays = ParseGoalTimeframeDays(cleanPrompt, localToday);
+        var m1Days = Math.Max(7, (int)Math.Round(targetDays * 0.25));
+        var m2Days = Math.Max(m1Days + 7, (int)Math.Round(targetDays * 0.6));
+        if (m2Days >= targetDays)
+        {
+            m2Days = Math.Max(m1Days + 1, targetDays - 5);
+        }
+
         return new GoalArchitectDraftDto(
-            GoalTitle: string.IsNullOrWhiteSpace(title) ? "Consistent Progress Plan" : title,
+            GoalTitle: string.IsNullOrWhiteSpace(goalTitle)
+                ? "Consistent Progress Plan"
+                : goalTitle,
             Description: $"Structured starter plan generated for: {cleanPrompt}",
             WhyStatement: "Protect steady momentum with small, repeatable sessions.",
-            SuggestedTargetDate: localToday.AddDays(60),
+            SuggestedTargetDate: localToday.AddDays(targetDays),
             LifeAreaId: lifeAreaId,
             Milestones:
             [
-                new GoalArchitectDraftMilestoneDto("Baseline week established (3+ reps)", 14),
-                new GoalArchitectDraftMilestoneDto("Midpoint consistency checkpoint", 35),
-                new GoalArchitectDraftMilestoneDto("Target goal milestone review", 60),
+                new GoalArchitectDraftMilestoneDto("Baseline week established (3+ reps)", m1Days),
+                new GoalArchitectDraftMilestoneDto("Midpoint consistency checkpoint", m2Days),
+                new GoalArchitectDraftMilestoneDto("Target goal milestone review", targetDays),
             ],
             Habits:
             [
                 new GoalArchitectDraftHabitDto(
-                    Title: title.Length > 0 ? $"Core Practice: {title}" : "Core Daily Practice",
+                    Title: string.IsNullOrWhiteSpace(practiceTitle)
+                        ? "Core Daily Practice"
+                        : $"Core Practice: {practiceTitle}",
                     Kind: HabitKind.Build,
                     CadenceType: HabitCadenceType.TimesPerWeek,
                     TimesPerWeekTarget: 4,
@@ -123,7 +138,9 @@ public static class CoachPromptBuilder
                     CueText: "After finishing morning routine",
                     IfThenPlan: "If my day gets overloaded, then I will shrink to the 5-minute Minimum Viable rep instead of skipping.",
                     WhyStatement: "Stay connected to the goal without burning out.",
-                    EstimatedMinutes: 25
+                    EstimatedMinutes: 25,
+                    WeekdaysMask: CoachWeekdayMask.AllDays,
+                    AutoScheduleEnabled: true
                 ),
                 new GoalArchitectDraftHabitDto(
                     Title: "Weekly 10-minute progress review",
@@ -136,13 +153,139 @@ public static class CoachPromptBuilder
                     CueText: "Sunday afternoon tea/coffee",
                     IfThenPlan: "If I miss Sunday, then I review first thing Monday morning.",
                     WhyStatement: "Adjust friction before it compounds.",
-                    EstimatedMinutes: 10
+                    EstimatedMinutes: 10,
+                    WeekdaysMask: CoachWeekdayMask.Sunday,
+                    AutoScheduleEnabled: true
                 ),
             ],
             UsedFallback: true,
             Notice: notice
                 ?? "Generated with deterministic Coach scaffolding (review and adjust every item before saving)."
         );
+    }
+
+    public static int ParseGoalTimeframeDays(string prompt, DateOnly localToday)
+    {
+        if (string.IsNullOrWhiteSpace(prompt))
+        {
+            return 60;
+        }
+
+        var relativeMatch = Regex.Match(
+            prompt,
+            @"\b(?:in|within|over)\s+(\d{1,3})\s+(days?|weeks?|months?|years?)\b",
+            RegexOptions.IgnoreCase
+        );
+        if (relativeMatch.Success && int.TryParse(relativeMatch.Groups[1].Value, out var amount))
+        {
+            var unit = relativeMatch.Groups[2].Value.ToLowerInvariant();
+            var rawDays =
+                unit.StartsWith("day", StringComparison.Ordinal) ? amount
+                : unit.StartsWith("week", StringComparison.Ordinal) ? amount * 7
+                : unit.StartsWith("month", StringComparison.Ordinal) ? amount * 30
+                : amount * 365;
+            return Math.Clamp(rawDays, 7, 730);
+        }
+
+        var byMonthMatch = Regex.Match(
+            prompt,
+            @"\bby\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+(\d{1,2}))?\b",
+            RegexOptions.IgnoreCase
+        );
+        if (byMonthMatch.Success)
+        {
+            var month = ParseMonthNumber(byMonthMatch.Groups[1].Value);
+            if (month is >= 1 and <= 12)
+            {
+                var year = localToday.Year;
+                var maxDay = DateTime.DaysInMonth(year, month);
+                var day =
+                    byMonthMatch.Groups[2].Success
+                    && int.TryParse(byMonthMatch.Groups[2].Value, out var parsedDay)
+                        ? Math.Clamp(parsedDay, 1, maxDay)
+                        : Math.Min(15, maxDay);
+                var candidate = new DateOnly(year, month, day);
+                if (candidate <= localToday.AddDays(6))
+                {
+                    var nextYear = year + 1;
+                    var nextMaxDay = DateTime.DaysInMonth(nextYear, month);
+                    candidate = new DateOnly(nextYear, month, Math.Min(day, nextMaxDay));
+                }
+
+                return Math.Clamp(candidate.DayNumber - localToday.DayNumber, 7, 730);
+            }
+        }
+
+        return 60;
+    }
+
+    private static int ParseMonthNumber(string token) =>
+        token.Trim().ToLowerInvariant()[..3] switch
+        {
+            "jan" => 1,
+            "feb" => 2,
+            "mar" => 3,
+            "apr" => 4,
+            "may" => 5,
+            "jun" => 6,
+            "jul" => 7,
+            "aug" => 8,
+            "sep" => 9,
+            "oct" => 10,
+            "nov" => 11,
+            "dec" => 12,
+            _ => 0,
+        };
+
+    private static string DistillGoalTitle(string cleanPrompt)
+    {
+        if (string.IsNullOrWhiteSpace(cleanPrompt))
+        {
+            return string.Empty;
+        }
+
+        var normalized = Regex.Replace(cleanPrompt, @"\s+", " ").Trim();
+        var stripped = Regex
+            .Replace(
+                normalized,
+                @"^(?:i\s+(?:want|would\s+like|need|plan|hope)\s+to|help\s+me(?:\s+to)?|build\s+a\s+plan\s+(?:to|for)|goal:\s*)\s+",
+                string.Empty,
+                RegexOptions.IgnoreCase
+            )
+            .Trim();
+        var baseText = stripped.Length >= 4 ? stripped : normalized;
+        var capitalized =
+            char.IsLetter(baseText[0]) && char.IsLower(baseText[0])
+                ? char.ToUpper(baseText[0], CultureInfo.InvariantCulture) + baseText[1..]
+                : baseText;
+
+        return capitalized.Length <= 72 ? capitalized : $"{capitalized[..69].TrimEnd()}...";
+    }
+
+    private static string DistillPracticeTitle(string cleanPrompt)
+    {
+        if (string.IsNullOrWhiteSpace(cleanPrompt))
+        {
+            return string.Empty;
+        }
+
+        var normalized = DistillGoalTitle(cleanPrompt);
+        var stripped = Regex
+            .Split(
+                normalized,
+                @"\s+(?:while|without|so that|by\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|in\s+\d+\s+(?:day|week|month|year))",
+                RegexOptions.IgnoreCase
+            )[0]
+            .Trim()
+            .TrimEnd(',', ';', '.');
+
+        var baseText = stripped.Length >= 6 ? stripped : normalized;
+        var capitalized =
+            char.IsLetter(baseText[0]) && char.IsLower(baseText[0])
+                ? char.ToUpper(baseText[0], CultureInfo.InvariantCulture) + baseText[1..]
+                : baseText;
+
+        return capitalized.Length <= 52 ? capitalized : $"{capitalized[..49].TrimEnd()}...";
     }
 
     public static SosPepTalkResponseDto BuildFallbackSosPepTalk(

@@ -44,7 +44,8 @@ public sealed record DayScheduleDto(
     IReadOnlyList<ScheduledBlockDto> Blocks,
     IReadOnlyList<UnplacedScheduleItemDto> UnplacedItems,
     int ConflictCount,
-    int ProposedCount
+    int ProposedCount,
+    string? EmptyProposalHint = null
 );
 
 public sealed record ProposeScheduleRequest(

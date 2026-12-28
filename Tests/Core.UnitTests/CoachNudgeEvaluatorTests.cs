@@ -185,4 +185,30 @@ public sealed class CoachNudgeEvaluatorTests
         StringAssert.Contains(afterEndDue[0].Title, "Evening Reading");
         StringAssert.Contains(afterEndDue[0].Title, "Never Miss Twice");
     }
+
+    [TestMethod]
+    public void IsWithinQuietHours_HandlesOvernightSameDayAndDisabledRanges()
+    {
+        // Overnight window 22:30 - 06:30
+        Assert.IsTrue(
+            CoachNudgeEvaluator.IsWithinQuietHours(new TimeOnly(23, 15), "22:30", "06:30")
+        );
+        Assert.IsTrue(
+            CoachNudgeEvaluator.IsWithinQuietHours(new TimeOnly(5, 45), "22:30", "06:30")
+        );
+        Assert.IsFalse(
+            CoachNudgeEvaluator.IsWithinQuietHours(new TimeOnly(14, 0), "22:30", "06:30")
+        );
+
+        // Same-day window 13:00 - 15:00
+        Assert.IsTrue(
+            CoachNudgeEvaluator.IsWithinQuietHours(new TimeOnly(13, 30), "13:00", "15:00")
+        );
+        Assert.IsFalse(
+            CoachNudgeEvaluator.IsWithinQuietHours(new TimeOnly(15, 0), "13:00", "15:00")
+        );
+
+        // Disabled when null or blank
+        Assert.IsFalse(CoachNudgeEvaluator.IsWithinQuietHours(new TimeOnly(23, 30), null, null));
+    }
 }

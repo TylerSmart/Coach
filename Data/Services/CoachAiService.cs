@@ -50,7 +50,9 @@ public sealed class CoachAiService(
         string? CueText,
         string? IfThenPlan,
         string? WhyStatement,
-        int? EstimatedMinutes
+        int? EstimatedMinutes,
+        int? WeekdaysMask = null,
+        bool? AutoScheduleEnabled = null
     );
 
     private sealed record AiWeeklyBriefOutput(
@@ -1143,21 +1145,34 @@ public sealed class CoachAiService(
         var habits =
             parsed
                 .Habits?.Where(h => !string.IsNullOrWhiteSpace(h.Title))
-                .Select(h => new GoalArchitectDraftHabitDto(
-                    Title: h.Title!.Trim(),
-                    Kind: h.Kind ?? HabitKind.Build,
-                    CadenceType: h.CadenceType ?? HabitCadenceType.Daily,
-                    TimesPerWeekTarget: h.TimesPerWeekTarget,
-                    TargetValue: h.TargetValue,
-                    TargetUnit: h.TargetUnit,
-                    MinimumViableTitle: string.IsNullOrWhiteSpace(h.MinimumViableTitle)
-                        ? "5-minute starter rep"
-                        : h.MinimumViableTitle.Trim(),
-                    CueText: h.CueText?.Trim(),
-                    IfThenPlan: h.IfThenPlan?.Trim(),
-                    WhyStatement: h.WhyStatement?.Trim(),
-                    EstimatedMinutes: Math.Clamp(h.EstimatedMinutes ?? 20, 5, 180)
-                ))
+                .Select(h =>
+                {
+                    var cadence = h.CadenceType ?? HabitCadenceType.Daily;
+                    var mask = h.WeekdaysMask;
+                    if (cadence == HabitCadenceType.SpecificWeekdays && (mask is null or <= 0))
+                    {
+                        mask = h.Title!.Contains("sunday", StringComparison.OrdinalIgnoreCase)
+                            ? CoachWeekdayMask.Sunday
+                            : CoachWeekdayMask.Weekdays;
+                    }
+                    return new GoalArchitectDraftHabitDto(
+                        Title: h.Title!.Trim(),
+                        Kind: h.Kind ?? HabitKind.Build,
+                        CadenceType: cadence,
+                        TimesPerWeekTarget: h.TimesPerWeekTarget,
+                        TargetValue: h.TargetValue,
+                        TargetUnit: h.TargetUnit,
+                        MinimumViableTitle: string.IsNullOrWhiteSpace(h.MinimumViableTitle)
+                            ? "5-minute starter rep"
+                            : h.MinimumViableTitle.Trim(),
+                        CueText: h.CueText?.Trim(),
+                        IfThenPlan: h.IfThenPlan?.Trim(),
+                        WhyStatement: h.WhyStatement?.Trim(),
+                        EstimatedMinutes: Math.Clamp(h.EstimatedMinutes ?? 20, 5, 180),
+                        WeekdaysMask: mask,
+                        AutoScheduleEnabled: h.AutoScheduleEnabled ?? false
+                    );
+                })
                 .Take(5)
                 .ToList()
             ?? [];
@@ -1340,9 +1355,21 @@ public sealed class CoachAiService(
         if (habits.Count > 0)
         {
             var topHabit = habits.OrderByDescending(h => h.Adherence.HabitStrength).First();
-            highlights.Add(
-                $"Strongest momentum: '{topHabit.Title}' (Strength {topHabit.Adherence.HabitStrength:F0}, {topHabit.Adherence.Rolling30DayConsistency:F0}% 30d)."
-            );
+            if (
+                topHabit.Adherence.HabitStrength > 0
+                || topHabit.Adherence.Rolling30DayConsistency > 0
+            )
+            {
+                highlights.Add(
+                    $"Strongest momentum: '{topHabit.Title}' (Strength {topHabit.Adherence.HabitStrength:F0}, {topHabit.Adherence.Rolling30DayConsistency:F0}% 30d)."
+                );
+            }
+            else
+            {
+                highlights.Add(
+                    $"Tracking {habits.Count} active habit(s) — complete your first reps this week to establish baseline Habit Strength."
+                );
+            }
         }
 
         var insights = new List<string>();
@@ -1553,6 +1580,12 @@ public sealed class CoachAiService(
     {
         var todayPlan = await todayService.GetTodayPlanAsync(userId, localToday, cancellationToken);
         var nmt = todayPlan.NeverMissTwiceHabits.FirstOrDefault();
+        var activeHabits = todayPlan
+            .Routines.SelectMany(r => r.Habits)
+            .Concat(todayPlan.StandaloneHabits)
+            .Concat(todayPlan.UnscheduledActiveHabits)
+            .DistinctBy(h => h.Id)
+            .ToList();
 
         var prefix = prefs.PersonaPreset switch
         {
@@ -1563,6 +1596,209 @@ public sealed class CoachAiService(
             _ => "Running in calm offline fallback mode right now — looking at your live data:",
         };
 
+        var proposals = new List<AiProposalOutput>();
+        var promptLower = userPrompt.ToLowerInvariant();
+
+        if (
+            promptLower.Contains("slip", StringComparison.Ordinal)
+            || promptLower.Contains("trigger", StringComparison.Ordinal)
+            || promptLower.Contains("friction", StringComparison.Ordinal)
+        )
+        {
+            var monthStart = localToday.AddDays(-29);
+            var slips = await dbContext
+                .HabitLogs.AsNoTracking()
+                .Include(l => l.Habit)
+                .Where(l =>
+                    l.UserId == userId
+                    && l.LocalDate >= monthStart
+                    && (l.Status == HabitLogStatus.Slipped || l.Status == HabitLogStatus.Missed)
+                )
+                .ToListAsync(cancellationToken);
+
+            var topTag = slips
+                .SelectMany(s => CoachServiceHelpers.DeserializeTags(s.SlipReasonTagsJson))
+                .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count())
+                .FirstOrDefault();
+
+            var topSlipHabit = slips
+                .GroupBy(s => s.HabitId)
+                .OrderByDescending(g => g.Count())
+                .FirstOrDefault();
+
+            var slipSummary =
+                slips.Count == 0
+                    ? $"{prefix} Zero logged slips or misses in the last 30 days across {activeHabits.Count} habit(s). Keep your Minimum Viable backups visible on low-energy days."
+                    : $"{prefix} Found {slips.Count} slip/miss log(s) in the last 30 days"
+                        + (
+                            topTag is not null
+                                ? $", led by '{topTag.Key}' ({topTag.Count()}x)."
+                                : "."
+                        );
+
+            var candidateHabit =
+                (
+                    topSlipHabit is not null
+                        ? activeHabits.FirstOrDefault(h => h.Id == topSlipHabit.Key)
+                        : null
+                )
+                ?? activeHabits.FirstOrDefault(h =>
+                    string.IsNullOrWhiteSpace(h.MinimumViableTitle)
+                );
+
+            if (
+                candidateHabit is not null
+                && string.IsNullOrWhiteSpace(candidateHabit.MinimumViableTitle)
+            )
+            {
+                proposals.Add(
+                    new AiProposalOutput(
+                        Type: CoachProposalType.SetMinimumViable.ToString(),
+                        Title: $"Add 2-min Minimum Viable backup for '{candidateHabit.Title}'",
+                        Rationale: "Lower the floor during high-friction windows so slips don't compound.",
+                        HabitId: candidateHabit.Id,
+                        BlockId: null,
+                        NewTargetValue: null,
+                        NewEstimatedMinutes: null,
+                        PreferredWindowStartLocal: null,
+                        PreferredWindowEndLocal: null,
+                        MinimumViableTitle: $"2-min {candidateHabit.Title}",
+                        MinimumViableTarget: null,
+                        NewHabitTitle: null,
+                        NewHabitKind: null,
+                        NewHabitCueText: null,
+                        NewHabitIfThenPlan: null,
+                        ResolutionAction: null
+                    )
+                );
+            }
+
+            return (slipSummary, proposals);
+        }
+
+        if (
+            promptLower.Contains("meeting", StringComparison.Ordinal)
+            || promptLower.Contains("schedule", StringComparison.Ordinal)
+            || promptLower.Contains("calendar", StringComparison.Ordinal)
+            || promptLower.Contains("overload", StringComparison.Ordinal)
+        )
+        {
+            var todaySchedule = await scheduleService.GetScheduleAsync(
+                userId,
+                localToday,
+                1,
+                cancellationToken
+            );
+            var conflicted = todaySchedule.Blocks.FirstOrDefault(b => b.HasConflict);
+            if (conflicted is not null)
+            {
+                proposals.Add(
+                    new AiProposalOutput(
+                        Type: CoachProposalType.RescheduleBlock.ToString(),
+                        Title: $"Move '{conflicted.Title}' to next open slot",
+                        Rationale: conflicted.ConflictReason
+                            ?? "Overlaps a scheduled external event today.",
+                        HabitId: conflicted.HabitId,
+                        BlockId: conflicted.Id,
+                        NewTargetValue: null,
+                        NewEstimatedMinutes: null,
+                        PreferredWindowStartLocal: null,
+                        PreferredWindowEndLocal: null,
+                        MinimumViableTitle: null,
+                        MinimumViableTarget: null,
+                        NewHabitTitle: null,
+                        NewHabitKind: null,
+                        NewHabitCueText: null,
+                        NewHabitIfThenPlan: null,
+                        ResolutionAction: ConflictResolutionAction.MoveToNextOpenSlot
+                    )
+                );
+
+                return (
+                    $"{prefix} You have {todaySchedule.ConflictCount} schedule conflict(s) alongside {todaySchedule.ExternalEvents.Count} calendar event(s) today. Accept the proposal below to move '{conflicted.Title}' into your next open window.",
+                    proposals
+                );
+            }
+
+            return (
+                $"{prefix} Today shows {todaySchedule.Blocks.Count} Coach block(s) and {todaySchedule.ExternalEvents.Count} external calendar event(s) with 0 conflicts.",
+                proposals
+            );
+        }
+
+        if (
+            promptLower.Contains("scale", StringComparison.Ordinal)
+            || promptLower.Contains("minimum viable", StringComparison.Ordinal)
+            || promptLower.Contains("hard", StringComparison.Ordinal)
+            || promptLower.Contains("overwhelm", StringComparison.Ordinal)
+        )
+        {
+            var targetHabit =
+                nmt
+                ?? activeHabits.FirstOrDefault(h =>
+                    h.Adherence.TodayLog is null && string.IsNullOrWhiteSpace(h.MinimumViableTitle)
+                )
+                ?? activeHabits.FirstOrDefault(h => h.Adherence.TodayLog is null)
+                ?? activeHabits.FirstOrDefault();
+
+            if (targetHabit is not null)
+            {
+                if (string.IsNullOrWhiteSpace(targetHabit.MinimumViableTitle))
+                {
+                    proposals.Add(
+                        new AiProposalOutput(
+                            Type: CoachProposalType.SetMinimumViable.ToString(),
+                            Title: $"Set Minimum Viable backup for '{targetHabit.Title}'",
+                            Rationale: "Creates an explicit 2-minute floor so tough days don't break your chain.",
+                            HabitId: targetHabit.Id,
+                            BlockId: null,
+                            NewTargetValue: null,
+                            NewEstimatedMinutes: null,
+                            PreferredWindowStartLocal: null,
+                            PreferredWindowEndLocal: null,
+                            MinimumViableTitle: $"2-min {targetHabit.Title}",
+                            MinimumViableTarget: null,
+                            NewHabitTitle: null,
+                            NewHabitKind: null,
+                            NewHabitCueText: null,
+                            NewHabitIfThenPlan: null,
+                            ResolutionAction: null
+                        )
+                    );
+                }
+                else if ((targetHabit.EstimatedMinutes ?? 20) > 10)
+                {
+                    var scaledMins = Math.Max(5, (targetHabit.EstimatedMinutes ?? 20) / 2);
+                    proposals.Add(
+                        new AiProposalOutput(
+                            Type: CoachProposalType.UpdateHabitTarget.ToString(),
+                            Title: $"Temporarily trim '{targetHabit.Title}' to {scaledMins} min",
+                            Rationale: "Scaling duration down protects consistency on overloaded weeks.",
+                            HabitId: targetHabit.Id,
+                            BlockId: null,
+                            NewTargetValue: null,
+                            NewEstimatedMinutes: scaledMins,
+                            PreferredWindowStartLocal: null,
+                            PreferredWindowEndLocal: null,
+                            MinimumViableTitle: null,
+                            MinimumViableTarget: null,
+                            NewHabitTitle: null,
+                            NewHabitKind: null,
+                            NewHabitCueText: null,
+                            NewHabitIfThenPlan: null,
+                            ResolutionAction: null
+                        )
+                    );
+                }
+
+                return (
+                    $"{prefix} Focus on protecting '{targetHabit.Title}' with its Minimum Viable version ({targetHabit.MinimumViableTitle ?? "a 2-minute starter rep"}) so today's chain stays unbroken.",
+                    proposals
+                );
+            }
+        }
+
         var body = nmt is not null
             ? $"{prefix} Protect your Never-Miss-Twice priority '{nmt.Title}' today"
                 + (
@@ -1571,35 +1807,6 @@ public sealed class CoachAiService(
                         : $" using its Minimum Viable backup: \"{nmt.MinimumViableTitle}\"."
                 )
             : $"{prefix} You have {todayPlan.Summary.RemainingToday} remaining item(s) scheduled today and {todayPlan.DueMilestones.Count} due goal milestone(s). Pick one low-friction step next.";
-
-        var proposals = new List<AiProposalOutput>();
-        if (
-            nmt is not null
-            && string.IsNullOrWhiteSpace(nmt.MinimumViableTitle)
-            && userPrompt.Contains("hard", StringComparison.OrdinalIgnoreCase)
-        )
-        {
-            proposals.Add(
-                new AiProposalOutput(
-                    Type: CoachProposalType.SetMinimumViable.ToString(),
-                    Title: $"Set Minimum Viable backup for '{nmt.Title}'",
-                    Rationale: "Creates an explicit 2-minute floor so tough days don't break your chain.",
-                    HabitId: nmt.Id,
-                    BlockId: null,
-                    NewTargetValue: null,
-                    NewEstimatedMinutes: null,
-                    PreferredWindowStartLocal: null,
-                    PreferredWindowEndLocal: null,
-                    MinimumViableTitle: $"2-min {nmt.Title}",
-                    MinimumViableTarget: null,
-                    NewHabitTitle: null,
-                    NewHabitKind: null,
-                    NewHabitCueText: null,
-                    NewHabitIfThenPlan: null,
-                    ResolutionAction: null
-                )
-            );
-        }
 
         return (body, proposals);
     }

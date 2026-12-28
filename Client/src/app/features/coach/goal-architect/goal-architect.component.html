@@ -117,9 +117,12 @@
 
         @for (m of draftMilestones; track $index) {
           <div class="edit-row">
-            <mat-checkbox [(ngModel)]="m.included"></mat-checkbox>
+            <mat-checkbox
+              [(ngModel)]="m.included"
+              [attr.aria-label]="'Include milestone ' + ($index + 1)"
+            ></mat-checkbox>
             <mat-form-field appearance="outline" class="flex-1">
-              <mat-label>Milestone</mat-label>
+              <mat-label>Milestone {{ $index + 1 }}</mat-label>
               <input matInput [(ngModel)]="m.title" />
             </mat-form-field>
             <mat-form-field appearance="outline" class="days-field">
@@ -133,10 +136,18 @@
       <div class="section-block">
         <h4>Starter Habits</h4>
         @for (h of draftHabits; track $index) {
-          <div class="habit-draft-card">
+          <div class="habit-draft-card" [attr.data-testid]="'architect-habit-draft-' + $index">
             <div class="habit-draft-top">
               <mat-checkbox [(ngModel)]="h.included">Include Habit</mat-checkbox>
-              <span class="kind-chip">{{ h.kind }} · {{ h.cadenceType }}</span>
+              <div class="habit-draft-meta-controls">
+                <span class="kind-chip">{{ h.kind }}</span>
+                <mat-slide-toggle
+                  [(ngModel)]="h.autoScheduleEnabled"
+                  [attr.data-testid]="'architect-auto-schedule-toggle-' + $index"
+                >
+                  Auto-schedule
+                </mat-slide-toggle>
+              </div>
             </div>
             <div class="habit-draft-grid">
               <mat-form-field appearance="outline">
@@ -147,10 +158,20 @@
                 <mat-label>Est. minutes</mat-label>
                 <input matInput type="number" [(ngModel)]="h.estimatedMinutes" />
               </mat-form-field>
-              <mat-form-field appearance="outline">
+              <mat-form-field appearance="outline" class="span-2">
                 <mat-label>Minimum Viable backup</mat-label>
                 <input matInput [(ngModel)]="h.minimumViableTitle" />
               </mat-form-field>
+              <div class="span-2">
+                <app-recurrence-picker
+                  [value]="h.recurrence"
+                  [anchorDate]="todayAnchor"
+                  label="Repeat cadence"
+                  [selectTestId]="'architect-cadence-select-' + $index"
+                  [testIdPrefix]="'architect-recurrence-' + $index"
+                  (valueChange)="h.recurrence = $event"
+                />
+              </div>
               <mat-form-field appearance="outline" class="span-2">
                 <mat-label>Cue</mat-label>
                 <textarea

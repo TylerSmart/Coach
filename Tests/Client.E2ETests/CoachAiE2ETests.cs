@@ -129,4 +129,31 @@ public sealed class CoachAiE2ETests : E2ETestBase
         await Page.WaitForTimeoutAsync(150);
         await CaptureVisualQaAsync("08-coach-chat-mobile-360-light");
     }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task GoalArchitectRecurrence_ChatStarterChips_AndBriefsDeepLinkWork()
+    {
+        await Page.SetViewportSizeAsync(1280, 800);
+        await RegisterAndLoginAsync();
+
+        // Deep-link query param ?tab=briefs selects Weekly Briefs tab
+        await Page.GotoAsync($"{ServerUrl}/coach?tab=briefs");
+        await Expect(Page.Locator("app-weekly-briefs")).ToBeVisibleAsync();
+
+        // Chat tab renders starter prompt chips when thread is empty
+        await Page.GotoAsync($"{ServerUrl}/coach");
+        var starterChips = Page.GetByTestId("chat-starter-chip");
+        await Expect(starterChips.First).ToBeVisibleAsync();
+        await starterChips.First.ClickAsync();
+        await Expect(Page.Locator("app-coach-chat")).ToContainTextAsync("offline fallback");
+
+        // Goal Architect tab embeds RecurrencePicker inside editable draft habits
+        await Page.Locator(".mat-mdc-tab", new() { HasText = "Goal Architect" }).ClickAsync();
+        await Page.GetByTestId("architect-prompt-input").FillAsync("Write clean docs in 3 months");
+        await Page.GetByTestId("run-architect-btn").ClickAsync();
+        var review = Page.GetByTestId("architect-review-editor");
+        await Expect(review).ToBeVisibleAsync();
+        await Expect(review.Locator("app-recurrence-picker").First).ToBeVisibleAsync();
+    }
 }

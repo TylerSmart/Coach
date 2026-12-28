@@ -1,0 +1,154 @@
+<mat-card class="onboarding-card" data-testid="today-onboarding-card">
+  <div class="onboarding-head">
+    <div class="onboarding-titles">
+      <div class="step-badge">Step {{ step() }} of 3</div>
+      <h2>Welcome to Coach — 60-Second Setup</h2>
+      <p>Tailor your local day, pick starter habits, and optionally connect Google Calendar.</p>
+    </div>
+    <button
+      mat-button
+      type="button"
+      data-testid="onboarding-skip-btn"
+      [disabled]="isSaving()"
+      (click)="skipSetup()"
+    >
+      Skip setup
+    </button>
+  </div>
+
+  @if (step() === 1) {
+    <form class="step-body" [formGroup]="prefsForm" (ngSubmit)="saveStep1AndNext()">
+      <div class="tz-row">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="tz-field">
+          <mat-label>Your time zone</mat-label>
+          <input matInput formControlName="timeZoneId" data-testid="onboarding-timezone-input" />
+        </mat-form-field>
+        <button mat-stroked-button type="button" (click)="useBrowserTimeZone()">
+          Use Browser Zone
+        </button>
+      </div>
+
+      <div class="hours-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Active day start</mat-label>
+          <input matInput [matTimepicker]="obDayStart" formControlName="activeDayStartLocal" />
+          <mat-timepicker-toggle matIconSuffix [for]="obDayStart" />
+          <mat-timepicker #obDayStart />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Active day end</mat-label>
+          <input matInput [matTimepicker]="obDayEnd" formControlName="activeDayEndLocal" />
+          <mat-timepicker-toggle matIconSuffix [for]="obDayEnd" />
+          <mat-timepicker #obDayEnd />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Quiet hours start</mat-label>
+          <input matInput [matTimepicker]="obQuietStart" formControlName="quietHoursStartLocal" />
+          <mat-timepicker-toggle matIconSuffix [for]="obQuietStart" />
+          <mat-timepicker #obQuietStart />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Quiet hours end</mat-label>
+          <input matInput [matTimepicker]="obQuietEnd" formControlName="quietHoursEndLocal" />
+          <mat-timepicker-toggle matIconSuffix [for]="obQuietEnd" />
+          <mat-timepicker #obQuietEnd />
+        </mat-form-field>
+      </div>
+
+      <div class="step-actions">
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          data-testid="onboarding-step1-next"
+          [disabled]="isSaving()"
+        >
+          Save &amp; Continue
+        </button>
+      </div>
+    </form>
+  } @else if (step() === 2) {
+    <div class="step-body">
+      <div class="templates-grid">
+        @for (tpl of starterTemplates; track tpl.id) {
+          <div class="template-option" [class.is-selected]="tpl.selected">
+            <mat-checkbox
+              [(ngModel)]="tpl.selected"
+              [attr.data-testid]="'onboarding-template-' + tpl.id"
+            >
+              <span class="tpl-copy">
+                <strong>{{ tpl.title }}</strong>
+                <span class="tpl-sub">{{ tpl.summary }}</span>
+              </span>
+            </mat-checkbox>
+          </div>
+        }
+      </div>
+
+      <div class="step-actions spread">
+        <a
+          mat-stroked-button
+          routerLink="/coach"
+          [queryParams]="{ tab: 'architect' }"
+          data-testid="onboarding-architect-link"
+        >
+          <mat-icon>architecture</mat-icon>
+          <span>Or design a Goal with AI Architect</span>
+        </a>
+
+        <div class="right-actions">
+          <button mat-button type="button" (click)="step.set(1)">Back</button>
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            data-testid="onboarding-step2-next"
+            [disabled]="isSaving()"
+            (click)="createSelectedTemplatesAndNext()"
+          >
+            {{ isSaving() ? 'Creating...' : 'Continue' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  } @else {
+    <div class="step-body">
+      <div class="calendar-callout">
+        <mat-icon aria-hidden="true">calendar_month</mat-icon>
+        <div>
+          <strong>Protect time on your own &ldquo;Coach&rdquo; sub-calendar</strong>
+          <p>
+            Connect Google Calendar or private <code>.ics</code> feeds anytime in Settings. Coach
+            reads busy meetings and writes only to a dedicated secondary Coach calendar.
+          </p>
+        </div>
+      </div>
+
+      <div class="step-actions spread">
+        <a
+          mat-stroked-button
+          routerLink="/settings"
+          [queryParams]="{ tab: 'calendar' }"
+          data-testid="onboarding-calendar-link"
+        >
+          <mat-icon>settings</mat-icon>
+          <span>Connect Calendar</span>
+        </a>
+
+        <div class="right-actions">
+          <button mat-button type="button" (click)="step.set(2)">Back</button>
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            data-testid="onboarding-finish-btn"
+            [disabled]="isSaving()"
+            (click)="finishSetup()"
+          >
+            Finish Setup
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+</mat-card>

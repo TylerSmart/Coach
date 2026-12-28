@@ -112,7 +112,67 @@
     background-color: var(--mat-sys-surface-container-high);
     border-color: color-mix(in srgb, var(--mat-sys-primary) 24%, transparent);
   }
+}
 
+.result-row {
+  flex-shrink: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  padding-right: 6px;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+
+  &:hover,
+  &.active {
+    background-color: var(--mat-sys-surface-container-high);
+    border-color: color-mix(in srgb, var(--mat-sys-primary) 24%, transparent);
+  }
+
+  .result-item {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+
+    &:hover,
+    &.active {
+      background-color: transparent;
+      border-color: transparent;
+    }
+  }
+}
+
+.result-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.palette-action-btn {
+  width: 32px;
+  height: 32px;
+  padding: 4px;
+  --mat-icon-button-state-layer-size: 32px;
+  --mdc-icon-button-state-layer-size: 32px;
+  color: var(--mat-sys-on-surface-variant);
+
+  &:hover {
+    color: var(--mat-sys-primary);
+  }
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.result-item {
   .item-icon-wrapper {
     display: flex;
     align-items: center;

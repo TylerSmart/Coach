@@ -121,7 +121,10 @@ public sealed class McpServerIntegrationTests
             ["complete_milestone"] = (false, false, true, false),
             ["list_schedule_conflicts"] = (true, false, true, false),
             ["resolve_schedule_conflict"] = (false, false, false, false),
+            ["get_schedule"] = (true, false, true, false),
             ["propose_daily_schedule"] = (false, false, false, false),
+            ["confirm_schedule_blocks"] = (false, false, false, false),
+            ["generate_weekly_brief"] = (false, false, false, false),
             ["get_weekly_brief"] = (true, false, true, false),
             ["list_coach_proposals"] = (true, false, true, false),
             ["respond_to_coach_proposal"] = (false, false, false, false),
@@ -193,6 +196,17 @@ public sealed class McpServerIntegrationTests
         var logged = habitsAfter.FirstOrDefault(h => h.Id == habitId);
         Assert.IsNotNull(logged);
         Assert.AreEqual(HabitLogStatus.MinimumViable, logged.Adherence.TodayLog?.Status);
+
+        var schedResult = await mcpClient.CallToolAsync(
+            "get_schedule",
+            new Dictionary<string, object?> { ["days"] = 1 }
+        );
+        Assert.AreNotEqual(true, schedResult.IsError);
+        StringAssert.Contains(((TextContentBlock)schedResult.Content[0]).Text, "\"timeZoneId\"");
+
+        var briefResult = await mcpClient.CallToolAsync("generate_weekly_brief");
+        Assert.AreNotEqual(true, briefResult.IsError);
+        StringAssert.Contains(((TextContentBlock)briefResult.Content[0]).Text, "\"status\"");
     }
 
     private async Task<AuthResponse> RegisterAndAuthorizeAsync(

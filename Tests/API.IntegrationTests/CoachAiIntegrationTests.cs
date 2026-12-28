@@ -468,6 +468,86 @@ public sealed class CoachAiIntegrationTests
         Assert.AreEqual("17:30", habitAfterMcp!.PreferredWindowStartLocal);
     }
 
+    [TestMethod]
+    public async Task DeterministicFallbacks_ArchitectTimeframe_ZeroMomentumBrief_AndChatIntentsWork()
+    {
+        await RegisterAndAuthorizeAsync(_adminClient, "aidet@example.com", "aidetuser");
+
+        // Create a habit with 0% momentum and no minimum viable floor
+        var habitResp = await _adminClient.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(Title: "Morning Stretch", EstimatedMinutes: 20)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, habitResp.StatusCode);
+
+        // 1. Deterministic Goal Architect without configured LLM workflow -> immediate Succeeded with timeframe + recurrence
+        var archResp = await _adminClient.PostAsJsonAsync(
+            "/api/coach/architect",
+            new GoalArchitectRequest("I want to write a book draft in 3 months")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, archResp.StatusCode);
+        var archJob = (await archResp.Content.ReadFromJsonAsync<CoachAiJobDto>())!;
+        Assert.AreEqual(CoachAiJobStatus.Succeeded, archJob.Status);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(archJob.ResultJson));
+        var draft = JsonSerializer.Deserialize<GoalArchitectDraftDto>(
+            archJob.ResultJson!,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        );
+        Assert.IsNotNull(draft);
+        Assert.HasCount(2, draft.Habits);
+        Assert.AreEqual(CoachWeekdayMask.Sunday, draft.Habits[1].WeekdaysMask);
+
+        // 2. Deterministic Weekly Brief on 0%-momentum habits -> does not claim Strongest momentum
+        var briefResp = await _adminClient.PostAsJsonAsync("/api/coach/briefs/generate", new { });
+        Assert.AreEqual(HttpStatusCode.OK, briefResp.StatusCode);
+        var briefs = await _adminClient.GetFromJsonAsync<List<WeeklyCoachingBriefDto>>(
+            "/api/coach/briefs"
+        );
+        Assert.IsNotNull(briefs);
+        Assert.HasCount(1, briefs);
+        Assert.IsFalse(
+            briefs[0]
+                .Highlights.Any(h =>
+                    h.Contains("Strongest momentum", StringComparison.OrdinalIgnoreCase)
+                ),
+            "Zero-momentum brief should not label a 0% habit as Strongest momentum."
+        );
+
+        // Log a slip with TooTired tag so slip/trigger chat reflects live friction data
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+        await _adminClient.PostAsJsonAsync(
+            $"/api/habits/{habit.Id}/logs",
+            new RecordHabitLogRequest(Status: HabitLogStatus.Slipped, SlipReasonTags: ["TooTired"])
+        );
+
+        // 3. Deterministic Chat intent matching (triggers/slips & schedule overload)
+        var convResp = await _adminClient.PostAsJsonAsync(
+            "/api/coach/conversations",
+            new CreateConversationRequest("Intent check")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, convResp.StatusCode);
+        var conv = (await convResp.Content.ReadFromJsonAsync<CoachConversationDto>())!;
+
+        var slipChat = await (
+            await _adminClient.PostAsJsonAsync(
+                $"/api/coach/conversations/{conv.Id}/messages",
+                new SendCoachMessageRequest("What triggers caused me to slip this week?")
+            )
+        ).Content.ReadFromJsonAsync<SendCoachMessageResponseDto>();
+        Assert.IsNotNull(slipChat);
+        StringAssert.Contains(slipChat.AssistantMessage.Content, "TooTired");
+        Assert.IsNotEmpty(slipChat.AssistantMessage.Proposals);
+
+        var overloadChat = await (
+            await _adminClient.PostAsJsonAsync(
+                $"/api/coach/conversations/{conv.Id}/messages",
+                new SendCoachMessageRequest("My calendar is overloaded with meetings tomorrow")
+            )
+        ).Content.ReadFromJsonAsync<SendCoachMessageResponseDto>();
+        Assert.IsNotNull(overloadChat);
+        StringAssert.Contains(overloadChat.AssistantMessage.Content, "Coach block(s)");
+    }
+
     private async Task ConfigureWorkflowsAsync()
     {
         var conn = (

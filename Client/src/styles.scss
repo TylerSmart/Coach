@@ -856,6 +856,20 @@ textarea,
   scrollbar-color: color-mix(in srgb, var(--mat-sys-outline) 45%, transparent) transparent;
 }
 
+/* Crisp WCAG AA snackbar surface & action contrast across light/dark themes */
+.mat-mdc-snack-bar-container .mdc-snackbar__surface {
+  background-color: var(--mat-sys-inverse-surface) !important;
+  color: var(--mat-sys-inverse-on-surface) !important;
+}
+
+.mat-mdc-snack-bar-container .mat-mdc-snack-bar-label {
+  color: var(--mat-sys-inverse-on-surface) !important;
+}
+
+.mat-mdc-snack-bar-container .mat-mdc-snack-bar-action {
+  color: var(--mat-sys-inverse-primary) !important;
+}
+
 /* Standardized Workspace Page Primitives */
 .page-header {
   display: flex;

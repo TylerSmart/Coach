@@ -2,6 +2,7 @@
   class="habit-card"
   [class.is-full]="currentStatus() === 'Full'"
   [class.is-min]="currentStatus() === 'MinimumViable'"
+  [class.is-in-progress]="currentStatus() === 'InProgress'"
   [class.is-skip]="currentStatus() === 'PlannedSkip' || habit().adherence.isOnVacationToday"
   [class.is-slip]="currentStatus() === 'Slipped' || currentStatus() === 'Missed'"
   [class.is-nmt]="habit().adherence.isNeverMissTwiceActive && !currentStatus()"
@@ -35,6 +36,7 @@
         class="status-pill"
         [class.status-full]="currentStatus() === 'Full'"
         [class.status-min]="currentStatus() === 'MinimumViable'"
+        [class.status-in-progress]="currentStatus() === 'InProgress'"
         [class.status-skip]="
           currentStatus() === 'PlannedSkip' || habit().adherence.isOnVacationToday
         "
@@ -46,6 +48,19 @@
           <span class="logged-by-tag">{{ byLabel }}</span>
         }
       </span>
+      @if (!isViewer() && habit().kind !== 'QuitAvoid') {
+        <button
+          mat-icon-button
+          type="button"
+          class="compact-icon-btn"
+          data-testid="habit-quick-timer-btn"
+          aria-label="Start focus timer"
+          matTooltip="Focus Timer"
+          (click)="openTimer.emit(habit())"
+        >
+          <mat-icon>timer</mat-icon>
+        </button>
+      }
       <button
         mat-icon-button
         type="button"
@@ -126,38 +141,99 @@
       (habit().kind === 'QuitAvoid' && habit().maxAllowedValue !== null)
     ) {
       <div class="quant-row">
-        <span class="quant-progress">
-          Today:
-          <strong>{{ loggedValue() | number: '1.0-2' }}</strong>
-          @if (habit().kind === 'Quantitative' && habit().targetValue !== null) {
-            / {{ habit().targetValue | number: '1.0-2' }} {{ habit().targetUnit }}
-          } @else if (habit().maxAllowedValue !== null) {
-            / ≤ {{ habit().maxAllowedValue | number: '1.0-2' }} {{ habit().targetUnit }}
-          }
-        </span>
-        @if (!isViewer()) {
-          <div class="quant-steppers">
-            <button
-              type="button"
-              mat-stroked-button
-              class="compact-btn"
-              [disabled]="busy()"
-              (click)="incrementValue.emit({ habit: habit(), delta: 1 })"
-            >
-              +1
-            </button>
-            @if ((habit().targetValue ?? 0) >= 10) {
+        <div class="quant-head">
+          <span class="quant-progress">
+            Today:
+            <strong>{{ loggedValue() | number: '1.0-2' }}</strong>
+            @if (habit().kind === 'Quantitative' && habit().targetValue !== null) {
+              / {{ habit().targetValue | number: '1.0-2' }} {{ habit().targetUnit }}
+            } @else if (habit().maxAllowedValue !== null) {
+              / ≤ {{ habit().maxAllowedValue | number: '1.0-2' }} {{ habit().targetUnit }}
+            }
+          </span>
+          @if (!isViewer()) {
+            <div class="quant-steppers">
+              @if (loggedValue() > 0) {
+                <button
+                  type="button"
+                  mat-stroked-button
+                  class="compact-btn"
+                  data-testid="habit-dec-btn"
+                  [disabled]="busy()"
+                  (click)="incrementValue.emit({ habit: habit(), delta: -1 })"
+                >
+                  -1
+                </button>
+              }
               <button
                 type="button"
                 mat-stroked-button
                 class="compact-btn"
                 [disabled]="busy()"
-                (click)="incrementValue.emit({ habit: habit(), delta: 5 })"
+                (click)="incrementValue.emit({ habit: habit(), delta: 1 })"
               >
-                +5
+                +1
               </button>
-            }
-          </div>
+              @if (secondaryStep(); as step) {
+                <button
+                  type="button"
+                  mat-stroked-button
+                  class="compact-btn"
+                  [disabled]="busy()"
+                  (click)="incrementValue.emit({ habit: habit(), delta: step })"
+                >
+                  +{{ step }}
+                </button>
+              }
+              <button
+                type="button"
+                mat-stroked-button
+                class="compact-btn"
+                data-testid="habit-custom-value-btn"
+                [disabled]="busy()"
+                (click)="toggleCustomValueEditor()"
+              >
+                Set
+              </button>
+            </div>
+          }
+        </div>
+        @if (habit().kind === 'Quantitative' && (habit().targetValue ?? 0) > 0) {
+          <mat-progress-bar
+            mode="determinate"
+            data-testid="habit-quant-progress"
+            [value]="quantProgressPercent()"
+            [attr.aria-label]="habit().title + ' daily progress'"
+          />
+        }
+        @if (isEditingCustomValue()) {
+          <form class="quant-custom-form" (ngSubmit)="submitCustomValue()">
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field quant-custom-field"
+            >
+              <mat-label>Amount ({{ habit().targetUnit || 'units' }})</mat-label>
+              <input
+                matInput
+                type="number"
+                min="0"
+                step="0.5"
+                name="customValueInput"
+                data-testid="habit-custom-value-input"
+                [(ngModel)]="customValueInput"
+              />
+            </mat-form-field>
+            <button
+              type="submit"
+              mat-flat-button
+              color="primary"
+              class="compact-btn"
+              data-testid="habit-custom-value-save"
+            >
+              Save
+            </button>
+          </form>
         }
       </div>
     }

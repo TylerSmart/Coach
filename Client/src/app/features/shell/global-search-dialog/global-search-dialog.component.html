@@ -8,7 +8,7 @@
       data-testid="global-search-input"
       [formControl]="searchControl"
       (input)="activeIndex.set(0)"
-      placeholder="Search habits, goals, and quick actions..."
+      placeholder="Search habits, goals, or commands (done / min / skip / timer / sos)..."
       aria-label="Search habits, goals, and quick actions"
       cdkFocusInitial
     />
@@ -66,28 +66,124 @@
     }
 
     @if (matchedItems().length > 0) {
-      <div class="results-section-label">Habits &amp; Goals</div>
+      <div class="results-section-label">
+        @if (parsedQuery().verb; as activeVerb) {
+          Command: {{ activeVerb }}
+        } @else {
+          Habits &amp; Goals
+        }
+      </div>
       @for (item of matchedItems(); track item.id; let itemIdx = $index) {
         @let flatIdx = matchedActions().length + itemIdx;
-        <button
-          type="button"
-          class="result-item"
-          [class.active]="flatIdx === activeIndex()"
-          data-testid="global-search-hit"
-          role="option"
-          [attr.aria-selected]="flatIdx === activeIndex()"
-          (mouseenter)="activeIndex.set(flatIdx)"
-          (click)="selectResult(item)"
-        >
-          <span class="item-icon-wrapper type-task" aria-hidden="true">
-            <mat-icon>{{ item.icon }}</mat-icon>
-          </span>
-          <span class="item-content">
-            <span class="item-title">{{ item.title }}</span>
-            <span class="item-subtitle">{{ item.subtitle }}</span>
-          </span>
-          <span class="item-type-badge">{{ item.type === 'goal' ? 'Goal' : 'Habit' }}</span>
-        </button>
+        @if (item.type === 'habit' && item.habit; as habit) {
+          <div
+            class="result-row"
+            [class.active]="flatIdx === activeIndex()"
+            role="option"
+            [attr.aria-selected]="flatIdx === activeIndex()"
+            (mouseenter)="activeIndex.set(flatIdx)"
+          >
+            <button
+              type="button"
+              class="result-item"
+              [class.active]="flatIdx === activeIndex()"
+              data-testid="global-search-hit"
+              (click)="selectResult(item)"
+            >
+              <span
+                class="item-icon-wrapper"
+                [class.type-completed]="
+                  habit.adherence.todayLog?.status === 'Full' ||
+                  habit.adherence.todayLog?.status === 'MinimumViable'
+                "
+                [class.type-task]="
+                  habit.adherence.todayLog?.status !== 'Full' &&
+                  habit.adherence.todayLog?.status !== 'MinimumViable'
+                "
+                aria-hidden="true"
+              >
+                <mat-icon>{{ item.icon }}</mat-icon>
+              </span>
+              <span class="item-content">
+                <span class="item-title">{{ item.title }}</span>
+                <span class="item-subtitle">{{ item.subtitle }}</span>
+              </span>
+            </button>
+
+            <div class="result-quick-actions">
+              @if ((habit.accessRole ?? 'Owner') !== 'Viewer') {
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="palette-action-btn"
+                  data-testid="palette-log-done"
+                  aria-label="Log done"
+                  matTooltip="Log Done (Enter)"
+                  (click)="quickLogHabit(habit, 'Full'); $event.stopPropagation()"
+                >
+                  <mat-icon>check_circle</mat-icon>
+                </button>
+                @if (habit.minimumViableTitle || habit.minimumViableTarget) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="palette-action-btn"
+                    data-testid="palette-log-min"
+                    aria-label="Log minimum viable"
+                    matTooltip="Min Viable (Shift+Enter)"
+                    (click)="quickLogHabit(habit, 'MinimumViable'); $event.stopPropagation()"
+                  >
+                    <mat-icon>bolt</mat-icon>
+                  </button>
+                }
+                @if (habit.kind !== 'QuitAvoid') {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="palette-action-btn"
+                    data-testid="palette-timer"
+                    aria-label="Start focus timer"
+                    matTooltip="Focus Timer"
+                    (click)="openFocusTimerForHabit(habit); $event.stopPropagation()"
+                  >
+                    <mat-icon>timer</mat-icon>
+                  </button>
+                }
+              }
+              <button
+                mat-icon-button
+                type="button"
+                class="palette-action-btn"
+                data-testid="palette-edit"
+                aria-label="Edit habit"
+                matTooltip="Edit (Alt+E)"
+                (click)="openEditHabitForResult(habit); $event.stopPropagation()"
+              >
+                <mat-icon>edit</mat-icon>
+              </button>
+            </div>
+          </div>
+        } @else {
+          <button
+            type="button"
+            class="result-item"
+            [class.active]="flatIdx === activeIndex()"
+            data-testid="global-search-hit"
+            role="option"
+            [attr.aria-selected]="flatIdx === activeIndex()"
+            (mouseenter)="activeIndex.set(flatIdx)"
+            (click)="selectResult(item)"
+          >
+            <span class="item-icon-wrapper type-task" aria-hidden="true">
+              <mat-icon>{{ item.icon }}</mat-icon>
+            </span>
+            <span class="item-content">
+              <span class="item-title">{{ item.title }}</span>
+              <span class="item-subtitle">{{ item.subtitle }}</span>
+            </span>
+            <span class="item-type-badge">Goal</span>
+          </button>
+        }
       }
     }
 
@@ -97,7 +193,9 @@
           <mat-icon class="empty-icon">search_off</mat-icon>
         </div>
         <p class="empty-title">No matches for "{{ searchQuery() }}"</p>
-        <p class="empty-hint">Try searching by habit title, goal, or quick action.</p>
+        <p class="empty-hint">
+          Try searching by habit title, goal, or prefix done / min / skip / timer.
+        </p>
       </div>
     }
   </div>
@@ -105,7 +203,9 @@
   <footer class="dialog-footer">
     <div class="shortcut-hints">
       <span class="hint-item"><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
-      <span class="hint-item"><kbd>↵</kbd> Select</span>
+      <span class="hint-item"><kbd>↵</kbd> Log/Select</span>
+      <span class="hint-item"><kbd>⇧↵</kbd> Min Viable</span>
+      <span class="hint-item"><kbd>Alt+E</kbd> Edit</span>
       <span class="hint-item"><kbd>esc</kbd> Close</span>
     </div>
   </footer>

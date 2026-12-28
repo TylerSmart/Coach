@@ -1,9 +1,12 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, input, output, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
@@ -13,11 +16,14 @@ import { GoalDto, GoalMilestoneDto } from '../../../core/models/coach.models';
   selector: 'app-today-goals-card',
   imports: [
     DecimalPipe,
+    FormsModule,
     RouterLink,
     MatButtonModule,
     MatCardModule,
     MatCheckboxModule,
+    MatFormFieldModule,
     MatIconModule,
+    MatInputModule,
     MatProgressBarModule,
     MatTooltipModule,
   ],
@@ -31,9 +37,30 @@ export class TodayGoalsCardComponent {
   readonly createGoal = output<void>();
   readonly editGoal = output<GoalDto>();
   readonly incrementGoalValue = output<{ goal: GoalDto; delta: number }>();
+  readonly setGoalValue = output<{ goal: GoalDto; value: number }>();
   readonly toggleMilestone = output<GoalMilestoneDto>();
 
   protected readonly expandedGoalIds = signal<ReadonlySet<string>>(new Set());
+  protected readonly editingGoalId = signal<string | null>(null);
+  protected customGoalValue = 0;
+
+  protected toggleCustomEditor(goal: GoalDto): void {
+    if (this.editingGoalId() === goal.id) {
+      this.editingGoalId.set(null);
+      return;
+    }
+    this.customGoalValue = goal.currentValue ?? 0;
+    this.editingGoalId.set(goal.id);
+  }
+
+  protected submitGoalValue(goal: GoalDto): void {
+    const parsed = Number(this.customGoalValue);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return;
+    }
+    this.editingGoalId.set(null);
+    this.setGoalValue.emit({ goal, value: parsed });
+  }
 
   protected isExpanded(goalId: string): boolean {
     return this.expandedGoalIds().has(goalId);

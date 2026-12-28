@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { TodayPlanDto } from '../../../core/models/coach.models';
 import { AnalyticsService } from '../../../core/services/analytics/analytics.service';
+import { CoachPreferencesService } from '../../../core/services/coach-preferences/coach-preferences.service';
 import { CoachRealtimeService } from '../../../core/services/coach-realtime/coach-realtime.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
@@ -25,6 +26,7 @@ describe('TodayHubComponent', () => {
     getSchedule: ReturnType<typeof vi.fn>;
     resolveConflict: ReturnType<typeof vi.fn>;
     restoreIgnoredConflicts: ReturnType<typeof vi.fn>;
+    completeBlock: ReturnType<typeof vi.fn>;
     notifyScheduleChanged: ReturnType<typeof vi.fn>;
   };
 
@@ -93,6 +95,9 @@ describe('TodayHubComponent', () => {
       ),
       resolveConflict: vi.fn().mockReturnValue(of({})),
       restoreIgnoredConflicts: vi.fn().mockReturnValue(of({})),
+      completeBlock: vi
+        .fn()
+        .mockReturnValue(of({ id: 'b-today-1', title: 'Reading', status: 'Completed' })),
       notifyScheduleChanged: vi.fn(),
     };
 
@@ -105,6 +110,38 @@ describe('TodayHubComponent', () => {
           useValue: {
             todayRefresh$: new Subject<void>(),
             getTodayPlan: vi.fn().mockReturnValue(of(samplePlan)),
+          },
+        },
+        {
+          provide: CoachPreferencesService,
+          useValue: {
+            getPreferences: vi.fn().mockReturnValue(
+              of({
+                timeZoneId: 'America/Denver',
+                activeDayStartLocal: '07:00',
+                activeDayEndLocal: '22:00',
+                quietHoursStartLocal: '22:30',
+                quietHoursEndLocal: '06:30',
+                energyPeakWindow: 'Morning',
+                aiEnabled: true,
+                personaPreset: 'SupportivePragmatic',
+                personalContextNote: null,
+                enableAtRiskNudgePush: true,
+                enableCalendarConflictPush: true,
+                enableWeeklyBriefPush: true,
+                defaultBufferMinutes: 5,
+                autoProposeScheduleEnabled: true,
+                autoProposeHorizonDays: 7,
+                autoProposeTimeLocal: '07:00',
+                enableAutoProposePush: true,
+                enableOverdueBlockReminders: true,
+                overdueBlockGraceMinutes: 30,
+                autoWeeklyBriefEnabled: true,
+                lastAutoWeeklyBriefLocalDate: null,
+                hasCompletedOnboarding: true,
+              }),
+            ),
+            updatePreferences: vi.fn(),
           },
         },
         {
@@ -277,5 +314,24 @@ describe('TodayHubComponent', () => {
       '[data-testid="today-overlap-allowed-chip"]',
     ) as HTMLElement | null;
     expect(chip?.textContent).toContain('Overlap allowed');
+  });
+
+  it('shows date context banner when viewing a past date and allows collapsing heatmap', () => {
+    component['actualTodayIso'].set('2026-12-23');
+    component['selectedDate'].set('2026-12-22');
+    fixture.detectChanges();
+
+    const banner = fixture.nativeElement.querySelector(
+      '[data-testid="today-date-context-banner"]',
+    ) as HTMLElement | null;
+    expect(banner?.textContent).toContain('Backfilling 2026-12-22');
+
+    const collapseBtn = fixture.nativeElement.querySelector(
+      '[data-testid="today-heatmap-collapse-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(collapseBtn).toBeTruthy();
+    collapseBtn!.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="consistency-heatmap"]')).toBeNull();
   });
 });

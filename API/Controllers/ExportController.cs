@@ -29,4 +29,22 @@ public sealed class ExportController(IAnalyticsService analyticsService) : Coach
             var fileName = $"coach-logs-{DateTime.UtcNow:yyyyMMdd}.csv";
             return File(bytes, "text/csv; charset=utf-8", fileName);
         });
+
+    [HttpPost("import")]
+    [RequestSizeLimit(10_485_760)]
+    [ProducesResponseType(typeof(CoachImportResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public Task<IActionResult> ImportJson(
+        [FromBody] CoachArchiveImportRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteDomainAsync(async () =>
+            Ok(
+                await analyticsService.ImportJsonAsync(
+                    CurrentUserId,
+                    request.ArchiveJson,
+                    cancellationToken
+                )
+            )
+        );
 }

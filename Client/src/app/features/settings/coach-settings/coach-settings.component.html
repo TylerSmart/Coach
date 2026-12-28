@@ -211,6 +211,12 @@
               <mat-slide-toggle formControlName="enableWeeklyBriefPush">
                 Weekly coaching brief ready notifications
               </mat-slide-toggle>
+              <mat-slide-toggle
+                formControlName="autoWeeklyBriefEnabled"
+                data-testid="auto-weekly-brief-toggle"
+              >
+                Auto-generate Weekly Coaching Brief on Sunday evenings
+              </mat-slide-toggle>
             </div>
             @if (form.controls.enableOverdueBlockReminders.value) {
               <div class="two-col" style="margin-top: 0.75rem">
