@@ -155,7 +155,8 @@
     } @else {
       <div class="invites-list">
         @for (invite of invites(); track invite.id) {
-          <div
+          <mat-card
+            appearance="outlined"
             class="invite-item"
             [class.is-revoked]="invite.isRevoked || !!invite.revokedAt"
             [class.is-redeemed]="invite.isRedeemed || !!invite.redeemedAt"
@@ -240,7 +241,7 @@
                 <mat-icon>delete_outline</mat-icon>
               </button>
             </div>
-          </div>
+          </mat-card>
         }
       </div>
     }

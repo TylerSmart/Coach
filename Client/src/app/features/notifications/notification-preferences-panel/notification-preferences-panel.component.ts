@@ -1,14 +1,8 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  OnInit,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
 import { MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -37,6 +31,7 @@ import { NotificationService } from '../../../core/services/notification/notific
   imports: [
     ReactiveFormsModule,
     MatButtonModule,
+    MatCardModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -48,7 +43,6 @@ import { NotificationService } from '../../../core/services/notification/notific
   providers: [provideCoachDateAdapter()],
   templateUrl: './notification-preferences-panel.component.html',
   styleUrl: './notification-preferences-panel.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class NotificationPreferencesPanelComponent implements OnInit {
   private readonly fb = inject(FormBuilder);

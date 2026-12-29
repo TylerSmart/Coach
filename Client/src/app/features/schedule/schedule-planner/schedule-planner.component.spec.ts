@@ -717,8 +717,8 @@ describe('SchedulePlannerComponent', () => {
 
     // Legend toggle hides a source and restores it
     const legendBtn = fixture.nativeElement.querySelector(
-      '[data-testid="grid-legend-source-1"]',
-    ) as HTMLButtonElement | null;
+      '[data-testid="grid-legend-source-1"] .mdc-evolution-chip__action--primary',
+    ) as HTMLElement | null;
     expect(legendBtn).toBeTruthy();
     legendBtn!.click();
     fixture.detectChanges();

@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import {
   MAT_DIALOG_DATA,
   MatDialogActions,
@@ -11,6 +12,7 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { HabitDto, HabitLogStatus } from '../../../core/models/coach.models';
 import {
@@ -35,9 +37,11 @@ export interface FocusTimerDialogData {
     MatDialogContent,
     MatDialogActions,
     MatButtonModule,
+    MatButtonToggleModule,
     MatFormFieldModule,
     MatInputModule,
     MatIconModule,
+    MatProgressSpinnerModule,
   ],
   templateUrl: './focus-timer-dialog.component.html',
   styleUrl: './focus-timer-dialog.component.scss',
@@ -59,12 +63,6 @@ export class FocusTimerDialogComponent {
     this.data?.defaultMinutes ?? this.data?.habit?.estimatedMinutes ?? 20,
   );
   protected readonly isLogging = signal<boolean>(false);
-  protected readonly circumference = 2 * Math.PI * 66;
-
-  protected readonly strokeDashoffset = computed(() => {
-    const pct = this.timerService.progressPercent();
-    return this.circumference - (pct / 100) * this.circumference;
-  });
 
   protected readonly targetHabit = computed(() => this.data?.habit ?? null);
 

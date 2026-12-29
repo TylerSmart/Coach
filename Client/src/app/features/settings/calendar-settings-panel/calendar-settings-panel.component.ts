@@ -4,6 +4,7 @@ import { FormBuilder, FormGroupDirective, ReactiveFormsModule, Validators } from
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -15,6 +16,10 @@ import { ActivatedRoute } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { CalendarConnectionDto, IcsSubscriptionDto } from '../../../core/models/coach.models';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
+import {
+  ConfirmDialogComponent,
+  ConfirmDialogData,
+} from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 
 @Component({
   selector: 'app-calendar-settings-panel',
@@ -36,6 +41,7 @@ import { CalendarService } from '../../../core/services/calendar/calendar.servic
 })
 export class CalendarSettingsPanelComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
+  private readonly dialog = inject(MatDialog);
   private readonly calendarService = inject(CalendarService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly route = inject(ActivatedRoute);
@@ -155,17 +161,35 @@ export class CalendarSettingsPanelComponent implements OnInit {
   }
 
   protected disconnectGoogle(): void {
-    this.isSyncing.set(true);
-    this.calendarService.disconnectGoogle().subscribe({
-      next: () => {
-        this.isSyncing.set(false);
-        this.loadData(false);
-        this.snackBar.open('Google Calendar disconnected.', 'Close', { duration: 2500 });
-      },
-      error: () => {
-        this.isSyncing.set(false);
-      },
-    });
+    const email = this.connection()?.accountEmail;
+    this.dialog
+      .open<ConfirmDialogComponent, ConfirmDialogData, boolean>(ConfirmDialogComponent, {
+        data: {
+          title: 'Disconnect Google Calendar?',
+          message: email
+            ? `Disconnect "${email}" and stop syncing Google Calendar events with Coach?`
+            : 'Disconnect Google Calendar and stop syncing events with Coach?',
+          confirmText: 'Disconnect',
+          isDestructive: true,
+        },
+      })
+      .afterClosed()
+      .subscribe((confirmed) => {
+        if (!confirmed) {
+          return;
+        }
+        this.isSyncing.set(true);
+        this.calendarService.disconnectGoogle().subscribe({
+          next: () => {
+            this.isSyncing.set(false);
+            this.loadData(false);
+            this.snackBar.open('Google Calendar disconnected.', 'Close', { duration: 2500 });
+          },
+          error: () => {
+            this.isSyncing.set(false);
+          },
+        });
+      });
   }
 
   protected syncNow(): void {
@@ -265,12 +289,27 @@ export class CalendarSettingsPanelComponent implements OnInit {
   }
 
   protected deleteIcsFeed(feed: IcsSubscriptionDto): void {
-    this.calendarService.deleteIcsSubscription(feed.id).subscribe({
-      next: () => {
-        this.loadData(false);
-        this.snackBar.open('ICS feed removed.', 'Close', { duration: 2500 });
-      },
-      error: () => undefined,
-    });
+    this.dialog
+      .open<ConfirmDialogComponent, ConfirmDialogData, boolean>(ConfirmDialogComponent, {
+        data: {
+          title: 'Remove Calendar Feed?',
+          message: `Remove "${feed.name}" and its synced events from Coach?`,
+          confirmText: 'Delete',
+          isDestructive: true,
+        },
+      })
+      .afterClosed()
+      .subscribe((confirmed) => {
+        if (!confirmed) {
+          return;
+        }
+        this.calendarService.deleteIcsSubscription(feed.id).subscribe({
+          next: () => {
+            this.loadData(false);
+            this.snackBar.open('ICS feed removed.', 'Close', { duration: 2500 });
+          },
+          error: () => undefined,
+        });
+      });
   }
 }

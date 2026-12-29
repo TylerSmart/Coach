@@ -28,6 +28,7 @@ describe('GoalsWorkspaceComponent', () => {
           useValue: {
             goalsChanged$: new Subject<void>(),
             getGoals: vi.fn().mockReturnValue(of([])),
+            deleteMilestone: vi.fn().mockReturnValue(of(void 0)),
             notifyGoalsChanged: vi.fn(),
           },
         },
@@ -38,10 +39,17 @@ describe('GoalsWorkspaceComponent', () => {
             getHabits: vi.fn().mockReturnValue(of([])),
             getVacationPasses: vi.fn().mockReturnValue(of([])),
             createVacationPass: vi.fn().mockReturnValue(of({ removedScheduledBlocksCount: 2 })),
+            deleteVacationPass: vi.fn().mockReturnValue(of(void 0)),
             notifyHabitsChanged: vi.fn(),
           },
         },
-        { provide: LifeAreasService, useValue: { getAll: vi.fn().mockReturnValue(of([])) } },
+        {
+          provide: LifeAreasService,
+          useValue: {
+            getAll: vi.fn().mockReturnValue(of([])),
+            delete: vi.fn().mockReturnValue(of(void 0)),
+          },
+        },
         { provide: RoutinesService, useValue: { getAll: vi.fn().mockReturnValue(of([])) } },
         {
           provide: CalendarService,
@@ -133,5 +141,46 @@ describe('GoalsWorkspaceComponent', () => {
 
     component['openVacationPassDialog']();
     expect(mockScheduleService.notifyScheduleChanged).toHaveBeenCalled();
+  });
+
+  it('requires confirmation before deleting milestones, life areas, or vacation passes', () => {
+    const dialog = TestBed.inject(MatDialog) as unknown as { open: ReturnType<typeof vi.fn> };
+    const goalsService = TestBed.inject(GoalsService) as unknown as {
+      deleteMilestone: ReturnType<typeof vi.fn>;
+    };
+    const lifeAreasService = TestBed.inject(LifeAreasService) as unknown as {
+      delete: ReturnType<typeof vi.fn>;
+    };
+    const habitsService = TestBed.inject(HabitsService) as unknown as {
+      deleteVacationPass: ReturnType<typeof vi.fn>;
+    };
+
+    const goal = { id: 'g-1', title: 'Run 10K' } as never;
+    const milestone = { id: 'm-1', title: '5K tempo' } as never;
+    const area = { id: 'a-1', name: 'Health' } as never;
+    const pass = {
+      id: 'p-1',
+      title: 'Trip',
+      startDate: '2026-12-28',
+      endDate: '2026-12-30',
+    } as never;
+
+    dialog.open.mockReturnValue({ afterClosed: () => of(false) });
+    component['deleteMilestone'](goal, milestone);
+    component['deleteLifeArea'](area);
+    component['deleteVacationPass'](pass);
+
+    expect(goalsService.deleteMilestone).not.toHaveBeenCalled();
+    expect(lifeAreasService.delete).not.toHaveBeenCalled();
+    expect(habitsService.deleteVacationPass).not.toHaveBeenCalled();
+
+    dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+    component['deleteMilestone'](goal, milestone);
+    component['deleteLifeArea'](area);
+    component['deleteVacationPass'](pass);
+
+    expect(goalsService.deleteMilestone).toHaveBeenCalledWith('g-1', 'm-1');
+    expect(lifeAreasService.delete).toHaveBeenCalledWith('a-1');
+    expect(habitsService.deleteVacationPass).toHaveBeenCalledWith('p-1');
   });
 });

@@ -1,15 +1,9 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { provideNativeDateAdapter } from '@angular/material/core';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -18,6 +12,8 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSliderModule } from '@angular/material/slider';
+import { MatTimepickerModule } from '@angular/material/timepicker';
+import { fromLocalTime, toLocalTime } from '../../../../core/api/iso-date';
 import type {
   LlmConnectionDto,
   LlmConnectionTestResultDto,
@@ -46,10 +42,11 @@ export interface LlmConnectionDialogData {
     MatSelectModule,
     MatSlideToggleModule,
     MatSliderModule,
+    MatTimepickerModule,
   ],
+  providers: [provideNativeDateAdapter()],
   templateUrl: './llm-connection-dialog.component.html',
   styleUrl: './llm-connection-dialog.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LlmConnectionDialogComponent {
   private readonly fb = inject(FormBuilder);
@@ -106,9 +103,9 @@ export class LlmConnectionDialogComponent {
       this.data?.connection?.dailyQuotaResetTimezone ?? 'UTC',
       [Validators.maxLength(64)],
     ),
-    dailyQuotaResetTime: this.fb.nonNullable.control(
-      this.data?.connection?.dailyQuotaResetTime ?? '00:00',
-      [Validators.pattern(/^([01]\d|2[0-3]):[0-5]\d$/)],
+    dailyQuotaResetTime: this.fb.control<Date | null>(
+      fromLocalTime(this.data?.connection?.dailyQuotaResetTime ?? '00:00'),
+      [Validators.required],
     ),
   });
 
@@ -177,7 +174,7 @@ export class LlmConnectionDialogComponent {
       requestsPerMinute: values.requestsPerMinute,
       dailyRequestQuota: values.dailyRequestQuota,
       dailyQuotaResetTimezone: values.dailyQuotaResetTimezone.trim() || 'UTC',
-      dailyQuotaResetTime: values.dailyQuotaResetTime.trim() || '00:00',
+      dailyQuotaResetTime: toLocalTime(values.dailyQuotaResetTime) ?? '00:00',
     };
     const editing = this.editingConnection();
     const request$ = editing

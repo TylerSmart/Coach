@@ -69,6 +69,15 @@ export class SlipLogDialogComponent {
     );
   }
 
+  protected setTagSelected(tag: string, selected: boolean): void {
+    this.selectedTags.update((curr) => {
+      if (selected) {
+        return curr.includes(tag) ? curr : [...curr, tag];
+      }
+      return curr.filter((t) => t !== tag);
+    });
+  }
+
   protected addCustomTag(): void {
     const raw = this.form.controls.customTag.value.trim();
     if (!raw) {

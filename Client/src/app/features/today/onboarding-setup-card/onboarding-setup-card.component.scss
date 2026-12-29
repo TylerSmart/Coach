@@ -52,10 +52,32 @@
   color: var(--mat-sys-on-primary);
 }
 
+.onboarding-stepper {
+  --mat-stepper-container-color: transparent;
+  background: transparent;
+
+  ::ng-deep .mat-horizontal-stepper-header-container {
+    margin-bottom: 0.4rem;
+  }
+
+  ::ng-deep .mat-horizontal-content-container {
+    padding: 0.25rem 0 0;
+  }
+
+  ::ng-deep .mat-vertical-content-container {
+    margin-left: 12px;
+  }
+
+  ::ng-deep .mat-vertical-content {
+    padding: 0.25rem 0 0.75rem 0.75rem;
+  }
+}
+
 .step-body {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+  padding-top: 0.25rem;
 }
 
 .tz-row {

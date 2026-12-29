@@ -1,14 +1,33 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, OnInit, inject, input, output, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  Component,
+  DestroyRef,
+  OnInit,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatChipsModule } from '@angular/material/chips';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatListModule } from '@angular/material/list';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatDrawer, MatSidenavModule } from '@angular/material/sidenav';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { map } from 'rxjs';
+import {
+  ConfirmDialogComponent,
+  ConfirmDialogData,
+} from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import {
   CoachConversationDto,
   CoachMessageDto,
@@ -23,21 +42,32 @@ import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
     FormsModule,
     MatButtonModule,
     MatCardModule,
+    MatChipsModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatListModule,
     MatProgressSpinnerModule,
+    MatSidenavModule,
   ],
   templateUrl: './coach-chat.component.html',
   styleUrl: './coach-chat.component.scss',
 })
 export class CoachChatComponent implements OnInit {
   private readonly coachAiService = inject(CoachAiService);
+  private readonly breakpointObserver = inject(BreakpointObserver);
+  private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly sessionsDrawer = viewChild<MatDrawer>('sessionsDrawer');
 
   readonly aiReady = input<boolean>(false);
   readonly proposalResponded = output<void>();
+
+  protected readonly isCompactLayout = toSignal(
+    this.breakpointObserver.observe('(max-width: 820px)').pipe(map((r) => r.matches)),
+    { initialValue: false },
+  );
 
   protected readonly conversations = signal<CoachConversationDto[]>([]);
   protected readonly activeConversationId = signal<string | null>(null);
@@ -83,6 +113,9 @@ export class CoachChatComponent implements OnInit {
   protected selectConversation(id: string): void {
     this.activeConversationId.set(id);
     this.loadMessages(id);
+    if (this.isCompactLayout()) {
+      void this.sessionsDrawer()?.close();
+    }
   }
 
   protected startNewConversation(): void {
@@ -91,6 +124,9 @@ export class CoachChatComponent implements OnInit {
         this.conversations.update((curr) => [conv, ...curr]);
         this.activeConversationId.set(conv.id);
         this.messages.set([]);
+        if (this.isCompactLayout()) {
+          void this.sessionsDrawer()?.close();
+        }
       },
       error: () => {
         this.snackBar.open('Could not create coaching session.', 'Close', { duration: 3000 });
@@ -100,20 +136,38 @@ export class CoachChatComponent implements OnInit {
 
   protected deleteConversation(conv: CoachConversationDto, event: Event): void {
     event.stopPropagation();
-    this.coachAiService.deleteConversation(conv.id).subscribe({
-      next: () => {
-        const remaining = this.conversations().filter((c) => c.id !== conv.id);
-        this.conversations.set(remaining);
-        if (this.activeConversationId() === conv.id) {
-          this.activeConversationId.set(remaining[0]?.id ?? null);
-          if (remaining[0]) {
-            this.loadMessages(remaining[0].id);
-          } else {
-            this.messages.set([]);
-          }
-        }
+    const ref = this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(
+      ConfirmDialogComponent,
+      {
+        width: '400px',
+        maxWidth: '95vw',
+        data: {
+          title: 'Delete Coaching Session',
+          message: `Delete session "${conv.title}" and its message history?`,
+          confirmText: 'Delete',
+          isDestructive: true,
+        },
       },
-      error: () => undefined,
+    );
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) {
+        return;
+      }
+      this.coachAiService.deleteConversation(conv.id).subscribe({
+        next: () => {
+          const remaining = this.conversations().filter((c) => c.id !== conv.id);
+          this.conversations.set(remaining);
+          if (this.activeConversationId() === conv.id) {
+            this.activeConversationId.set(remaining[0]?.id ?? null);
+            if (remaining[0]) {
+              this.loadMessages(remaining[0].id);
+            } else {
+              this.messages.set([]);
+            }
+          }
+        },
+        error: () => undefined,
+      });
     });
   }
 

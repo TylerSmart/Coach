@@ -182,7 +182,7 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         await Expect(Page.Locator("h1")).ToContainTextAsync("Schedule");
 
         var mobileNav = Page.Locator("nav.mobile-bottom-nav");
-        var topBar = Page.Locator("header.top-bar");
+        var topBar = Page.Locator("mat-toolbar.top-bar");
         await Expect(mobileNav).ToBeVisibleAsync();
         await Expect(topBar).ToBeVisibleAsync();
 

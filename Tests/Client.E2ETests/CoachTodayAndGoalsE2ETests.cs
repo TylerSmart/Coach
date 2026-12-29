@@ -243,7 +243,7 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await Expect(routineDialog).ToBeVisibleAsync();
         await routineDialog.Locator("input[formcontrolname='name']").FillAsync("Morning Launchpad");
         await routineDialog
-            .Locator("button.add-habit-chip", new() { HasText = "Morning Run & Stretch" })
+            .Locator(".add-habit-chip", new() { HasText = "Morning Run & Stretch" })
             .ClickAsync();
         await routineDialog.Locator("button[type='submit']").ClickAsync();
         await Expect(routineDialog).Not.ToBeVisibleAsync();
@@ -344,9 +344,7 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await caffeineCard.Locator("button", new() { HasText = "Slip" }).ClickAsync();
         var slipDialog = Page.Locator("app-slip-log-dialog");
         await Expect(slipDialog).ToBeVisibleAsync();
-        await slipDialog
-            .Locator("button.reason-chip", new() { HasText = "Too tired" })
-            .ClickAsync();
+        await slipDialog.Locator(".reason-chip", new() { HasText = "Too tired" }).ClickAsync();
         await slipDialog
             .Locator("textarea[formcontrolname='note']")
             .FillAsync("Long deploy afternoon");
@@ -418,7 +416,8 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
             .ClickAsync();
         await Expect(Page).ToHaveURLAsync(new Regex(".*/settings.*"));
         await Expect(Page.Locator("h1")).ToContainTextAsync("Coach Preferences");
-        await Page.Locator("button.persona-card", new() { HasText = "Analytical" }).ClickAsync();
+        await Page.Locator("mat-radio-button.persona-card", new() { HasText = "Analytical" })
+            .ClickAsync();
         await Page.Locator("button", new() { HasText = "Save Coach Preferences" }).ClickAsync();
         await Expect(Page.Locator(".mat-mdc-snack-bar-container", new() { HasText = "saved" }))
             .ToBeVisibleAsync();
@@ -725,9 +724,9 @@ public sealed class CoachTodayAndGoalsE2ETests : E2ETestBase
         await Expect(habitDialog.GetByTestId("habit-recurrence-custom-panel")).ToBeVisibleAsync();
         await Expect(habitDialog.GetByTestId("habit-recurrence-interval-input"))
             .ToHaveValueAsync("2");
-        await Expect(habitDialog.GetByTestId("habit-recurrence-weekday-0"))
+        await Expect(habitDialog.GetByTestId("habit-recurrence-weekday-0").Locator("button"))
             .ToHaveAttributeAsync("aria-pressed", "true");
-        await Expect(habitDialog.GetByTestId("habit-recurrence-weekday-2"))
+        await Expect(habitDialog.GetByTestId("habit-recurrence-weekday-2").Locator("button"))
             .ToHaveAttributeAsync("aria-pressed", "true");
     }
 

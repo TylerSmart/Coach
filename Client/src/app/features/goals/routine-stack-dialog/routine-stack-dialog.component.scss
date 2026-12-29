@@ -43,11 +43,13 @@
 
 .ordered-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 0.35rem;
   padding: 0.35rem 0.55rem;
-  border-radius: 0.55rem;
-  background: var(--mat-sys-surface-container);
+  --mat-card-outlined-container-shape: 0.55rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface-container);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
 
   .order-num {
     font-weight: 700;
@@ -65,28 +67,11 @@
 }
 
 .available-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+  display: block;
 }
 
 .add-habit-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.3rem 0.65rem;
-  border-radius: 9999px;
-  border: 1px dashed var(--mat-sys-outline);
-  background: var(--mat-sys-surface);
-  color: var(--mat-sys-on-surface);
   font-size: 0.8rem;
-  cursor: pointer;
-
-  mat-icon {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
-  }
 }
 
 @media (max-width: 520px) {

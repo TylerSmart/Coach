@@ -16,9 +16,28 @@
 }
 
 .filter-top-row,
-.filter-chips-drawer,
 .filter-group {
   display: contents;
+}
+
+.filter-chips-drawer {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: transparent;
+  box-shadow: none !important;
+  --mat-expansion-container-background-color: transparent;
+  --mat-expansion-container-shape: 0px;
+
+  ::ng-deep .mat-expansion-panel-body {
+    padding: 0;
+  }
+}
+
+.filter-drawer-inner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
 }
 
 .mobile-filters-toggle-btn,
@@ -69,31 +88,31 @@
     padding-block: 0;
     --mat-button-outlined-horizontal-padding: 0.7rem;
     --mat-button-outlined-icon-spacing: 0.3rem;
+    --mat-badge-background-color: var(--mat-sys-primary);
+    --mat-badge-text-color: var(--mat-sys-on-primary);
+    --mat-badge-container-size: 16px;
+    --mat-badge-text-size: 0.65rem;
+    --mat-badge-line-height: 16px;
+    --mat-badge-container-padding: 0 4px;
+    --mat-badge-container-overlap-offset: -8px;
     white-space: nowrap;
+
+    mat-icon {
+      overflow: visible;
+    }
 
     &.has-active {
       border-color: var(--mat-sys-primary);
       background: color-mix(in srgb, var(--mat-sys-primary-container) 42%, var(--mat-sys-surface));
+
+      mat-icon:not([iconPositionEnd]) {
+        margin-inline-end: 0.45rem;
+      }
     }
 
     .toggle-chevron {
       margin-inline-start: 0.1rem;
     }
-  }
-
-  .filter-count-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    border-radius: 9999px;
-    font-size: 0.7rem;
-    font-weight: 700;
-    line-height: 1;
-    background: var(--mat-sys-primary);
-    color: var(--mat-sys-on-primary);
   }
 
   .active-filters-summary {
@@ -114,17 +133,25 @@
   }
 
   .filter-chips-drawer {
-    display: none;
+    flex: 1 1 100%;
+    width: 100%;
+    border-radius: 0.85rem !important;
+    --mat-expansion-container-shape: 0.85rem;
 
     &.is-expanded {
-      display: flex;
-      flex-direction: column;
-      gap: 0.65rem;
-      padding: 0.75rem;
-      border-radius: 0.85rem;
-      background: var(--mat-sys-surface-container-low);
       border: 1px solid var(--mat-sys-outline-variant);
+      --mat-expansion-container-background-color: var(--mat-sys-surface-container-low);
+
+      ::ng-deep .mat-expansion-panel-body {
+        padding: 0.75rem;
+      }
     }
+  }
+
+  .filter-drawer-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
   }
 
   .filter-group {
@@ -146,32 +173,6 @@
     align-self: flex-start;
     min-height: 34px;
     padding-block: 0.25rem;
-  }
-}
-
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.35rem 0.75rem;
-  border-radius: 9999px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container-low);
-  color: var(--mat-sys-on-surface-variant);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-
-  mat-icon {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
-  }
-
-  &.active {
-    background: var(--mat-sys-secondary-container);
-    color: var(--mat-sys-on-secondary-container);
-    border-color: var(--mat-sys-secondary);
   }
 }
 
@@ -372,12 +373,14 @@
 
 .list-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.55rem 0.7rem;
-  border-radius: 0.7rem;
-  background: var(--mat-sys-surface-container);
+  --mat-card-outlined-container-shape: 0.7rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface-container);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
 
   .list-row-left {
     display: flex;

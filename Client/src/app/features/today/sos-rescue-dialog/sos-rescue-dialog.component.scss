@@ -19,8 +19,13 @@
 
 .guidance-card {
   padding: 0.9rem 1rem;
-  border-radius: 0.85rem;
-  background: var(--mat-sys-primary-container);
+  --mat-card-outlined-container-shape: 0.85rem;
+  --mat-card-outlined-container-color: var(--mat-sys-primary-container);
+  --mat-card-outlined-outline-color: color-mix(
+    in srgb,
+    var(--mat-sys-primary) 25%,
+    var(--mat-sys-outline-variant)
+  );
   color: var(--mat-sys-on-primary-container);
   margin-bottom: 0.75rem;
 
@@ -51,9 +56,9 @@
 
 .anchor-box {
   padding: 0.7rem 0.85rem;
-  border-radius: 0.75rem;
-  background: var(--mat-sys-surface-container);
-  border: 1px solid var(--mat-sys-outline-variant);
+  --mat-card-outlined-container-shape: 0.75rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface-container);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
 
   .anchor-label {
     display: block;
@@ -75,9 +80,9 @@
 
 .pause-timer-card {
   padding: 0.85rem 1rem;
-  border-radius: 0.85rem;
-  background: var(--mat-sys-surface-container-low);
-  border: 1px solid var(--mat-sys-outline-variant);
+  --mat-card-outlined-container-shape: 0.85rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface-container-low);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
 }
 
 .pause-header {
@@ -96,25 +101,19 @@
 }
 
 .pause-presets {
-  display: flex;
-  gap: 0.35rem;
+  --mat-button-toggle-shape: 9999px;
+  --mat-button-toggle-height: 30px;
+  --mat-button-toggle-label-text-size: 0.78rem;
+  --mat-button-toggle-background-color: var(--mat-sys-surface);
+  --mat-button-toggle-text-color: var(--mat-sys-on-surface);
+  --mat-button-toggle-selected-state-background-color: var(--mat-sys-secondary-container);
+  --mat-button-toggle-selected-state-text-color: var(--mat-sys-on-secondary-container);
+  --mat-button-toggle-divider-color: var(--mat-sys-outline-variant);
 }
 
 .preset-chip {
-  padding: 0.2rem 0.6rem;
-  border-radius: 9999px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface);
-  color: var(--mat-sys-on-surface);
   font-size: 0.78rem;
   font-weight: 600;
-  cursor: pointer;
-
-  &.active {
-    background: var(--mat-sys-secondary-container);
-    color: var(--mat-sys-on-secondary-container);
-    border-color: var(--mat-sys-secondary);
-  }
 }
 
 .pause-clock-row {
@@ -127,9 +126,9 @@
 .pep-talk-box {
   margin-top: 0.75rem;
   padding: 0.85rem 1rem;
-  border-radius: 0.85rem;
-  background: var(--mat-sys-surface-container-low);
-  border: 1px solid var(--mat-sys-outline-variant);
+  --mat-card-outlined-container-shape: 0.85rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface-container-low);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
   display: flex;
   flex-direction: column;
   gap: 0.55rem;

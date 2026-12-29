@@ -161,6 +161,14 @@
       font-size: 19px;
       width: 19px;
       height: 19px;
+      overflow: visible;
+      --mat-badge-background-color: var(--mat-sys-error);
+      --mat-badge-text-color: var(--mat-sys-on-error);
+      --mat-badge-container-size: 15px;
+      --mat-badge-text-size: 0.62rem;
+      --mat-badge-line-height: 15px;
+      --mat-badge-container-padding: 0 4px;
+      --mat-badge-container-overlap-offset: -7px;
     }
 
     &:hover:not(.active-nav-link) {
@@ -447,6 +455,14 @@
         font-size: 20px;
         width: 20px;
         height: 20px;
+        overflow: visible;
+        --mat-badge-background-color: var(--mat-sys-error);
+        --mat-badge-text-color: var(--mat-sys-on-error);
+        --mat-badge-container-size: 15px;
+        --mat-badge-text-size: 0.62rem;
+        --mat-badge-line-height: 15px;
+        --mat-badge-container-padding: 0 4px;
+        --mat-badge-container-overlap-offset: -7px;
       }
 
       > span {

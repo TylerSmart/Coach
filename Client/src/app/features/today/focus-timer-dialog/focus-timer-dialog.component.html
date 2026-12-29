@@ -27,18 +27,23 @@
   <mat-dialog-content class="dialog-content">
     @if (!timerService.isActive()) {
       <div class="setup-pane">
-        <div class="mode-pills" role="group" aria-label="Timer mode">
+        <mat-button-toggle-group
+          class="mode-pills compact-button-toggles"
+          [value]="selectedMode()"
+          (change)="selectedMode.set($event.value)"
+          hideSingleSelectionIndicator
+          aria-label="Timer mode"
+        >
           @for (mode of ['Countdown', 'Stopwatch', 'Pomodoro']; track mode) {
-            <button
-              type="button"
+            <mat-button-toggle
+              [value]="mode"
               class="mode-pill"
-              [class.active]="selectedMode() === mode"
               (click)="selectedMode.set($any(mode))"
             >
               {{ mode }}
-            </button>
+            </mat-button-toggle>
           }
-        </div>
+        </mat-button-toggle-group>
 
         @if (selectedMode() === 'Countdown') {
           <mat-form-field appearance="outline" class="duration-field">
@@ -67,18 +72,16 @@
       @let active = timerService.session()!;
       <div class="active-pane">
         <div class="ring-wrap">
-          <svg viewBox="0 0 160 160" class="progress-ring" aria-hidden="true">
-            <circle class="ring-track" cx="80" cy="80" r="66"></circle>
-            <circle
-              class="ring-fill"
-              [class.is-paused]="active.state !== 'running'"
-              cx="80"
-              cy="80"
-              r="66"
-              [attr.stroke-dasharray]="circumference"
-              [attr.stroke-dashoffset]="strokeDashoffset()"
-            ></circle>
-          </svg>
+          <div class="ring-track-backdrop" aria-hidden="true"></div>
+          <mat-progress-spinner
+            class="progress-spinner"
+            [class.is-paused]="active.state !== 'running'"
+            mode="determinate"
+            [diameter]="160"
+            [strokeWidth]="8"
+            [value]="timerService.progressPercent()"
+            aria-hidden="true"
+          ></mat-progress-spinner>
           <div class="ring-center">
             <span class="clock-text" data-testid="focus-timer-clock">
               {{ timerService.formattedClock() }}

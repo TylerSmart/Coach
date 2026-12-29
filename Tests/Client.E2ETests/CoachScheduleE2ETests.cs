@@ -43,7 +43,7 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
         await Page.Locator("nav.desktop-nav a[routerlink='/schedule']").ClickAsync();
         await Expect(Page.Locator("h1")).ToContainTextAsync("Schedule");
 
-        await Page.Locator("button.view-pill", new() { HasText = "7 Days" }).ClickAsync();
+        await Page.Locator(".view-pill", new() { HasText = "7 Days" }).ClickAsync();
         await Page.GetByTestId("propose-schedule-btn").ClickAsync();
 
         await Expect(Page.GetByTestId("confirm-drafts-banner")).ToBeVisibleAsync();
@@ -253,7 +253,7 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
                 .Not.ToContainTextAsync("Tomorrow Multi-Day Trip");
 
             // Switch to 7-Day view and verify tomorrow's 3-day all-day event spans only tomorrow..+2
-            await page.Locator("button.view-pill", new() { HasText = "7 Days" }).ClickAsync();
+            await page.Locator(".view-pill", new() { HasText = "7 Days" }).ClickAsync();
             var dayCards = page.Locator(".day-card");
             await Expect(dayCards).ToHaveCountAsync(7);
             await Expect(dayCards.Nth(0)).Not.ToContainTextAsync("Tomorrow Multi-Day Trip");
@@ -375,8 +375,7 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
 
         // Switch to 7 Days while staying in Time Grid and assert pixel-exact header/column alignment
         await Page.RunAndWaitForResponseAsync(
-            async () =>
-                await Page.Locator("button.view-pill", new() { HasText = "7 Days" }).ClickAsync(),
+            async () => await Page.Locator(".view-pill", new() { HasText = "7 Days" }).ClickAsync(),
             r => r.Url.Contains("/api/schedule") && r.Status == 200
         );
 
@@ -693,11 +692,11 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
             // Legend chip toggles visibility of Wife Calendar
             await Expect(page.GetByTestId("grid-calendar-legend")).ToBeVisibleAsync();
             await page.GetByTestId("grid-calendar-legend")
-                .Locator("button", new() { HasText = "Wife Calendar" })
+                .Locator(".grid-legend-chip", new() { HasText = "Wife Calendar" })
                 .ClickAsync();
             await Expect(wifeEvt).ToHaveCountAsync(0);
             await page.GetByTestId("grid-calendar-legend")
-                .Locator("button", new() { HasText = "Wife Calendar" })
+                .Locator(".grid-legend-chip", new() { HasText = "Wife Calendar" })
                 .ClickAsync();
             await Expect(wifeEvt).ToBeVisibleAsync();
 

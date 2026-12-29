@@ -202,7 +202,11 @@
       } @else {
         <div class="feeds-list">
           @for (feed of icsFeeds(); track feed.id) {
-            <div class="feed-row" [attr.data-testid]="'ics-feed-row-' + feed.name">
+            <mat-card
+              appearance="outlined"
+              class="feed-row"
+              [attr.data-testid]="'ics-feed-row-' + feed.name"
+            >
               <div class="feed-info">
                 <strong>{{ feed.name }}</strong>
                 <span class="feed-meta">{{ feed.maskedUrl }} · {{ feed.eventCount }} event(s)</span>
@@ -245,7 +249,7 @@
                   <mat-icon>delete</mat-icon>
                 </button>
               </div>
-            </div>
+            </mat-card>
           }
         </div>
       }

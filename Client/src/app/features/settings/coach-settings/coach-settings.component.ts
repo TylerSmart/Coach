@@ -7,6 +7,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatRadioModule } from '@angular/material/radio';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -37,6 +38,7 @@ import { CalendarSettingsPanelComponent } from '../calendar-settings-panel/calen
     MatIconModule,
     MatInputModule,
     MatProgressSpinnerModule,
+    MatRadioModule,
     MatSelectModule,
     MatSlideToggleModule,
     MatTabsModule,
@@ -62,6 +64,7 @@ export class CoachSettingsComponent implements OnInit {
   protected readonly isSaving = signal<boolean>(false);
   protected readonly isTestingMorningMotivation = signal<boolean>(false);
   protected readonly browserTimeZone = this.resolveBrowserTimeZone();
+  protected readonly timeZoneOptions = signal<string[]>(this.buildTimeZoneOptions());
   protected readonly lastAutoProposedLocalDate = signal<string | null>(null);
   protected readonly lastAutoProposedAtUtc = signal<string | null>(null);
   private hasCompletedOnboarding = false;
@@ -133,6 +136,9 @@ export class CoachSettingsComponent implements OnInit {
 
     this.preferencesService.getPreferences().subscribe({
       next: (prefs) => {
+        if (prefs.timeZoneId) {
+          this.ensureTimeZoneOption(prefs.timeZoneId);
+        }
         this.form.patchValue({
           timeZoneId: prefs.timeZoneId,
           activeDayStartLocal: fromLocalTime(prefs.activeDayStartLocal),
@@ -169,6 +175,7 @@ export class CoachSettingsComponent implements OnInit {
   protected detectBrowserTimeZone(): void {
     const tz = this.resolveBrowserTimeZone();
     if (tz) {
+      this.ensureTimeZoneOption(tz);
       this.form.controls.timeZoneId.setValue(tz);
     }
   }
@@ -194,6 +201,39 @@ export class CoachSettingsComponent implements OnInit {
       return Intl?.DateTimeFormat?.().resolvedOptions().timeZone ?? null;
     } catch {
       return null;
+    }
+  }
+
+  private buildTimeZoneOptions(): string[] {
+    let zones: string[] = [];
+    try {
+      if (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') {
+        zones = Intl.supportedValuesOf('timeZone');
+      }
+    } catch {
+      zones = [];
+    }
+    const base =
+      zones.length > 0
+        ? zones
+        : [
+            'UTC',
+            'America/New_York',
+            'America/Chicago',
+            'America/Denver',
+            'America/Los_Angeles',
+            'Europe/London',
+            'Europe/Paris',
+            'Asia/Tokyo',
+          ];
+    return Array.from(
+      new Set(['UTC', ...(this.browserTimeZone ? [this.browserTimeZone] : []), ...base]),
+    );
+  }
+
+  private ensureTimeZoneOption(tz: string): void {
+    if (tz && !this.timeZoneOptions().includes(tz)) {
+      this.timeZoneOptions.update((list) => [tz, ...list]);
     }
   }
 

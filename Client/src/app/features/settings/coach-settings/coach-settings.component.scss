@@ -80,6 +80,7 @@
 }
 
 .persona-card {
+  display: block;
   text-align: left;
   padding: 0.85rem;
   border-radius: 0.85rem;
@@ -87,14 +88,38 @@
   background: var(--mat-sys-surface);
   color: var(--mat-sys-on-surface);
   cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
+  --mdc-radio-selected-focus-icon-color: var(--mat-sys-primary);
+  --mdc-radio-selected-icon-color: var(--mat-sys-primary);
+  --mdc-radio-selected-hover-icon-color: var(--mat-sys-primary);
+  --mdc-radio-selected-pressed-icon-color: var(--mat-sys-primary);
+  --mat-radio-checked-ripple-color: color-mix(in srgb, var(--mat-sys-primary) 12%, transparent);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+
+  &:hover {
+    border-color: var(--mat-sys-outline);
+    background: var(--mat-sys-surface-container-low);
+  }
+
+  ::ng-deep .mdc-form-field {
+    width: 100%;
+    align-items: flex-start;
+  }
+
+  ::ng-deep .mdc-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0.15rem 0 0 0.25rem;
+    color: inherit;
+    cursor: pointer;
+  }
 
   .persona-head {
     display: flex;
     align-items: center;
     gap: 0.45rem;
+    margin-bottom: 0.3rem;
 
     mat-icon {
       color: var(--mat-sys-primary);
@@ -112,6 +137,19 @@
     background: var(--mat-sys-primary-container);
     color: var(--mat-sys-on-primary-container);
     border-color: var(--mat-sys-primary);
+    --mdc-radio-selected-focus-icon-color: var(--mat-sys-on-primary-container);
+    --mdc-radio-selected-icon-color: var(--mat-sys-on-primary-container);
+    --mdc-radio-selected-hover-icon-color: var(--mat-sys-on-primary-container);
+    --mdc-radio-selected-pressed-icon-color: var(--mat-sys-on-primary-container);
+
+    .persona-head mat-icon {
+      color: var(--mat-sys-on-primary-container);
+    }
+
+    p {
+      color: var(--mat-sys-on-primary-container);
+      opacity: 0.9;
+    }
   }
 }
 

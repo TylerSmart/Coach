@@ -101,7 +101,7 @@ describe('RecurrencePickerComponent (Coach)', () => {
     fixture.detectChanges();
 
     const sunBtn = fixture.nativeElement.querySelector(
-      '[data-testid="habit-recurrence-weekday-0"]',
+      '[data-testid="habit-recurrence-weekday-0"] button',
     ) as HTMLButtonElement;
     expect(sunBtn.getAttribute('aria-label')).toBe('Sunday');
 

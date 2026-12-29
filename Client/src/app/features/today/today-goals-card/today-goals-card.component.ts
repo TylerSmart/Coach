@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatExpansionModule } from '@angular/material/expansion';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -21,6 +22,7 @@ import { GoalDto, GoalMilestoneDto } from '../../../core/models/coach.models';
     MatButtonModule,
     MatCardModule,
     MatCheckboxModule,
+    MatExpansionModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -66,16 +68,20 @@ export class TodayGoalsCardComponent {
     return this.expandedGoalIds().has(goalId);
   }
 
-  protected toggleExpanded(goalId: string): void {
+  protected setExpanded(goalId: string, expanded: boolean): void {
     this.expandedGoalIds.update((curr) => {
       const next = new Set(curr);
-      if (next.has(goalId)) {
-        next.delete(goalId);
-      } else {
+      if (expanded) {
         next.add(goalId);
+      } else {
+        next.delete(goalId);
       }
       return next;
     });
+  }
+
+  protected toggleExpanded(goalId: string): void {
+    this.setExpanded(goalId, !this.isExpanded(goalId));
   }
 
   protected shareBadge(goal: GoalDto): string | null {

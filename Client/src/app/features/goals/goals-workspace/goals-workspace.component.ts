@@ -1,29 +1,35 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { DecimalPipe } from '@angular/common';
 import {
   Component,
   DestroyRef,
   ElementRef,
   OnInit,
+  afterRenderEffect,
   computed,
   effect,
   inject,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog } from '@angular/material/dialog';
+import { MatExpansionModule } from '@angular/material/expansion';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatListModule } from '@angular/material/list';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { ActivatedRoute } from '@angular/router';
-import { catchError, of } from 'rxjs';
+import { catchError, map, of } from 'rxjs';
 import {
   AvailableCalendarSourceDto,
   CalendarReminderMode,
@@ -49,7 +55,10 @@ import { RoutinesService } from '../../../core/services/routines/routines.servic
 import { ScheduleService } from '../../../core/services/schedule/schedule.service';
 import { SharingService } from '../../../core/services/sharing/sharing.service';
 import { formatHabitCadence } from '../../../core/utils/habit-recurrence';
-import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import {
+  ConfirmDialogComponent,
+  ConfirmDialogData,
+} from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { RoutineRunnerDialogComponent } from '../../today/routine-runner-dialog/routine-runner-dialog.component';
 import { GoalDialogComponent } from '../goal-dialog/goal-dialog.component';
 import { HabitDialogComponent } from '../habit-dialog/habit-dialog.component';
@@ -67,12 +76,16 @@ import { VacationPassDialogComponent } from '../vacation-pass-dialog/vacation-pa
   imports: [
     DecimalPipe,
     FormsModule,
+    MatBadgeModule,
     MatButtonModule,
     MatCardModule,
     MatCheckboxModule,
+    MatChipsModule,
+    MatExpansionModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatListModule,
     MatProgressBarModule,
     MatProgressSpinnerModule,
     MatTabsModule,
@@ -91,6 +104,7 @@ export class GoalsWorkspaceComponent implements OnInit {
   private readonly realtimeService = inject(CoachRealtimeService, { optional: true });
   private readonly route = inject(ActivatedRoute);
   private readonly hostElement = inject(ElementRef<HTMLElement>);
+  private readonly breakpointObserver = inject(BreakpointObserver);
   private readonly destroyRef = inject(DestroyRef);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
@@ -103,6 +117,10 @@ export class GoalsWorkspaceComponent implements OnInit {
   protected readonly selectedKindFilter = signal<HabitKind | null>(null);
   protected readonly selectedScopeFilter = signal<'all' | 'personal' | 'shared'>('all');
   protected readonly mobileFiltersExpanded = signal<boolean>(false);
+  protected readonly isMobileFiltersLayout = toSignal(
+    this.breakpointObserver.observe('(max-width: 600px)').pipe(map((r) => r.matches)),
+    { initialValue: false },
+  );
   protected readonly pendingInvitations = this.sharingService?.pendingInvitations ?? signal([]);
   protected readonly respondingShareId = signal<string | null>(null);
   protected readonly formatHabitCadence = formatHabitCadence;
@@ -189,6 +207,22 @@ export class GoalsWorkspaceComponent implements OnInit {
   });
 
   constructor() {
+    afterRenderEffect(() => {
+      const count = this.activeFilterCount();
+      this.selectedTab();
+      const badgeEl = this.hostElement.nativeElement.querySelector(
+        '[data-testid="goals-filters-toggle-btn"] .mat-badge-content',
+      );
+      if (!badgeEl) {
+        return;
+      }
+      if (count > 0) {
+        badgeEl.setAttribute('data-testid', 'goals-active-filter-count');
+      } else {
+        badgeEl.removeAttribute('data-testid');
+      }
+    });
+
     effect((onCleanup) => {
       const targetId = this.highlightedGoalId();
       this.filteredGoals();
@@ -390,16 +424,19 @@ export class GoalsWorkspaceComponent implements OnInit {
   }
 
   protected deleteGoal(goal: GoalDto): void {
-    const ref = this.dialog.open(ConfirmDialogComponent, {
-      width: '400px',
-      maxWidth: '95vw',
-      data: {
-        title: 'Delete Goal',
-        message: `Delete "${goal.title}" and its milestones? Linked habits will remain standalone.`,
-        confirmLabel: 'Delete',
-        isDestructive: true,
+    const ref = this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(
+      ConfirmDialogComponent,
+      {
+        width: '400px',
+        maxWidth: '95vw',
+        data: {
+          title: 'Delete Goal',
+          message: `Delete "${goal.title}" and its milestones? Linked habits will remain standalone.`,
+          confirmText: 'Delete',
+          isDestructive: true,
+        },
       },
-    });
+    );
     ref.afterClosed().subscribe((confirmed) => {
       if (!confirmed) {
         return;
@@ -436,7 +473,25 @@ export class GoalsWorkspaceComponent implements OnInit {
   }
 
   protected deleteMilestone(goal: GoalDto, milestone: GoalMilestoneDto): void {
-    this.goalsService.deleteMilestone(goal.id, milestone.id).subscribe(() => this.loadAll());
+    const ref = this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(
+      ConfirmDialogComponent,
+      {
+        width: '400px',
+        maxWidth: '95vw',
+        data: {
+          title: 'Delete Milestone',
+          message: `Delete milestone "${milestone.title}" from "${goal.title}"?`,
+          confirmText: 'Delete',
+          isDestructive: true,
+        },
+      },
+    );
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) {
+        return;
+      }
+      this.goalsService.deleteMilestone(goal.id, milestone.id).subscribe(() => this.loadAll());
+    });
   }
 
   protected openHabitDialog(habit?: HabitDto, defaultGoalId?: string): void {
@@ -466,16 +521,19 @@ export class GoalsWorkspaceComponent implements OnInit {
   }
 
   protected deleteHabit(habit: HabitDto): void {
-    const ref = this.dialog.open(ConfirmDialogComponent, {
-      width: '400px',
-      maxWidth: '95vw',
-      data: {
-        title: 'Delete Habit',
-        message: `Delete "${habit.title}" and its completion logs?`,
-        confirmLabel: 'Delete',
-        isDestructive: true,
+    const ref = this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(
+      ConfirmDialogComponent,
+      {
+        width: '400px',
+        maxWidth: '95vw',
+        data: {
+          title: 'Delete Habit',
+          message: `Delete "${habit.title}" and its completion logs?`,
+          confirmText: 'Delete',
+          isDestructive: true,
+        },
       },
-    });
+    );
     ref.afterClosed().subscribe((confirmed) => {
       if (!confirmed) {
         return;
@@ -522,16 +580,19 @@ export class GoalsWorkspaceComponent implements OnInit {
   }
 
   protected deleteRoutine(routine: RoutineStackDto): void {
-    const ref = this.dialog.open(ConfirmDialogComponent, {
-      width: '400px',
-      maxWidth: '95vw',
-      data: {
-        title: 'Delete Routine Stack',
-        message: `Delete routine "${routine.name}"? Member habits remain intact.`,
-        confirmLabel: 'Delete',
-        isDestructive: true,
+    const ref = this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(
+      ConfirmDialogComponent,
+      {
+        width: '400px',
+        maxWidth: '95vw',
+        data: {
+          title: 'Delete Routine Stack',
+          message: `Delete routine "${routine.name}"? Member habits remain intact.`,
+          confirmText: 'Delete',
+          isDestructive: true,
+        },
       },
-    });
+    );
     ref.afterClosed().subscribe((confirmed) => {
       if (!confirmed) {
         return;
@@ -561,7 +622,25 @@ export class GoalsWorkspaceComponent implements OnInit {
   }
 
   protected deleteLifeArea(area: LifeAreaDto): void {
-    this.lifeAreasService.delete(area.id).subscribe(() => this.loadAll());
+    const ref = this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(
+      ConfirmDialogComponent,
+      {
+        width: '400px',
+        maxWidth: '95vw',
+        data: {
+          title: 'Delete Life Area',
+          message: `Delete "${area.name}"? Goals and habits in this area remain intact.`,
+          confirmText: 'Delete',
+          isDestructive: true,
+        },
+      },
+    );
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) {
+        return;
+      }
+      this.lifeAreasService.delete(area.id).subscribe(() => this.loadAll());
+    });
   }
 
   protected openVacationPassDialog(): void {
@@ -591,7 +670,25 @@ export class GoalsWorkspaceComponent implements OnInit {
   }
 
   protected deleteVacationPass(pass: VacationPassDto): void {
-    this.habitsService.deleteVacationPass(pass.id).subscribe(() => this.loadAll());
+    const ref = this.dialog.open<ConfirmDialogComponent, ConfirmDialogData, boolean>(
+      ConfirmDialogComponent,
+      {
+        width: '400px',
+        maxWidth: '95vw',
+        data: {
+          title: 'Delete Rest Pass',
+          message: `Delete rest pass "${pass.title}" (${pass.startDate} to ${pass.endDate})?`,
+          confirmText: 'Delete',
+          isDestructive: true,
+        },
+      },
+    );
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) {
+        return;
+      }
+      this.habitsService.deleteVacationPass(pass.id).subscribe(() => this.loadAll());
+    });
   }
 
   protected formatCalendarReminderBadge(

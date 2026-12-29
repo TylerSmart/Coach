@@ -48,7 +48,8 @@
 
   <div class="profiles-list" data-testid="model-config-cards-list">
     @for (config of configurations(); track config.id) {
-      <div
+      <mat-card
+        appearance="outlined"
         class="profile-card model-config-card"
         [attr.data-testid]="'model-config-card-' + config.id"
       >
@@ -104,40 +105,43 @@
           </div>
         </div>
 
-        <div class="profile-chips">
-          <span class="profile-chip">On: {{ config.connectionName }}</span>
-          <span class="profile-chip">
+        <mat-chip-set
+          class="profile-chips compact-mat-chips"
+          [attr.aria-label]="'Settings for ' + config.displayName"
+        >
+          <mat-chip class="profile-chip">On: {{ config.connectionName }}</mat-chip>
+          <mat-chip class="profile-chip">
             {{ config.profileCount ?? 1 }}
             {{ (config.profileCount ?? 1) === 1 ? 'profile' : 'profiles' }}
-          </span>
+          </mat-chip>
           @if (
             config.provider === 'Ollama' &&
             config.ollamaGpuLayers !== null &&
             config.ollamaGpuLayers !== undefined
           ) {
-            <span class="profile-chip">GPU layers: {{ config.ollamaGpuLayers }}</span>
+            <mat-chip class="profile-chip">GPU layers: {{ config.ollamaGpuLayers }}</mat-chip>
           }
           @if (
             config.maxConcurrentRequests !== null && config.maxConcurrentRequests !== undefined
           ) {
-            <span class="profile-chip">Concurrent: {{ config.maxConcurrentRequests }}</span>
+            <mat-chip class="profile-chip">Concurrent: {{ config.maxConcurrentRequests }}</mat-chip>
           }
           @if (config.requestsPerMinute !== null && config.requestsPerMinute !== undefined) {
-            <span class="profile-chip">RPM: {{ config.requestsPerMinute }}</span>
+            <mat-chip class="profile-chip">RPM: {{ config.requestsPerMinute }}</mat-chip>
           }
           @if (config.dailyRequestQuota !== null && config.dailyRequestQuota !== undefined) {
-            <span class="profile-chip">RPD: {{ config.dailyRequestQuota }}</span>
+            <mat-chip class="profile-chip">RPD: {{ config.dailyRequestQuota }}</mat-chip>
           }
           @if (config.dailyQuotaResetTimezone || config.dailyQuotaResetTime) {
-            <span class="profile-chip">
+            <mat-chip class="profile-chip">
               Reset: {{ config.dailyQuotaResetTime || 'Inherit'
               }}{{
                 config.dailyQuotaResetTimezone ? ' (' + config.dailyQuotaResetTimezone + ')' : ''
               }}
-            </span>
+            </mat-chip>
           }
-        </div>
-      </div>
+        </mat-chip-set>
+      </mat-card>
     } @empty {
       @if (connections().length > 0) {
         <div class="empty-profiles-state">

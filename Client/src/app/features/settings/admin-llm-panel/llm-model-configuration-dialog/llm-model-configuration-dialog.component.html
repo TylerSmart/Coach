@@ -246,17 +246,20 @@
           </mat-form-field>
 
           <mat-form-field appearance="outline" class="form-field">
-            <mat-label>Reset Time of Day (HH:mm)</mat-label>
+            <mat-label>Reset Time of Day</mat-label>
             <input
               matInput
+              [matTimepicker]="modelResetPicker"
               formControlName="dailyQuotaResetTime"
               [placeholder]="
                 'Inherit (' + (selectedConnection()?.dailyQuotaResetTime || '00:00') + ')'
               "
               data-testid="model-config-reset-time"
             />
+            <mat-timepicker-toggle matIconSuffix [for]="modelResetPicker" />
+            <mat-timepicker #modelResetPicker />
             @if (form.controls.dailyQuotaResetTime.invalid) {
-              <mat-error>24-hour time in HH:mm format</mat-error>
+              <mat-error>Select a valid time of day</mat-error>
             }
           </mat-form-field>
         </div>

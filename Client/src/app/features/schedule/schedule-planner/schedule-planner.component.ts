@@ -11,11 +11,14 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatCardModule } from '@angular/material/card';
+import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, ParamMap, RouterLink } from '@angular/router';
 import { skip } from 'rxjs';
 import { fromDateOnly, toDateOnly } from '../../../core/api/iso-date';
@@ -125,7 +128,16 @@ interface GridDragState {
 
 @Component({
   selector: 'app-schedule-planner',
-  imports: [RouterLink, MatButtonModule, MatCardModule, MatIconModule, MatProgressSpinnerModule],
+  imports: [
+    RouterLink,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatCardModule,
+    MatChipsModule,
+    MatIconModule,
+    MatProgressSpinnerModule,
+    MatTooltipModule,
+  ],
   templateUrl: './schedule-planner.component.html',
   styleUrl: './schedule-planner.component.scss',
 })
@@ -1166,6 +1178,18 @@ export class SchedulePlannerComponent implements OnInit {
         next.delete(sourceKey);
       } else {
         next.add(sourceKey);
+      }
+      return next;
+    });
+  }
+
+  protected setCalendarSourceHidden(sourceKey: string, hidden: boolean): void {
+    this.hiddenCalendarSources.update((curr) => {
+      const next = new Set(curr);
+      if (hidden) {
+        next.add(sourceKey);
+      } else {
+        next.delete(sourceKey);
       }
       return next;
     });

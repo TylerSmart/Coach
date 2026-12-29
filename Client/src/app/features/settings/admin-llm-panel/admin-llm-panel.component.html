@@ -235,7 +235,11 @@
 
                   <div class="profile-model-group-cards">
                     @for (profile of section.profiles; track profile.id) {
-                      <div class="profile-card" [attr.data-testid]="'profile-card-' + profile.id">
+                      <mat-card
+                        appearance="outlined"
+                        class="profile-card"
+                        [attr.data-testid]="'profile-card-' + profile.id"
+                      >
                         <div class="profile-card-header">
                           <div class="profile-card-ident">
                             <h5 class="profile-card-title">{{ profile.name }}</h5>
@@ -307,28 +311,33 @@
                           <p class="profile-card-summary">{{ profile.summary }}</p>
                         }
 
-                        <div class="profile-chips">
+                        <mat-chip-set
+                          class="profile-chips compact-mat-chips"
+                          [attr.aria-label]="'Parameters for ' + profile.name"
+                        >
                           @if (!profile.provider || profile.provider === 'Ollama') {
-                            <span class="profile-chip">
+                            <mat-chip class="profile-chip">
                               Context: {{ profile.contextWindowTokens }}
-                            </span>
+                            </mat-chip>
                           }
-                          <span class="profile-chip">
+                          <mat-chip class="profile-chip">
                             Timeout: {{ profile.requestTimeoutSeconds }}s
-                          </span>
-                          <span class="profile-chip">
+                          </mat-chip>
+                          <mat-chip class="profile-chip">
                             Thinking: {{ profile.enableThinking ? 'On' : 'Off' }}
-                          </span>
+                          </mat-chip>
                           @if (profile.temperature !== null && profile.temperature !== undefined) {
-                            <span class="profile-chip">Temp: {{ profile.temperature }}</span>
+                            <mat-chip class="profile-chip"
+                              >Temp: {{ profile.temperature }}</mat-chip
+                            >
                           }
                           @if (profile.topP !== null && profile.topP !== undefined) {
-                            <span class="profile-chip">Top P: {{ profile.topP }}</span>
+                            <mat-chip class="profile-chip">Top P: {{ profile.topP }}</mat-chip>
                           }
                           @if (profile.topK !== null && profile.topK !== undefined) {
-                            <span class="profile-chip">Top K: {{ profile.topK }}</span>
+                            <mat-chip class="profile-chip">Top K: {{ profile.topK }}</mat-chip>
                           }
-                        </div>
+                        </mat-chip-set>
 
                         @if (profile.notes && profile.notes.length > 0) {
                           <ul class="profile-card-notes">
@@ -337,7 +346,7 @@
                             }
                           </ul>
                         }
-                      </div>
+                      </mat-card>
                     }
                   </div>
                 </section>

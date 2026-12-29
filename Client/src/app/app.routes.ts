@@ -1,7 +1,6 @@
 import { Routes } from '@angular/router';
 import { APP_NAME } from './app.branding';
 import { authGuard, guestGuard } from './core/guards/auth.guard';
-import { AppShellComponent } from './features/shell/app-shell/app-shell.component';
 
 export const routes: Routes = [
   {
@@ -40,7 +39,8 @@ export const routes: Routes = [
   },
   {
     path: '',
-    component: AppShellComponent,
+    loadComponent: () =>
+      import('./features/shell/app-shell/app-shell.component').then((m) => m.AppShellComponent),
     canActivate: [authGuard],
     children: [
       {

@@ -101,11 +101,13 @@ describe('FocusTimerDialogComponent', () => {
     expect(mockDialogRef.close).toHaveBeenCalledWith(true);
   });
 
-  it('renders smooth fractional strokeDashoffset, sound controls, and completed Time is up state', () => {
+  it('renders determinate progress spinner, sound controls, and completed Time is up state', () => {
     mockTimerService.progressPercent.set(12.5);
     fixture.detectChanges();
-    const expectedOffset = component['circumference'] * (1 - 0.125);
-    expect(component['strokeDashoffset']()).toBeCloseTo(expectedOffset, 2);
+    const spinner = fixture.nativeElement.querySelector(
+      'mat-progress-spinner.progress-spinner',
+    ) as HTMLElement | null;
+    expect(spinner?.getAttribute('aria-valuenow')).toBe('12.5');
 
     const soundToggle = fixture.nativeElement.querySelector(
       '[data-testid="focus-timer-sound-toggle"]',

@@ -4,12 +4,15 @@ import {
   DestroyRef,
   ElementRef,
   OnInit,
+  afterRenderEffect,
+  computed,
   effect,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatRippleModule } from '@angular/material/core';
@@ -60,6 +63,7 @@ const DEFAULT_NOTIFICATION_META: NotificationCardMeta = {
   selector: 'app-notification-bell',
   imports: [
     DatePipe,
+    MatBadgeModule,
     MatButtonModule,
     MatCardModule,
     MatDividerModule,
@@ -85,6 +89,7 @@ export class NotificationBellComponent implements OnInit {
   private readonly pwaService = inject(PwaService, { optional: true });
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly hostRef = inject(ElementRef<HTMLElement>);
 
   private readonly menuTrigger = viewChild(MatMenuTrigger);
   private readonly menuSurface = viewChild<ElementRef<HTMLElement>>('notifMenuSurface');
@@ -92,13 +97,22 @@ export class NotificationBellComponent implements OnInit {
   protected readonly unreadCount = this.notificationService.unreadCount;
   protected readonly pendingInvitations = this.sharingService?.pendingInvitations ?? signal([]);
   protected readonly pendingInviteCount = this.sharingService?.pendingCount ?? signal(0);
+  protected readonly totalBadgeCount = computed(
+    () => this.unreadCount() + this.pendingInviteCount(),
+  );
   protected readonly respondingShareId = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly items = signal<readonly UserNotificationDto[]>([]);
 
   constructor() {
     effect(() => {
-      void this.pwaService?.setAppBadge?.(this.unreadCount() + this.pendingInviteCount());
+      void this.pwaService?.setAppBadge?.(this.totalBadgeCount());
+    });
+
+    afterRenderEffect(() => {
+      this.totalBadgeCount();
+      const badgeEl = this.hostRef.nativeElement.querySelector('.mat-badge-content');
+      badgeEl?.setAttribute('data-testid', 'notification-unread-badge');
     });
 
     effect((onCleanup) => {

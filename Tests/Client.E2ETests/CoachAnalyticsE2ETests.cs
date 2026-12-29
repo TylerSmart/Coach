@@ -126,13 +126,13 @@ public sealed class CoachAnalyticsE2ETests : E2ETestBase
         );
         await Expect(heatmapCells).ToHaveCountAsync(90);
 
-        await Page.Locator("button.range-pill", new() { HasText = "30 Days" }).ClickAsync();
+        await Page.Locator(".range-pill", new() { HasText = "30 Days" }).ClickAsync();
         await Expect(heatmapCells).ToHaveCountAsync(30);
 
-        await Page.Locator("button.range-pill", new() { HasText = "1 Year" }).ClickAsync();
+        await Page.Locator(".range-pill", new() { HasText = "1 Year" }).ClickAsync();
         await Expect(heatmapCells).ToHaveCountAsync(365);
 
-        await Page.Locator("button.range-pill", new() { HasText = "90 Days" }).ClickAsync();
+        await Page.Locator(".range-pill", new() { HasText = "90 Days" }).ClickAsync();
         await Expect(heatmapCells).ToHaveCountAsync(90);
 
         var scopeWrapperBox = await Page.Locator(".habit-filter-field .mat-mdc-text-field-wrapper")

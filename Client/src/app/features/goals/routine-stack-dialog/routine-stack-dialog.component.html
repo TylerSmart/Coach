@@ -75,7 +75,7 @@
           @if (selectedHabitIds().length > 0) {
             <div class="ordered-list">
               @for (id of selectedHabitIds(); track id; let idx = $index) {
-                <div class="ordered-row">
+                <mat-card appearance="outlined" class="ordered-row">
                   <span class="order-num">{{ idx + 1 }}.</span>
                   <span class="order-name">{{ habitTitle(id) }}</span>
                   <button
@@ -107,22 +107,28 @@
                   >
                     <mat-icon>close</mat-icon>
                   </button>
-                </div>
+                </mat-card>
               }
             </div>
           }
 
           <span class="box-label">Add habits</span>
-          <div class="available-chips">
+          <mat-chip-set class="available-chips compact-mat-chips" aria-label="Add habits">
             @for (habit of data.habits; track habit.id) {
               @if (!selectedHabitIds().includes(habit.id)) {
-                <button type="button" class="add-habit-chip" (click)="toggleHabit(habit.id)">
-                  <mat-icon aria-hidden="true">add</mat-icon>
+                <mat-chip
+                  class="add-habit-chip"
+                  role="button"
+                  tabindex="0"
+                  (click)="toggleHabit(habit.id)"
+                  (keydown.enter)="toggleHabit(habit.id)"
+                >
+                  <mat-icon matChipAvatar aria-hidden="true">add</mat-icon>
                   <span>{{ habit.title }}</span>
-                </button>
+                </mat-chip>
               }
             }
-          </div>
+          </mat-chip-set>
         </div>
       </div>
     </mat-dialog-content>

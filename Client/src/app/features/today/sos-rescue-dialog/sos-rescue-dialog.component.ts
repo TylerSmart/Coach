@@ -1,6 +1,8 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatCardModule } from '@angular/material/card';
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -40,6 +42,8 @@ export interface SosRescueDialogData {
     MatDialogContent,
     MatDialogActions,
     MatButtonModule,
+    MatButtonToggleModule,
+    MatCardModule,
     MatFormFieldModule,
     MatSelectModule,
     MatIconModule,

@@ -136,7 +136,11 @@
       <div class="section-block">
         <h4>Starter Habits</h4>
         @for (h of draftHabits; track $index) {
-          <div class="habit-draft-card" [attr.data-testid]="'architect-habit-draft-' + $index">
+          <mat-card
+            appearance="outlined"
+            class="habit-draft-card"
+            [attr.data-testid]="'architect-habit-draft-' + $index"
+          >
             <div class="habit-draft-top">
               <mat-checkbox [(ngModel)]="h.included">Include Habit</mat-checkbox>
               <div class="habit-draft-meta-controls">
@@ -193,7 +197,7 @@
                 ></textarea>
               </mat-form-field>
             </div>
-          </div>
+          </mat-card>
         }
       </div>
 

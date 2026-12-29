@@ -51,33 +51,19 @@
 }
 
 .range-pills {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 2px;
   border-radius: 9999px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container-low);
-  box-sizing: border-box;
+  --mat-button-toggle-shape: 9999px;
+  --mat-button-toggle-height: 36px;
+  --mat-button-toggle-background-color: var(--mat-sys-surface-container-low);
+  --mat-button-toggle-text-color: var(--mat-sys-on-surface-variant);
+  --mat-button-toggle-selected-state-background-color: var(--mat-sys-primary);
+  --mat-button-toggle-selected-state-text-color: var(--mat-sys-on-primary);
+  --mat-button-toggle-divider-color: var(--mat-sys-outline-variant);
 }
 
 .range-pill {
-  height: 34px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 0.75rem;
-  border-radius: 9999px;
-  border: none;
-  background: transparent;
-  color: var(--mat-sys-on-surface-variant);
   font-size: 0.82rem;
   font-weight: 700;
-  cursor: pointer;
-
-  &.active {
-    background: var(--mat-sys-primary);
-    color: var(--mat-sys-on-primary);
-  }
 }
 
 .ramp-banner,
@@ -233,34 +219,30 @@
   }
 }
 
-.bar-track {
+.analytics-progress-bar {
   width: 100%;
   height: 10px;
   border-radius: 9999px;
-  background: var(--mat-sys-surface-container-highest);
-  border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
   overflow: hidden;
-}
-
-.bar-fill {
-  height: 100%;
-  border-radius: 9999px;
-  transition: width 220ms ease;
+  --mat-progress-bar-track-height: 10px;
+  --mat-progress-bar-active-indicator-height: 10px;
+  --mat-progress-bar-track-color: var(--mat-sys-surface-container-highest);
+  --mat-progress-bar-active-indicator-color: var(--app-chart-1);
 
   &.is-primary {
-    background: var(--app-chart-1);
+    --mat-progress-bar-active-indicator-color: var(--app-chart-1);
   }
 
   &.is-plum {
-    background: var(--app-chart-2);
+    --mat-progress-bar-active-indicator-color: var(--app-chart-2);
   }
 
   &.is-teal {
-    background: var(--app-chart-3);
+    --mat-progress-bar-active-indicator-color: var(--app-chart-3);
   }
 
   &.is-warn {
-    background: var(--app-warning);
+    --mat-progress-bar-active-indicator-color: var(--app-warning);
   }
 }
 
@@ -295,7 +277,11 @@
 
   .range-pill {
     width: 100%;
-    justify-content: center;
+
+    ::ng-deep .mat-button-toggle-button {
+      width: 100%;
+      justify-content: center;
+    }
   }
 
   .analytics-action-buttons {

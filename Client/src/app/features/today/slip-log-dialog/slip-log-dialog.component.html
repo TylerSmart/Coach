@@ -27,28 +27,30 @@
 
     <div class="tags-section">
       <span class="section-label">What got in the way?</span>
-      <div class="tag-chips" role="group" aria-label="Friction reason tags">
+      <mat-chip-listbox
+        class="tag-chips compact-mat-chips"
+        multiple
+        aria-label="Friction reason tags"
+      >
         @for (tag of builtInTags; track tag.value) {
-          <button
-            type="button"
+          <mat-chip-option
             class="reason-chip"
-            [class.selected]="selectedTags().includes(tag.value)"
-            (click)="toggleTag(tag.value)"
+            [selected]="selectedTags().includes(tag.value)"
+            (selectionChange)="setTagSelected(tag.value, $event.selected)"
           >
             {{ tag.label }}
-          </button>
+          </mat-chip-option>
         }
         @for (custom of customTags(); track custom) {
-          <button
-            type="button"
+          <mat-chip-option
             class="reason-chip"
-            [class.selected]="selectedTags().includes(custom)"
-            (click)="toggleTag(custom)"
+            [selected]="selectedTags().includes(custom)"
+            (selectionChange)="setTagSelected(custom, $event.selected)"
           >
             {{ custom }}
-          </button>
+          </mat-chip-option>
         }
-      </div>
+      </mat-chip-listbox>
     </div>
 
     <form class="slip-form" [formGroup]="form" (ngSubmit)="save()">

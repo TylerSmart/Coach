@@ -1,7 +1,7 @@
 <div class="shell-layout">
   <a class="skip-link" href="#main-content">Skip to content</a>
 
-  <header class="top-bar">
+  <mat-toolbar class="top-bar">
     <a class="brand-section" routerLink="/today" [attr.aria-label]="appName + ' home'">
       <span
         class="brand-badge"
@@ -20,7 +20,14 @@
 
     <nav class="desktop-nav" aria-label="Main Navigation">
       <a mat-button routerLink="/today" routerLinkActive="active-nav-link" class="nav-link">
-        <mat-icon>today</mat-icon>
+        <mat-icon
+          aria-hidden="false"
+          [matBadge]="offlineQueue.pendingCount() > 99 ? '99+' : offlineQueue.pendingCount()"
+          [matBadgeHidden]="offlineQueue.pendingCount() === 0"
+          matBadgeColor="warn"
+        >
+          today
+        </mat-icon>
         <span>Today</span>
       </a>
       <a mat-button routerLink="/schedule" routerLinkActive="active-nav-link" class="nav-link">
@@ -254,7 +261,7 @@
         </button>
       </mat-menu>
     </div>
-  </header>
+  </mat-toolbar>
 
   <!-- Server Reconnection Banner -->
   @if (authService.isBackendUnreachable()) {
@@ -291,23 +298,30 @@
 
   <!-- Mobile Bottom Navigation -->
   <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
-    <a routerLink="/today" routerLinkActive="active-tab" class="mobile-tab">
-      <mat-icon>today</mat-icon>
+    <a matRipple routerLink="/today" routerLinkActive="active-tab" class="mobile-tab">
+      <mat-icon
+        aria-hidden="false"
+        [matBadge]="offlineQueue.pendingCount() > 99 ? '99+' : offlineQueue.pendingCount()"
+        [matBadgeHidden]="offlineQueue.pendingCount() === 0"
+        matBadgeColor="warn"
+      >
+        today
+      </mat-icon>
       <span>Today</span>
     </a>
-    <a routerLink="/schedule" routerLinkActive="active-tab" class="mobile-tab">
+    <a matRipple routerLink="/schedule" routerLinkActive="active-tab" class="mobile-tab">
       <mat-icon>calendar_month</mat-icon>
       <span>Schedule</span>
     </a>
-    <a routerLink="/goals" routerLinkActive="active-tab" class="mobile-tab">
+    <a matRipple routerLink="/goals" routerLinkActive="active-tab" class="mobile-tab">
       <mat-icon>flag</mat-icon>
       <span>Goals</span>
     </a>
-    <a routerLink="/coach" routerLinkActive="active-tab" class="mobile-tab">
+    <a matRipple routerLink="/coach" routerLinkActive="active-tab" class="mobile-tab">
       <mat-icon>psychology</mat-icon>
       <span>Coach</span>
     </a>
-    <a routerLink="/analytics" routerLinkActive="active-tab" class="mobile-tab">
+    <a matRipple routerLink="/analytics" routerLinkActive="active-tab" class="mobile-tab">
       <mat-icon>insights</mat-icon>
       <span>Analytics</span>
     </a>

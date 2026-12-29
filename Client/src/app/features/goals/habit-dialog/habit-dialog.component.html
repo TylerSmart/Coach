@@ -26,6 +26,7 @@
       <div class="all-tips-bar">
         <span class="step-progress-text">Step {{ activeStepIndex() + 1 }} of {{ totalSteps }}</span>
         <button
+          mat-stroked-button
           type="button"
           class="tips-toggle-pill"
           [class.active]="showAllHelp()"
@@ -70,8 +71,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">Title &amp; action</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('title')"
                   [attr.aria-expanded]="isHelpVisible('title')"
                   aria-label="Explain habit title"
@@ -104,8 +106,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">Habit type</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('kind')"
                   [attr.aria-expanded]="isHelpVisible('kind')"
                   aria-label="Explain habit type"
@@ -143,8 +146,9 @@
                     }}
                   </span>
                   <button
+                    mat-icon-button
                     type="button"
-                    class="help-toggle-btn"
+                    class="help-toggle-btn compact-icon-btn"
                     [class.expanded]="isHelpVisible('targets')"
                     [attr.aria-expanded]="isHelpVisible('targets')"
                     aria-label="Explain daily target or cap"
@@ -195,8 +199,9 @@
                 <div class="field-label-row">
                   <span class="field-group-label">Organization (optional)</span>
                   <button
+                    mat-icon-button
                     type="button"
-                    class="help-toggle-btn"
+                    class="help-toggle-btn compact-icon-btn"
                     [class.expanded]="isHelpVisible('organization')"
                     [attr.aria-expanded]="isHelpVisible('organization')"
                     aria-label="Explain life area, goal, and routine stack"
@@ -256,8 +261,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">Start date</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('startDate')"
                   [attr.aria-expanded]="isHelpVisible('startDate')"
                   aria-label="Explain start date"
@@ -284,8 +290,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">Repeat</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('cadence')"
                   [attr.aria-expanded]="isHelpVisible('cadence')"
                   aria-label="Explain cadence options"
@@ -330,8 +337,9 @@
                 <div class="field-label-row">
                   <span class="field-group-label">Minimum Viable fallback</span>
                   <button
+                    mat-icon-button
                     type="button"
-                    class="help-toggle-btn"
+                    class="help-toggle-btn compact-icon-btn"
                     [class.expanded]="isHelpVisible('minimumViable')"
                     [attr.aria-expanded]="isHelpVisible('minimumViable')"
                     aria-label="Explain Minimum Viable fallback"
@@ -373,8 +381,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">Routine cue &amp; stacking</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('cues')"
                   [attr.aria-expanded]="isHelpVisible('cues')"
                   aria-label="Explain routine cue and habit stacking"
@@ -419,8 +428,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">If-Then obstacle plan</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('ifThen')"
                   [attr.aria-expanded]="isHelpVisible('ifThen')"
                   aria-label="Explain If-Then obstacle plan"
@@ -453,8 +463,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">Personal "Why"</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('why')"
                   [attr.aria-expanded]="isHelpVisible('why')"
                   aria-label="Explain Personal Why statement"
@@ -496,8 +507,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">Duration &amp; buffer</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('duration')"
                   [attr.aria-expanded]="isHelpVisible('duration')"
                   aria-label="Explain estimated duration and buffer minutes"
@@ -547,8 +559,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">Preferred time windows</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('window')"
                   [attr.aria-expanded]="isHelpVisible('window')"
                   aria-label="Explain preferred time windows"
@@ -641,8 +654,9 @@
               <div class="field-label-row">
                 <span class="field-group-label">Calendar &amp; progressive ramp-up</span>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('autoSchedule')"
                   [attr.aria-expanded]="isHelpVisible('autoSchedule')"
                   aria-label="Explain auto-scheduling"
@@ -675,8 +689,9 @@
                   Enable progressive ramp-up proposals (never silent)
                 </mat-slide-toggle>
                 <button
+                  mat-icon-button
                   type="button"
-                  class="help-toggle-btn"
+                  class="help-toggle-btn compact-icon-btn"
                   [class.expanded]="isHelpVisible('rampUp')"
                   [attr.aria-expanded]="isHelpVisible('rampUp')"
                   aria-label="Explain progressive ramp-up"
@@ -721,8 +736,9 @@
                 <div class="field-label-row">
                   <span class="field-group-label">Conflict calendar scope</span>
                   <button
+                    mat-icon-button
                     type="button"
-                    class="help-toggle-btn"
+                    class="help-toggle-btn compact-icon-btn"
                     [class.expanded]="isHelpVisible('calendars')"
                     [attr.aria-expanded]="isHelpVisible('calendars')"
                     aria-label="Explain calendar scoping"
@@ -815,8 +831,9 @@
                 <div class="field-label-row">
                   <span class="field-group-label">Google Calendar reminder</span>
                   <button
+                    mat-icon-button
                     type="button"
-                    class="help-toggle-btn"
+                    class="help-toggle-btn compact-icon-btn"
                     [class.expanded]="isHelpVisible('calendarReminder')"
                     [attr.aria-expanded]="isHelpVisible('calendarReminder')"
                     aria-label="Explain Google Calendar reminder"
@@ -854,20 +871,22 @@
                 </mat-form-field>
 
                 @if (calendarReminderModeValue() === 'Custom') {
-                  <div class="reminder-presets" role="group" aria-label="Quick reminder lead times">
+                  <mat-chip-listbox
+                    class="reminder-presets compact-mat-chips"
+                    aria-label="Quick reminder lead times"
+                  >
                     @for (preset of reminderPresets; track preset.minutes) {
-                      <button
-                        type="button"
+                      <mat-chip-option
                         class="preset-pill"
-                        [class.active]="calendarReminderMinutesValue() === preset.minutes"
-                        [attr.aria-pressed]="calendarReminderMinutesValue() === preset.minutes"
+                        [selected]="calendarReminderMinutesValue() === preset.minutes"
                         [attr.data-testid]="'habit-reminder-preset-' + preset.minutes"
+                        (selectionChange)="$event.selected && selectReminderPreset(preset.minutes)"
                         (click)="selectReminderPreset(preset.minutes)"
                       >
                         {{ preset.label }}
-                      </button>
+                      </mat-chip-option>
                     }
-                  </div>
+                  </mat-chip-listbox>
 
                   <mat-form-field appearance="outline" class="full-width">
                     <mat-label>Minutes before event start</mat-label>
@@ -918,8 +937,9 @@
                     >Push reminders{{ isEdit ? ' & archive' : '' }}</span
                   >
                   <button
+                    mat-icon-button
                     type="button"
-                    class="help-toggle-btn"
+                    class="help-toggle-btn compact-icon-btn"
                     [class.expanded]="isHelpVisible('notifications')"
                     [attr.aria-expanded]="isHelpVisible('notifications')"
                     aria-label="Explain push reminders and archiving"

@@ -213,7 +213,7 @@
 
 .context-window-section {
   display: grid;
-  grid-template-columns: 1fr 170px;
+  grid-template-columns: minmax(0, 1fr) 196px;
   grid-template-rows: auto auto;
   align-items: center;
   gap: 0.5rem 1rem;
@@ -233,9 +233,9 @@
 
   .context-window-slider {
     width: 100%;
+    min-width: 0;
     grid-column: 1;
     grid-row: 2;
-    accent-color: var(--mat-sys-primary);
   }
 
   .context-window-number {
@@ -328,9 +328,9 @@
   flex-direction: column;
   gap: 0.55rem;
   padding: 0.85rem 1rem;
-  border-radius: 10px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background-color: var(--mat-sys-surface);
+  --mat-card-outlined-container-shape: 10px;
+  --mat-card-outlined-container-color: var(--mat-sys-surface);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
 
   .profile-card-header {
     display: flex;
@@ -405,17 +405,13 @@
   }
 
   .profile-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
+    display: block;
 
     .profile-chip {
-      font-size: 0.75rem;
-      font-weight: 500;
-      padding: 0.18rem 0.55rem;
-      border-radius: 999px;
-      background-color: var(--mat-sys-surface-container-high);
-      color: var(--mat-sys-on-surface-variant);
+      --mat-chip-label-text-size: 0.75rem;
+      --mat-chip-elevated-container-color: var(--mat-sys-surface-container-high);
+      --mat-chip-label-text-color: var(--mat-sys-on-surface-variant);
+      --mat-chip-outline-width: 0;
     }
   }
 

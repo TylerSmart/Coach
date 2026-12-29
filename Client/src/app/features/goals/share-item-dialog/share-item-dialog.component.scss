@@ -138,35 +138,11 @@
 }
 
 .suggestion-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
+  display: block;
 }
 
 .suggestion-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.25rem 0.6rem;
-  border-radius: 9999px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface);
-  color: var(--mat-sys-on-surface);
-  font-size: 0.78rem;
   font-weight: 600;
-  cursor: pointer;
-
-  mat-icon {
-    font-size: 15px;
-    width: 15px;
-    height: 15px;
-  }
-
-  &:hover {
-    border-color: var(--mat-sys-primary);
-    background: var(--mat-sys-primary-container);
-    color: var(--mat-sys-on-primary-container);
-  }
 }
 
 .invite-actions {
@@ -182,13 +158,18 @@
 
 .member-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 0.65rem;
   padding: 0.55rem 0.7rem;
-  border-radius: 0.75rem;
-  background: var(--mat-sys-surface);
-  border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 65%, transparent);
+  --mat-card-outlined-container-shape: 0.75rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface);
+  --mat-card-outlined-outline-color: color-mix(
+    in srgb,
+    var(--mat-sys-outline-variant) 65%,
+    transparent
+  );
   flex-wrap: wrap;
 }
 

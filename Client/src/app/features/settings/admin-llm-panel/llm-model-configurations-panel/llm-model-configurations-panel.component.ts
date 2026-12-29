@@ -1,14 +1,8 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  inject,
-  input,
-  output,
-  signal,
-} from '@angular/core';
+import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
@@ -32,10 +26,17 @@ import { buildDeleteModelConfirmMessage } from '../admin-llm.utils';
 /** Saves each unique (Connection, Model) pair together with optional GPU offload and rate limits. */
 @Component({
   selector: 'app-llm-model-configurations-panel',
-  imports: [MatButtonModule, MatDividerModule, MatIconModule, MatMenuModule, MatTooltipModule],
+  imports: [
+    MatButtonModule,
+    MatCardModule,
+    MatChipsModule,
+    MatDividerModule,
+    MatIconModule,
+    MatMenuModule,
+    MatTooltipModule,
+  ],
   templateUrl: './llm-model-configurations-panel.component.html',
   styleUrl: './llm-model-configurations-panel.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LlmModelConfigurationsPanelComponent {
   private readonly destroyRef = inject(DestroyRef);

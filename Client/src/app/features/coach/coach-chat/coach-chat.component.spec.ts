@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Subject, of } from 'rxjs';
 import { CoachAiService } from '../../../core/services/coach/coach-ai.service';
@@ -33,6 +34,10 @@ describe('CoachChatComponent', () => {
             respondToProposal: vi.fn(),
           },
         },
+        {
+          provide: MatDialog,
+          useValue: { open: vi.fn().mockReturnValue({ afterClosed: () => of(false) }) },
+        },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
       ],
     }).compileComponents();
@@ -61,5 +66,30 @@ describe('CoachChatComponent', () => {
 
     const chips = fixture.nativeElement.querySelectorAll('[data-testid="chat-starter-chip"]');
     expect(chips.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('requires confirmation before deleting a coaching session', () => {
+    const coachService = TestBed.inject(CoachAiService) as unknown as {
+      deleteConversation: ReturnType<typeof vi.fn>;
+    };
+    coachService.deleteConversation.mockReturnValue(of(void 0));
+    const conv = {
+      id: 'c-1',
+      title: 'Session',
+      createdAt: '2026-12-22T00:00:00Z',
+      modifiedAt: '2026-12-22T00:00:00Z',
+      messageCount: 0,
+    };
+    component['conversations'].set([conv]);
+    component['activeConversationId'].set('c-1');
+
+    const dialog = TestBed.inject(MatDialog) as unknown as { open: ReturnType<typeof vi.fn> };
+    dialog.open.mockReturnValue({ afterClosed: () => of(false) });
+    component['deleteConversation'](conv, new Event('click'));
+    expect(coachService.deleteConversation).not.toHaveBeenCalled();
+
+    dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+    component['deleteConversation'](conv, new Event('click'));
+    expect(coachService.deleteConversation).toHaveBeenCalledWith('c-1');
   });
 });

@@ -152,9 +152,19 @@
     }
 
     <!-- Yearly Consistency Heatmap -->
-    <mat-card class="today-heatmap-card" data-testid="today-heatmap-card">
-      <div class="heatmap-card-head">
-        <div class="heatmap-head-copy">
+    <mat-expansion-panel
+      class="today-heatmap-card"
+      data-testid="today-heatmap-card"
+      [expanded]="!heatmapCollapsed()"
+      (opened)="heatmapCollapsed.set(false)"
+      (closed)="heatmapCollapsed.set(true)"
+    >
+      <mat-expansion-panel-header
+        data-testid="today-heatmap-collapse-btn"
+        [collapsedHeight]="'auto'"
+        [expandedHeight]="'auto'"
+      >
+        <mat-panel-title class="heatmap-head-copy">
           <div class="ritual-header">
             <mat-icon aria-hidden="true">calendar_view_month</mat-icon>
             <h2>Yearly Consistency</h2>
@@ -165,10 +175,12 @@
               {{ hm.endDate }}) · {{ todayHeatmapScopeLabel() }} · Click any past day to backfill
             </span>
           }
-        </div>
+        </mat-panel-title>
+      </mat-expansion-panel-header>
 
-        <div class="heatmap-controls">
-          @if (!heatmapCollapsed()) {
+      @if (!heatmapCollapsed()) {
+        <div class="heatmap-panel-body">
+          <div class="heatmap-controls">
             <mat-form-field
               appearance="outline"
               subscriptSizing="dynamic"
@@ -215,40 +227,23 @@
                 }
               </mat-select>
             </mat-form-field>
-          }
-
-          <button
-            mat-icon-button
-            type="button"
-            class="heatmap-collapse-btn"
-            data-testid="today-heatmap-collapse-btn"
-            [attr.aria-label]="
-              heatmapCollapsed() ? 'Expand yearly consistency' : 'Collapse yearly consistency'
-            "
-            [attr.aria-expanded]="!heatmapCollapsed()"
-            [matTooltip]="heatmapCollapsed() ? 'Expand heatmap' : 'Collapse heatmap'"
-            (click)="heatmapCollapsed.set(!heatmapCollapsed())"
-          >
-            <mat-icon>{{ heatmapCollapsed() ? 'expand_more' : 'expand_less' }}</mat-icon>
-          </button>
-        </div>
-      </div>
-
-      @if (!heatmapCollapsed()) {
-        @if (isLoadingHeatmap() && !todayHeatmap()) {
-          <div class="heatmap-loading">
-            <mat-spinner diameter="24"></mat-spinner>
-            <span>Loading yearly consistency...</span>
           </div>
-        } @else if (todayHeatmap(); as hm) {
-          <app-consistency-heatmap
-            [cells]="hm.cells"
-            [scrollToEnd]="todayHeatmapYear() === 'rolling'"
-            (dateSelected)="onHeatmapDateSelected($event)"
-          />
-        }
+
+          @if (isLoadingHeatmap() && !todayHeatmap()) {
+            <div class="heatmap-loading">
+              <mat-spinner diameter="24"></mat-spinner>
+              <span>Loading yearly consistency...</span>
+            </div>
+          } @else if (todayHeatmap(); as hm) {
+            <app-consistency-heatmap
+              [cells]="hm.cells"
+              [scrollToEnd]="todayHeatmapYear() === 'rolling'"
+              (dateSelected)="onHeatmapDateSelected($event)"
+            />
+          }
+        </div>
       }
-    </mat-card>
+    </mat-expansion-panel>
 
     <!-- Never Miss Twice Recovery Section -->
     @if (p.neverMissTwiceHabits.length > 0) {
@@ -562,34 +557,37 @@
         }
 
         @if (p.unscheduledActiveHabits.length > 0) {
-          <section class="unscheduled-group">
-            <button type="button" mat-button (click)="showUnscheduled.set(!showUnscheduled())">
-              <mat-icon>{{ showUnscheduled() ? 'expand_less' : 'expand_more' }}</mat-icon>
-              <span>
+          <mat-expansion-panel
+            class="unscheduled-group"
+            [expanded]="showUnscheduled()"
+            (opened)="showUnscheduled.set(true)"
+            (closed)="showUnscheduled.set(false)"
+          >
+            <mat-expansion-panel-header collapsedHeight="44px" expandedHeight="44px">
+              <mat-panel-title>
                 Off-day / completed weekly habits ({{ p.unscheduledActiveHabits.length }})
-              </span>
-            </button>
-            @if (showUnscheduled()) {
-              <div class="habits-grid">
-                @for (habit of p.unscheduledActiveHabits; track habit.id) {
-                  <app-habit-check-in-card
-                    [habit]="habit"
-                    [compact]="true"
-                    [busy]="busyHabitIds().has(habit.id)"
-                    (logStatus)="onLogStatus($event)"
-                    (incrementValue)="onIncrementValue($event)"
-                    (setLoggedValue)="onSetLoggedValue($event)"
-                    (openSlip)="openSlipDialog($event)"
-                    (openTimer)="openFocusTimer($event)"
-                    (openSos)="openSosRescue($event)"
-                    (editHabit)="openEditHabit($event)"
-                    (shareHabit)="openShareHabit($event)"
-                    (clearTodayLog)="onClearLog($event)"
-                  />
-                }
-              </div>
-            }
-          </section>
+              </mat-panel-title>
+            </mat-expansion-panel-header>
+
+            <div class="habits-grid">
+              @for (habit of p.unscheduledActiveHabits; track habit.id) {
+                <app-habit-check-in-card
+                  [habit]="habit"
+                  [compact]="true"
+                  [busy]="busyHabitIds().has(habit.id)"
+                  (logStatus)="onLogStatus($event)"
+                  (incrementValue)="onIncrementValue($event)"
+                  (setLoggedValue)="onSetLoggedValue($event)"
+                  (openSlip)="openSlipDialog($event)"
+                  (openTimer)="openFocusTimer($event)"
+                  (openSos)="openSosRescue($event)"
+                  (editHabit)="openEditHabit($event)"
+                  (shareHabit)="openShareHabit($event)"
+                  (clearTodayLog)="onClearLog($event)"
+                />
+              }
+            </div>
+          </mat-expansion-panel>
         }
 
         @if ((p.followingHabits?.length ?? 0) > 0) {

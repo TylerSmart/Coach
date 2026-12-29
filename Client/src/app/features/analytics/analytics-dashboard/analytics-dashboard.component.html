@@ -38,32 +38,23 @@
         </mat-select>
       </mat-form-field>
 
-      <div class="range-pills" role="group" aria-label="Timeframe window">
-        <button
-          type="button"
-          class="range-pill"
-          [class.active]="selectedDays() === 30"
-          (click)="setDays(30)"
-        >
+      <mat-button-toggle-group
+        class="range-pills compact-button-toggles"
+        [value]="selectedDays()"
+        (change)="setDays($event.value)"
+        hideSingleSelectionIndicator
+        aria-label="Timeframe window"
+      >
+        <mat-button-toggle [value]="30" class="range-pill" (click)="setDays(30)">
           30 Days
-        </button>
-        <button
-          type="button"
-          class="range-pill"
-          [class.active]="selectedDays() === 90"
-          (click)="setDays(90)"
-        >
+        </mat-button-toggle>
+        <mat-button-toggle [value]="90" class="range-pill" (click)="setDays(90)">
           90 Days
-        </button>
-        <button
-          type="button"
-          class="range-pill"
-          [class.active]="selectedDays() === 365"
-          (click)="setDays(365)"
-        >
+        </mat-button-toggle>
+        <mat-button-toggle [value]="365" class="range-pill" (click)="setDays(365)">
           1 Year
-        </button>
-      </div>
+        </mat-button-toggle>
+      </mat-button-toggle-group>
 
       <input
         #importFileInput
@@ -252,9 +243,11 @@
                   <strong>{{ tag.tag }}</strong>
                   <span>{{ tag.count }} ({{ tag.percentage | number: '1.0-0' }}%)</span>
                 </div>
-                <div class="bar-track">
-                  <div class="bar-fill is-warn" [style.width.%]="tag.percentage"></div>
-                </div>
+                <mat-progress-bar
+                  mode="determinate"
+                  class="analytics-progress-bar is-warn"
+                  [value]="tag.percentage"
+                ></mat-progress-bar>
               </div>
             }
           </div>
@@ -274,9 +267,11 @@
                   }}%)</span
                 >
               </div>
-              <div class="bar-track">
-                <div class="bar-fill is-primary" [style.width.%]="slot.completionRate"></div>
-              </div>
+              <mat-progress-bar
+                mode="determinate"
+                class="analytics-progress-bar is-primary"
+                [value]="slot.completionRate"
+              ></mat-progress-bar>
             </div>
           }
         </div>
@@ -295,9 +290,11 @@
                   }}%)</span
                 >
               </div>
-              <div class="bar-track">
-                <div class="bar-fill is-teal" [style.width.%]="wd.completionRate"></div>
-              </div>
+              <mat-progress-bar
+                mode="determinate"
+                class="analytics-progress-bar is-teal"
+                [value]="wd.completionRate"
+              ></mat-progress-bar>
             </div>
           }
         </div>
@@ -324,9 +321,11 @@
                   }
                 </span>
               </div>
-              <div class="bar-track">
-                <div class="bar-fill is-primary" [style.width.%]="g.progressPercent"></div>
-              </div>
+              <mat-progress-bar
+                mode="determinate"
+                class="analytics-progress-bar is-primary"
+                [value]="g.progressPercent"
+              ></mat-progress-bar>
             </div>
           }
         </div>

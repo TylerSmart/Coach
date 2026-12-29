@@ -115,19 +115,24 @@
             @if (availableSuggestions().length > 0) {
               <div class="suggestions-row">
                 <span class="suggestions-label">Prior collaborators:</span>
-                <div class="suggestion-chips">
+                <mat-chip-set
+                  class="suggestion-chips compact-mat-chips"
+                  aria-label="Prior collaborators"
+                >
                   @for (s of availableSuggestions(); track s.userId) {
-                    <button
-                      type="button"
+                    <mat-chip
                       class="suggestion-chip"
                       data-testid="collaborator-suggestion-chip"
+                      role="button"
+                      tabindex="0"
                       (click)="applySuggestion(s)"
+                      (keydown.enter)="applySuggestion(s)"
                     >
-                      <mat-icon aria-hidden="true">person</mat-icon>
+                      <mat-icon matChipAvatar aria-hidden="true">person</mat-icon>
                       <span>{{ s.username }}</span>
-                    </button>
+                    </mat-chip>
                   }
-                </div>
+                </mat-chip-set>
               </div>
             }
 
@@ -151,7 +156,7 @@
         <h3 class="section-title">Members ({{ info.members.length + 1 }})</h3>
 
         <div class="members-list">
-          <div class="member-row owner-row">
+          <mat-card appearance="outlined" class="member-row owner-row">
             <div class="member-info">
               <span class="member-avatar" aria-hidden="true">
                 {{ info.ownerUsername.charAt(0).toUpperCase() }}
@@ -162,10 +167,14 @@
               </div>
             </div>
             <span class="role-badge owner-badge">Owner</span>
-          </div>
+          </mat-card>
 
           @for (member of info.members; track member.shareId) {
-            <div class="member-row" [attr.data-testid]="'share-member-row-' + member.userId">
+            <mat-card
+              appearance="outlined"
+              class="member-row"
+              [attr.data-testid]="'share-member-row-' + member.userId"
+            >
               <div class="member-info">
                 <span class="member-avatar" aria-hidden="true">
                   {{ member.username.charAt(0).toUpperCase() }}
@@ -219,7 +228,7 @@
                   <span class="role-badge">{{ member.role }}</span>
                 }
               </div>
-            </div>
+            </mat-card>
           }
         </div>
       </section>

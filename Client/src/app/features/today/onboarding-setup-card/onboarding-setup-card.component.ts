@@ -1,4 +1,6 @@
-import { Component, OnInit, inject, input, output, signal } from '@angular/core';
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { Component, OnInit, inject, input, output, signal, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -6,10 +8,12 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatStepper, MatStepperModule } from '@angular/material/stepper';
 import { MatTimepickerModule } from '@angular/material/timepicker';
 import { RouterLink } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { forkJoin, map } from 'rxjs';
 import { provideCoachDateAdapter } from '../../../core/api/coach-date-adapter';
 import { fromLocalTime, toDateOnly, toLocalTime } from '../../../core/api/iso-date';
 import {
@@ -40,6 +44,8 @@ interface StarterHabitTemplate {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatSelectModule,
+    MatStepperModule,
     MatTimepickerModule,
   ],
   providers: [provideCoachDateAdapter()],
@@ -48,9 +54,11 @@ interface StarterHabitTemplate {
 })
 export class OnboardingSetupCardComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
+  private readonly breakpointObserver = inject(BreakpointObserver);
   private readonly preferencesService = inject(CoachPreferencesService);
   private readonly habitsService = inject(HabitsService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly stepper = viewChild<MatStepper>('onboardingStepper');
 
   readonly preferences = input<UserCoachPreferencesDto | null>(null);
   readonly started = output<void>();
@@ -59,7 +67,14 @@ export class OnboardingSetupCardComponent implements OnInit {
   readonly habitsCreated = output<void>();
 
   protected readonly step = signal<1 | 2 | 3>(1);
+  protected readonly step1Completed = signal<boolean>(false);
+  protected readonly step2Completed = signal<boolean>(false);
   protected readonly isSaving = signal<boolean>(false);
+  protected readonly isCompactStepper = toSignal(
+    this.breakpointObserver.observe('(max-width: 600px)').pipe(map((r) => r.matches)),
+    { initialValue: false },
+  );
+  protected readonly timeZoneOptions = signal<string[]>(this.buildTimeZoneOptions());
 
   protected readonly prefsForm = this.fb.nonNullable.group({
     timeZoneId: ['UTC', [Validators.required]],
@@ -146,6 +161,7 @@ export class OnboardingSetupCardComponent implements OnInit {
         ? p.timeZoneId
         : (detectedTz ?? p?.timeZoneId ?? 'UTC');
 
+    this.ensureTimeZoneOption(effectiveTz);
     this.prefsForm.patchValue({
       timeZoneId: effectiveTz,
       activeDayStartLocal: fromLocalTime(p?.activeDayStartLocal ?? '07:00'),
@@ -158,6 +174,7 @@ export class OnboardingSetupCardComponent implements OnInit {
   protected useBrowserTimeZone(): void {
     const tz = this.resolveBrowserTimeZone();
     if (tz) {
+      this.ensureTimeZoneOption(tz);
       this.prefsForm.controls.timeZoneId.setValue(tz);
     }
   }
@@ -174,7 +191,13 @@ export class OnboardingSetupCardComponent implements OnInit {
     this.preferencesService.updatePreferences(req).subscribe({
       next: () => {
         this.isSaving.set(false);
+        this.step1Completed.set(true);
+        const stepper = this.stepper();
+        if (stepper?.selected) {
+          stepper.selected.completed = true;
+        }
         this.step.set(2);
+        stepper?.next();
       },
       error: (err) => {
         this.isSaving.set(false);
@@ -188,7 +211,13 @@ export class OnboardingSetupCardComponent implements OnInit {
   protected createSelectedTemplatesAndNext(): void {
     const chosen = this.starterTemplates.filter((t) => t.selected);
     if (chosen.length === 0) {
+      this.step2Completed.set(true);
+      const stepper = this.stepper();
+      if (stepper?.selected) {
+        stepper.selected.completed = true;
+      }
       this.step.set(3);
+      stepper?.next();
       return;
     }
 
@@ -208,7 +237,13 @@ export class OnboardingSetupCardComponent implements OnInit {
         this.snackBar.open(`Added ${chosen.length} starter habit(s).`, 'Close', {
           duration: 2500,
         });
+        this.step2Completed.set(true);
+        const stepper = this.stepper();
+        if (stepper?.selected) {
+          stepper.selected.completed = true;
+        }
         this.step.set(3);
+        stepper?.next();
       },
       error: (err) => {
         this.isSaving.set(false);
@@ -291,6 +326,38 @@ export class OnboardingSetupCardComponent implements OnInit {
       return Intl?.DateTimeFormat?.().resolvedOptions().timeZone ?? null;
     } catch {
       return null;
+    }
+  }
+
+  private buildTimeZoneOptions(): string[] {
+    let zones: string[] = [];
+    try {
+      if (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') {
+        zones = Intl.supportedValuesOf('timeZone');
+      }
+    } catch {
+      zones = [];
+    }
+    const detected = this.resolveBrowserTimeZone();
+    const base =
+      zones.length > 0
+        ? zones
+        : [
+            'UTC',
+            'America/New_York',
+            'America/Chicago',
+            'America/Denver',
+            'America/Los_Angeles',
+            'Europe/London',
+            'Europe/Paris',
+            'Asia/Tokyo',
+          ];
+    return Array.from(new Set(['UTC', ...(detected ? [detected] : []), ...base]));
+  }
+
+  private ensureTimeZoneOption(tz: string): void {
+    if (tz && !this.timeZoneOptions().includes(tz)) {
+      this.timeZoneOptions.update((list) => [tz, ...list]);
     }
   }
 }

@@ -1,5 +1,6 @@
 import { Component, computed, effect, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { MatButtonToggleChange, MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -41,6 +42,7 @@ import {
   selector: 'app-recurrence-picker',
   imports: [
     FormsModule,
+    MatButtonToggleModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -211,8 +213,25 @@ export class RecurrencePickerComponent {
     this.emitValue(nextVal);
   }
 
+  protected readonly selectedWeekdayBits = computed<number[]>(() =>
+    this.weekdays.filter((d) => this.isWeekdaySelected(d.bit)).map((d) => d.bit),
+  );
+
   protected isWeekdaySelected(bit: number): boolean {
     return (this.customFields().weekdaysMask & bit) !== 0;
+  }
+
+  protected onWeekdaysSelectionChange(event: MatButtonToggleChange): void {
+    const selected = (Array.isArray(event.value) ? event.value : []) as number[];
+    const nextMask = selected.reduce((acc, bit) => acc | bit, 0) & 127;
+    if (nextMask === 0) {
+      event.source.checked = true;
+      return;
+    }
+    this.emitCustom({
+      ...this.customFields(),
+      weekdaysMask: nextMask,
+    });
   }
 
   protected toggleWeekday(bit: number): void {

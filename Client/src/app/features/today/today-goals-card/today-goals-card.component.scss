@@ -191,33 +191,36 @@
   flex: 1 1 130px;
 }
 
-.milestones-toggle-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-  padding: 0.12rem 0.45rem;
-  border-radius: 9999px;
+.goal-milestones-panel {
+  border-radius: 0.65rem !important;
+  box-shadow: none !important;
   border: 1px solid var(--mat-sys-outline-variant);
-  background: transparent;
-  color: var(--mat-sys-primary);
-  font-size: 0.72rem;
-  font-weight: 650;
-  cursor: pointer;
+  background: var(--mat-sys-surface-container);
+  --mat-expansion-container-background-color: var(--mat-sys-surface-container);
+  --mat-expansion-header-text-size: 0.76rem;
+  --mat-expansion-header-text-weight: 650;
+  --mat-expansion-header-text-color: var(--mat-sys-primary);
+  --mat-expansion-container-shape: 0.65rem;
 
-  mat-icon {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
+  ::ng-deep .mat-expansion-panel-header {
+    padding: 0 0.65rem;
   }
+
+  ::ng-deep .mat-expansion-panel-body {
+    padding: 0 0.5rem 0.45rem;
+  }
+}
+
+.milestones-panel-title {
+  color: var(--mat-sys-primary);
+  font-size: 0.76rem;
+  font-weight: 650;
 }
 
 .goal-milestones-drawer {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  padding: 0.4rem 0.5rem;
-  border-radius: 0.6rem;
-  background: var(--mat-sys-surface-container);
 }
 
 .goal-ms-row {

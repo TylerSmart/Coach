@@ -28,45 +28,45 @@
     </div>
 
     <div class="header-actions">
-      <div class="mode-pills" role="group" aria-label="Schedule view range">
-        <button
-          type="button"
-          class="view-pill"
-          [class.active]="viewDays() === 1"
-          (click)="setViewDays(1)"
-        >
+      <mat-button-toggle-group
+        class="mode-pills compact-button-toggles"
+        [value]="viewDays()"
+        (change)="setViewDays($event.value)"
+        hideSingleSelectionIndicator
+        aria-label="Schedule view range"
+      >
+        <mat-button-toggle [value]="1" class="view-pill" (click)="setViewDays(1)">
           Day
-        </button>
-        <button
-          type="button"
-          class="view-pill"
-          [class.active]="viewDays() === 7"
-          (click)="setViewDays(7)"
-        >
+        </mat-button-toggle>
+        <mat-button-toggle [value]="7" class="view-pill" (click)="setViewDays(7)">
           7 Days
-        </button>
-      </div>
+        </mat-button-toggle>
+      </mat-button-toggle-group>
 
-      <div class="mode-pills" role="group" aria-label="Schedule layout">
-        <button
-          type="button"
+      <mat-button-toggle-group
+        class="mode-pills compact-button-toggles"
+        [value]="viewLayout()"
+        (change)="setViewLayout($event.value)"
+        hideSingleSelectionIndicator
+        aria-label="Schedule layout"
+      >
+        <mat-button-toggle
+          value="agenda"
           class="view-pill"
           data-testid="schedule-layout-agenda-btn"
-          [class.active]="viewLayout() === 'agenda'"
           (click)="setViewLayout('agenda')"
         >
           Agenda
-        </button>
-        <button
-          type="button"
+        </mat-button-toggle>
+        <mat-button-toggle
+          value="grid"
           class="view-pill"
           data-testid="schedule-layout-grid-btn"
-          [class.active]="viewLayout() === 'grid'"
           (click)="setViewLayout('grid')"
         >
           Time Grid
-        </button>
-      </div>
+        </mat-button-toggle>
+      </mat-button-toggle-group>
 
       <div class="date-nav-group">
         <button mat-icon-button type="button" aria-label="Previous range" (click)="shiftRange(-1)">
@@ -377,19 +377,24 @@
                             block.status !== 'Completed' &&
                             block.status !== 'Skipped'
                           ) {
-                            <span class="ignored-conflict-chip" data-testid="overlap-allowed-chip">
-                              Overlap allowed
-                              <button
-                                type="button"
-                                class="chip-reset-btn"
-                                data-testid="restore-conflict-check-btn"
-                                aria-label="Restore conflict warnings for this block"
+                            <mat-chip-set class="compact-mat-chips" aria-label="Conflict status">
+                              <mat-chip
+                                class="ignored-conflict-chip"
+                                data-testid="overlap-allowed-chip"
                                 [disabled]="isWorking()"
-                                (click)="restoreIgnoredConflicts(block)"
+                                (removed)="restoreIgnoredConflicts(block)"
                               >
-                                <mat-icon aria-hidden="true">close</mat-icon>
-                              </button>
-                            </span>
+                                Overlap allowed
+                                <button
+                                  matChipRemove
+                                  type="button"
+                                  data-testid="restore-conflict-check-btn"
+                                  aria-label="Restore conflict warnings for this block"
+                                >
+                                  <mat-icon aria-hidden="true">close</mat-icon>
+                                </button>
+                              </mat-chip>
+                            </mat-chip-set>
                           }
                         </div>
 
@@ -549,28 +554,26 @@
         @if (calendarSources().length > 0 || gridStartHour() > 0 || showEarlyHours()) {
           <div class="time-grid-toolbar">
             @if (calendarSources().length > 0) {
-              <div
-                class="grid-calendar-legend"
-                role="group"
+              <mat-chip-listbox
+                class="grid-calendar-legend compact-mat-chips"
+                multiple
                 aria-label="Toggle external calendars"
                 data-testid="grid-calendar-legend"
               >
                 @for (src of calendarSources(); track src.sourceKey) {
                   @let isHidden = hiddenCalendarSources().has(src.sourceKey);
-                  <button
-                    type="button"
-                    class="grid-legend-chip"
-                    [class]="'cal-tone-' + src.toneIndex"
+                  <mat-chip-option
+                    [class]="'grid-legend-chip cal-tone-' + src.toneIndex"
                     [class.is-hidden]="isHidden"
-                    [attr.aria-pressed]="!isHidden"
+                    [selected]="!isHidden"
                     [attr.data-testid]="'grid-legend-source-' + src.toneIndex"
-                    (click)="toggleCalendarSource(src.sourceKey)"
+                    (selectionChange)="setCalendarSourceHidden(src.sourceKey, !$event.selected)"
                   >
-                    <span class="legend-swatch" aria-hidden="true"></span>
+                    <span matChipAvatar class="legend-swatch" aria-hidden="true"></span>
                     <span>{{ src.label }}</span>
-                  </button>
+                  </mat-chip-option>
                 }
-              </div>
+              </mat-chip-listbox>
             }
 
             @if (!hasEarlyItems()) {
@@ -669,7 +672,7 @@
                     [style.height.px]="evItem.heightPx"
                     [style.left]="'calc(' + evItem.leftPct + '% + 2px)'"
                     [style.width]="'calc(' + evItem.widthPct + '% - 4px)'"
-                    [title]="
+                    [matTooltip]="
                       evItem.event.title +
                       ' · ' +
                       evItem.event.sourceLabel +
@@ -765,7 +768,7 @@
                       <div
                         class="grid-block-resize-handle"
                         data-testid="grid-block-resize-handle"
-                        title="Drag bottom edge to resize"
+                        matTooltip="Drag bottom edge to resize"
                         (pointerdown)="
                           onGridBlockPointerDown(
                             $event,

@@ -105,14 +105,16 @@
           [attr.aria-expanded]="mobileFiltersExpanded()"
           (click)="mobileFiltersExpanded.set(!mobileFiltersExpanded())"
         >
-          <mat-icon>tune</mat-icon>
+          <mat-icon
+            aria-hidden="false"
+            [matBadge]="activeFilterCount() > 0 ? activeFilterCount() : null"
+            [matBadgeHidden]="activeFilterCount() === 0"
+            matBadgeColor="primary"
+          >
+            tune
+          </mat-icon>
           <span>Filters</span>
-          @if (activeFilterCount() > 0) {
-            <span class="filter-count-badge" data-testid="goals-active-filter-count">{{
-              activeFilterCount()
-            }}</span>
-          }
-          <mat-icon class="toggle-chevron">{{
+          <mat-icon iconPositionEnd class="toggle-chevron">{{
             mobileFiltersExpanded() ? 'expand_less' : 'expand_more'
           }}</mat-icon>
         </button>
@@ -127,101 +129,105 @@
         </div>
       }
 
-      <div
+      <mat-expansion-panel
+        hideToggle
         class="filter-chips-drawer"
         [class.is-expanded]="mobileFiltersExpanded()"
+        [expanded]="!isMobileFiltersLayout() || mobileFiltersExpanded()"
         data-testid="goals-filter-chips-drawer"
       >
-        <div class="filter-group">
-          <span class="filter-group-label">Scope</span>
-          <div class="area-chips" role="group" aria-label="Filter by sharing scope">
-            <button
-              type="button"
-              class="filter-chip"
-              data-testid="filter-scope-all"
-              [class.active]="selectedScopeFilter() === 'all'"
-              (click)="selectedScopeFilter.set('all')"
-            >
-              All
-            </button>
-            <button
-              type="button"
-              class="filter-chip"
-              data-testid="filter-scope-personal"
-              [class.active]="selectedScopeFilter() === 'personal'"
-              (click)="selectedScopeFilter.set('personal')"
-            >
-              Personal
-            </button>
-            <button
-              type="button"
-              class="filter-chip"
-              data-testid="filter-scope-shared"
-              [class.active]="selectedScopeFilter() === 'shared'"
-              (click)="selectedScopeFilter.set('shared')"
-            >
-              <mat-icon aria-hidden="true">group</mat-icon>
-              <span>Shared</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="filter-group">
-          <span class="filter-group-label">Life Area</span>
-          <div class="area-chips" role="group" aria-label="Filter by Life Area">
-            <button
-              type="button"
-              class="filter-chip"
-              [class.active]="selectedAreaId() === null"
-              (click)="selectedAreaId.set(null)"
-            >
-              All Areas
-            </button>
-            @for (area of lifeAreas(); track area.id) {
-              <button
-                type="button"
-                class="filter-chip"
-                [class.active]="selectedAreaId() === area.id"
-                (click)="selectedAreaId.set(selectedAreaId() === area.id ? null : area.id)"
-              >
-                <mat-icon aria-hidden="true">{{ area.iconName }}</mat-icon>
-                <span>{{ area.name }}</span>
-              </button>
-            }
-          </div>
-        </div>
-
-        @if (selectedTab() === 1) {
+        <div class="filter-drawer-inner">
           <div class="filter-group">
-            <span class="filter-group-label">Habit Kind</span>
-            <div class="kind-filters" role="group" aria-label="Filter by habit kind">
-              @for (k of [null, 'Build', 'Quantitative', 'QuitAvoid']; track k) {
-                <button
-                  type="button"
-                  class="filter-chip"
-                  [class.active]="selectedKindFilter() === k"
-                  (click)="selectedKindFilter.set($any(k))"
-                >
-                  {{ k === null ? 'All Kinds' : k === 'QuitAvoid' ? 'Quit / Avoid' : k }}
-                </button>
-              }
-            </div>
+            <span class="filter-group-label">Scope</span>
+            <mat-chip-listbox
+              class="area-chips compact-mat-chips"
+              aria-label="Filter by sharing scope"
+            >
+              <mat-chip-option
+                class="filter-chip"
+                data-testid="filter-scope-all"
+                [selected]="selectedScopeFilter() === 'all'"
+                (selectionChange)="$event.selected && selectedScopeFilter.set('all')"
+              >
+                All
+              </mat-chip-option>
+              <mat-chip-option
+                class="filter-chip"
+                data-testid="filter-scope-personal"
+                [selected]="selectedScopeFilter() === 'personal'"
+                (selectionChange)="$event.selected && selectedScopeFilter.set('personal')"
+              >
+                Personal
+              </mat-chip-option>
+              <mat-chip-option
+                class="filter-chip"
+                data-testid="filter-scope-shared"
+                [selected]="selectedScopeFilter() === 'shared'"
+                (selectionChange)="$event.selected && selectedScopeFilter.set('shared')"
+              >
+                <mat-icon matChipAvatar aria-hidden="true">group</mat-icon>
+                <span>Shared</span>
+              </mat-chip-option>
+            </mat-chip-listbox>
           </div>
-        }
 
-        @if (activeFilterCount() > 0) {
-          <button
-            mat-button
-            type="button"
-            class="clear-filters-btn compact-btn"
-            data-testid="goals-clear-filters-btn"
-            (click)="clearFilters()"
-          >
-            <mat-icon>filter_alt_off</mat-icon>
-            <span>Clear filters</span>
-          </button>
-        }
-      </div>
+          <div class="filter-group">
+            <span class="filter-group-label">Life Area</span>
+            <mat-chip-listbox class="area-chips compact-mat-chips" aria-label="Filter by Life Area">
+              <mat-chip-option
+                class="filter-chip"
+                [selected]="selectedAreaId() === null"
+                (selectionChange)="$event.selected && selectedAreaId.set(null)"
+              >
+                All Areas
+              </mat-chip-option>
+              @for (area of lifeAreas(); track area.id) {
+                <mat-chip-option
+                  class="filter-chip"
+                  [selected]="selectedAreaId() === area.id"
+                  (selectionChange)="selectedAreaId.set($event.selected ? area.id : null)"
+                >
+                  <mat-icon matChipAvatar aria-hidden="true">{{ area.iconName }}</mat-icon>
+                  <span>{{ area.name }}</span>
+                </mat-chip-option>
+              }
+            </mat-chip-listbox>
+          </div>
+
+          @if (selectedTab() === 1) {
+            <div class="filter-group">
+              <span class="filter-group-label">Habit Kind</span>
+              <mat-chip-listbox
+                class="kind-filters compact-mat-chips"
+                aria-label="Filter by habit kind"
+              >
+                @for (k of [null, 'Build', 'Quantitative', 'QuitAvoid']; track k) {
+                  <mat-chip-option
+                    class="filter-chip"
+                    [selected]="selectedKindFilter() === k"
+                    (selectionChange)="$event.selected && selectedKindFilter.set($any(k))"
+                  >
+                    {{ k === null ? 'All Kinds' : k === 'QuitAvoid' ? 'Quit / Avoid' : k }}
+                  </mat-chip-option>
+                }
+              </mat-chip-listbox>
+            </div>
+          }
+
+          @if (activeFilterCount() > 0) {
+            <button
+              mat-button
+              type="button"
+              class="clear-filters-btn compact-btn"
+              data-testid="goals-clear-filters-btn"
+              (click)="clearFilters()"
+            >
+              <mat-icon>filter_alt_off</mat-icon>
+              <span>Clear filters</span>
+            </button>
+          }
+        </div>
+      </mat-expansion-panel>
     </div>
   }
 
@@ -665,7 +671,7 @@
             </div>
             <div class="list-stack">
               @for (area of lifeAreas(); track area.id) {
-                <div class="list-row">
+                <mat-card appearance="outlined" class="list-row">
                   <div class="list-row-left">
                     <mat-icon aria-hidden="true">{{ area.iconName }}</mat-icon>
                     <div>
@@ -695,7 +701,7 @@
                       <mat-icon>delete</mat-icon>
                     </button>
                   </div>
-                </div>
+                </mat-card>
               }
             </div>
           </div>
@@ -713,7 +719,7 @@
                 <p class="row-sub">No planned rest passes yet.</p>
               }
               @for (pass of vacationPasses(); track pass.id) {
-                <div class="list-row">
+                <mat-card appearance="outlined" class="list-row">
                   <div class="list-row-left">
                     <mat-icon aria-hidden="true">beach_access</mat-icon>
                     <div>
@@ -737,7 +743,7 @@
                   >
                     <mat-icon>delete</mat-icon>
                   </button>
-                </div>
+                </mat-card>
               }
             </div>
           </div>

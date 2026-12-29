@@ -1,66 +1,79 @@
 <div class="search-dialog-container" data-testid="global-search-dialog">
   <div class="search-input-wrapper">
-    <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
-    <input
-      #searchInput
-      type="search"
-      class="dialog-search-input"
-      data-testid="global-search-input"
-      [formControl]="searchControl"
-      (input)="activeIndex.set(0)"
-      placeholder="Search habits, goals, or commands (done / min / skip / timer / sos)..."
-      aria-label="Search habits, goals, and quick actions"
-      cdkFocusInitial
-    />
-    @if (isLoading()) {
-      <mat-spinner diameter="20" class="search-spinner"></mat-spinner>
-    } @else if (searchQuery().trim().length > 0) {
-      <button
-        mat-icon-button
-        type="button"
-        class="clear-query-btn compact-icon-btn"
-        aria-label="Clear search"
-        (click)="clearSearch()"
-        (keydown.enter)="$event.stopPropagation()"
-      >
-        <mat-icon>backspace</mat-icon>
-      </button>
-      <span class="search-action-divider" aria-hidden="true"></span>
-    }
-    <button
-      mat-icon-button
-      type="button"
-      class="close-btn compact-icon-btn"
-      aria-label="Close search"
-      (click)="dialogRef.close()"
-      (keydown.enter)="$event.stopPropagation()"
+    <mat-form-field
+      appearance="outline"
+      subscriptSizing="dynamic"
+      class="search-form-field compact-mat-field"
     >
-      <mat-icon>close</mat-icon>
-    </button>
+      <mat-icon matPrefix class="search-icon" aria-hidden="true">search</mat-icon>
+      <input
+        matInput
+        #searchInput
+        type="search"
+        class="dialog-search-input"
+        data-testid="global-search-input"
+        [formControl]="searchControl"
+        (input)="activeIndex.set(0)"
+        placeholder="Search habits, goals, or commands (done / min / skip / timer / sos)..."
+        aria-label="Search habits, goals, and quick actions"
+        cdkFocusInitial
+      />
+      <div matSuffix class="search-suffix-actions">
+        @if (isLoading()) {
+          <mat-spinner diameter="20" class="search-spinner"></mat-spinner>
+        } @else if (searchQuery().trim().length > 0) {
+          <button
+            mat-icon-button
+            type="button"
+            class="clear-query-btn compact-icon-btn"
+            aria-label="Clear search"
+            (click)="clearSearch()"
+            (keydown.enter)="$event.stopPropagation()"
+          >
+            <mat-icon>backspace</mat-icon>
+          </button>
+          <mat-divider [vertical]="true" class="search-action-divider"></mat-divider>
+        }
+        <button
+          mat-icon-button
+          type="button"
+          class="close-btn compact-icon-btn"
+          aria-label="Close search"
+          (click)="dialogRef.close()"
+          (keydown.enter)="$event.stopPropagation()"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+    </mat-form-field>
   </div>
 
-  <div class="results-list" role="listbox" aria-label="Search results">
+  <mat-action-list class="results-list" role="listbox" aria-label="Search results">
     @if (matchedActions().length > 0) {
       <div class="results-section-label">Quick Actions</div>
       @for (item of matchedActions(); track item.id; let idx = $index) {
         <button
+          mat-list-item
           type="button"
           class="result-item"
           [class.active]="idx === activeIndex()"
+          [activated]="idx === activeIndex()"
           data-testid="global-search-quick-action"
           role="option"
           [attr.aria-selected]="idx === activeIndex()"
           (mouseenter)="activeIndex.set(idx)"
           (click)="selectResult(item)"
         >
-          <span class="item-icon-wrapper type-action" aria-hidden="true">
-            <mat-icon>{{ item.icon }}</mat-icon>
+          <span class="result-item-inner">
+            <span class="item-icon-wrapper type-action" aria-hidden="true">
+              <mat-icon>{{ item.icon }}</mat-icon>
+            </span>
+            <span class="item-content">
+              <span class="item-title">{{ item.title }}</span>
+              <span class="item-subtitle">{{ item.subtitle }}</span>
+            </span>
+            <span class="item-type-badge">Action</span>
           </span>
-          <span class="item-content">
-            <span class="item-title">{{ item.title }}</span>
-            <span class="item-subtitle">{{ item.subtitle }}</span>
-          </span>
-          <span class="item-type-badge">Action</span>
         </button>
       }
     }
@@ -79,34 +92,38 @@
           <div
             class="result-row"
             [class.active]="flatIdx === activeIndex()"
-            role="option"
-            [attr.aria-selected]="flatIdx === activeIndex()"
             (mouseenter)="activeIndex.set(flatIdx)"
           >
             <button
+              mat-list-item
               type="button"
               class="result-item"
               [class.active]="flatIdx === activeIndex()"
+              [activated]="flatIdx === activeIndex()"
               data-testid="global-search-hit"
+              role="option"
+              [attr.aria-selected]="flatIdx === activeIndex()"
               (click)="selectResult(item)"
             >
-              <span
-                class="item-icon-wrapper"
-                [class.type-completed]="
-                  habit.adherence.todayLog?.status === 'Full' ||
-                  habit.adherence.todayLog?.status === 'MinimumViable'
-                "
-                [class.type-task]="
-                  habit.adherence.todayLog?.status !== 'Full' &&
-                  habit.adherence.todayLog?.status !== 'MinimumViable'
-                "
-                aria-hidden="true"
-              >
-                <mat-icon>{{ item.icon }}</mat-icon>
-              </span>
-              <span class="item-content">
-                <span class="item-title">{{ item.title }}</span>
-                <span class="item-subtitle">{{ item.subtitle }}</span>
+              <span class="result-item-inner">
+                <span
+                  class="item-icon-wrapper"
+                  [class.type-completed]="
+                    habit.adherence.todayLog?.status === 'Full' ||
+                    habit.adherence.todayLog?.status === 'MinimumViable'
+                  "
+                  [class.type-task]="
+                    habit.adherence.todayLog?.status !== 'Full' &&
+                    habit.adherence.todayLog?.status !== 'MinimumViable'
+                  "
+                  aria-hidden="true"
+                >
+                  <mat-icon>{{ item.icon }}</mat-icon>
+                </span>
+                <span class="item-content">
+                  <span class="item-title">{{ item.title }}</span>
+                  <span class="item-subtitle">{{ item.subtitle }}</span>
+                </span>
               </span>
             </button>
 
@@ -115,7 +132,7 @@
                 <button
                   mat-icon-button
                   type="button"
-                  class="palette-action-btn"
+                  class="palette-action-btn compact-icon-btn"
                   data-testid="palette-log-done"
                   aria-label="Log done"
                   matTooltip="Log Done (Enter)"
@@ -127,7 +144,7 @@
                   <button
                     mat-icon-button
                     type="button"
-                    class="palette-action-btn"
+                    class="palette-action-btn compact-icon-btn"
                     data-testid="palette-log-min"
                     aria-label="Log minimum viable"
                     matTooltip="Min Viable (Shift+Enter)"
@@ -140,7 +157,7 @@
                   <button
                     mat-icon-button
                     type="button"
-                    class="palette-action-btn"
+                    class="palette-action-btn compact-icon-btn"
                     data-testid="palette-timer"
                     aria-label="Start focus timer"
                     matTooltip="Focus Timer"
@@ -153,7 +170,7 @@
               <button
                 mat-icon-button
                 type="button"
-                class="palette-action-btn"
+                class="palette-action-btn compact-icon-btn"
                 data-testid="palette-edit"
                 aria-label="Edit habit"
                 matTooltip="Edit (Alt+E)"
@@ -165,23 +182,27 @@
           </div>
         } @else {
           <button
+            mat-list-item
             type="button"
             class="result-item"
             [class.active]="flatIdx === activeIndex()"
+            [activated]="flatIdx === activeIndex()"
             data-testid="global-search-hit"
             role="option"
             [attr.aria-selected]="flatIdx === activeIndex()"
             (mouseenter)="activeIndex.set(flatIdx)"
             (click)="selectResult(item)"
           >
-            <span class="item-icon-wrapper type-task" aria-hidden="true">
-              <mat-icon>{{ item.icon }}</mat-icon>
+            <span class="result-item-inner">
+              <span class="item-icon-wrapper type-task" aria-hidden="true">
+                <mat-icon>{{ item.icon }}</mat-icon>
+              </span>
+              <span class="item-content">
+                <span class="item-title">{{ item.title }}</span>
+                <span class="item-subtitle">{{ item.subtitle }}</span>
+              </span>
+              <span class="item-type-badge">Goal</span>
             </span>
-            <span class="item-content">
-              <span class="item-title">{{ item.title }}</span>
-              <span class="item-subtitle">{{ item.subtitle }}</span>
-            </span>
-            <span class="item-type-badge">Goal</span>
           </button>
         }
       }
@@ -198,7 +219,7 @@
         </p>
       </div>
     }
-  </div>
+  </mat-action-list>
 
   <footer class="dialog-footer">
     <div class="shortcut-hints">

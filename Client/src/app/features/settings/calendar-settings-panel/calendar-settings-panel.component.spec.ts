@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
@@ -42,6 +43,10 @@ describe('CalendarSettingsPanelComponent', () => {
       providers: [
         provideRouter([]),
         { provide: CalendarService, useValue: mockCalendarService },
+        {
+          provide: MatDialog,
+          useValue: { open: vi.fn().mockReturnValue({ afterClosed: () => of(false) }) },
+        },
         { provide: MatSnackBar, useValue: { open: vi.fn() } },
       ],
     }).compileComponents();
@@ -133,5 +138,51 @@ describe('CalendarSettingsPanelComponent', () => {
       'ics-1',
       expect.objectContaining({ includeInDefaultConflicts: false }),
     );
+  });
+
+  it('requires confirmation before disconnecting Google Calendar or deleting an ICS feed', () => {
+    const disconnectGoogle = vi.fn().mockReturnValue(of(void 0));
+    const deleteIcsSubscription = vi.fn().mockReturnValue(of(void 0));
+    Object.assign(mockCalendarService, { disconnectGoogle, deleteIcsSubscription });
+
+    const dialog = TestBed.inject(MatDialog) as unknown as { open: ReturnType<typeof vi.fn> };
+    dialog.open.mockReturnValue({ afterClosed: () => of(false) });
+
+    component['disconnectGoogle']();
+    component['deleteIcsFeed']({
+      id: 'ics-1',
+      name: 'Partner ICS',
+      maskedUrl: 'https://example.com/...',
+      colorToken: 'secondary',
+      isEnabled: true,
+      includeInDefaultConflicts: true,
+      lastSyncedAtUtc: null,
+      lastError: null,
+      eventCount: 0,
+      createdAt: '2026-12-01T00:00:00Z',
+      modifiedAt: '2026-12-01T00:00:00Z',
+    });
+
+    expect(disconnectGoogle).not.toHaveBeenCalled();
+    expect(deleteIcsSubscription).not.toHaveBeenCalled();
+
+    dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+    component['disconnectGoogle']();
+    component['deleteIcsFeed']({
+      id: 'ics-1',
+      name: 'Partner ICS',
+      maskedUrl: 'https://example.com/...',
+      colorToken: 'secondary',
+      isEnabled: true,
+      includeInDefaultConflicts: true,
+      lastSyncedAtUtc: null,
+      lastError: null,
+      eventCount: 0,
+      createdAt: '2026-12-01T00:00:00Z',
+      modifiedAt: '2026-12-01T00:00:00Z',
+    });
+
+    expect(disconnectGoogle).toHaveBeenCalledTimes(1);
+    expect(deleteIcsSubscription).toHaveBeenCalledWith('ics-1');
   });
 });

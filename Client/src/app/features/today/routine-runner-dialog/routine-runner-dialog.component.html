@@ -42,7 +42,7 @@
         <p>Every rep stacks momentum for your week.</p>
       </div>
     } @else if (currentHabit(); as habit) {
-      <div class="step-card">
+      <mat-card appearance="outlined" class="step-card">
         <h3 class="step-title">{{ habit.title }}</h3>
         @if (habit.cueText) {
           <p class="step-meta">Cue: {{ habit.cueText }}</p>
@@ -71,7 +71,7 @@
         <mat-slide-toggle [(ngModel)]="autoStartTimer" data-testid="routine-autostart-timer-toggle">
           Auto-start step timers on advance
         </mat-slide-toggle>
-      </div>
+      </mat-card>
     }
   </mat-dialog-content>
 

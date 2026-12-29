@@ -24,29 +24,11 @@
 }
 
 .tag-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
+  display: block;
 }
 
 .reason-chip {
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container);
-  color: var(--mat-sys-on-surface);
-  border-radius: 9999px;
-  padding: 0.38rem 0.8rem;
-  font-size: 0.82rem;
   font-weight: 600;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease;
-
-  &.selected {
-    background: var(--mat-sys-primary-container);
-    color: var(--mat-sys-on-primary-container);
-    border-color: var(--mat-sys-primary);
-  }
 }
 
 .slip-form {

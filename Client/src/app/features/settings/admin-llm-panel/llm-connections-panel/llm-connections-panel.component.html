@@ -32,7 +32,8 @@
 
   <div class="profiles-list" data-testid="connection-cards-list">
     @for (connection of connections(); track connection.id) {
-      <div
+      <mat-card
+        appearance="outlined"
         class="profile-card connection-card"
         [attr.data-testid]="'connection-card-' + connection.id"
       >
@@ -96,24 +97,29 @@
           </div>
         </div>
 
-        <div class="profile-chips">
-          <span class="profile-chip">
+        <mat-chip-set
+          class="profile-chips compact-mat-chips"
+          [attr.aria-label]="'Configuration details for ' + connection.name"
+        >
+          <mat-chip class="profile-chip">
             {{ connection.modelConfigurationCount ?? 0 }} model configuration(s)
-          </span>
-          <span class="profile-chip">Concurrent: {{ connection.maxConcurrentRequests }}</span>
+          </mat-chip>
+          <mat-chip class="profile-chip">
+            Concurrent: {{ connection.maxConcurrentRequests }}
+          </mat-chip>
           @if (connection.requestsPerMinute) {
-            <span class="profile-chip">RPM: {{ connection.requestsPerMinute }}</span>
+            <mat-chip class="profile-chip">RPM: {{ connection.requestsPerMinute }}</mat-chip>
           }
           @if (connection.dailyRequestQuota) {
-            <span class="profile-chip">RPD: {{ connection.dailyRequestQuota }}</span>
+            <mat-chip class="profile-chip">RPD: {{ connection.dailyRequestQuota }}</mat-chip>
           }
           @if (connection.hasApiKey) {
-            <span class="profile-chip">Key: {{ connection.apiKeyMasked || 'Saved' }}</span>
+            <mat-chip class="profile-chip">Key: {{ connection.apiKeyMasked || 'Saved' }}</mat-chip>
           }
           @if (connection.ollamaCpuOnly) {
-            <span class="profile-chip">CPU only</span>
+            <mat-chip class="profile-chip">CPU only</mat-chip>
           }
-        </div>
+        </mat-chip-set>
 
         @if (cardTestResults()[connection.id]; as res) {
           <div
@@ -132,7 +138,7 @@
         } @else if (connection.lastTestStatus) {
           <span class="profile-card-summary">Last test: {{ connection.lastTestStatus }}</span>
         }
-      </div>
+      </mat-card>
     } @empty {
       <div class="empty-profiles-state">
         <mat-icon>dns</mat-icon>

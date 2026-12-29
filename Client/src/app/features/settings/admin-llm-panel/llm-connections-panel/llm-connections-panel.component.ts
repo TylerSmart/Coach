@@ -1,14 +1,8 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  inject,
-  input,
-  output,
-  signal,
-} from '@angular/core';
+import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
@@ -40,6 +34,8 @@ import {
   selector: 'app-llm-connections-panel',
   imports: [
     MatButtonModule,
+    MatCardModule,
+    MatChipsModule,
     MatDividerModule,
     MatIconModule,
     MatMenuModule,
@@ -48,7 +44,6 @@ import {
   ],
   templateUrl: './llm-connections-panel.component.html',
   styleUrl: './llm-connections-panel.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LlmConnectionsPanelComponent {
   private readonly destroyRef = inject(DestroyRef);

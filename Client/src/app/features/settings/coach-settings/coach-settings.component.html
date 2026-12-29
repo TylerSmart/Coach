@@ -27,7 +27,11 @@
             <div class="tz-row">
               <mat-form-field appearance="outline" class="tz-field">
                 <mat-label>Time zone</mat-label>
-                <input matInput formControlName="timeZoneId" />
+                <mat-select formControlName="timeZoneId" data-testid="coach-timezone-select">
+                  @for (tz of timeZoneOptions(); track tz) {
+                    <mat-option [value]="tz">{{ tz }}</mat-option>
+                  }
+                </mat-select>
                 @if (showUtcMismatchHint() && browserTimeZone) {
                   <mat-hint>
                     Browser time zone is <strong>{{ browserTimeZone }}</strong
@@ -157,22 +161,25 @@
               Enable optional local LLM coaching assistance for my account
             </mat-slide-toggle>
 
-            <div class="persona-grid">
+            <mat-radio-group
+              formControlName="personaPreset"
+              class="persona-grid"
+              aria-label="Coach AI Persona"
+            >
               @for (p of personas; track p.value) {
-                <button
-                  type="button"
+                <mat-radio-button
+                  [value]="p.value"
                   class="persona-card"
                   [class.selected]="form.controls.personaPreset.value === p.value"
-                  (click)="form.controls.personaPreset.setValue(p.value)"
                 >
                   <div class="persona-head">
                     <mat-icon aria-hidden="true">{{ p.icon }}</mat-icon>
                     <strong>{{ p.label }}</strong>
                   </div>
                   <p>{{ p.desc }}</p>
-                </button>
+                </mat-radio-button>
               }
-            </div>
+            </mat-radio-group>
 
             <mat-form-field appearance="outline" class="full-width">
               <mat-label>About me &amp; preferences (optional note for AI Coach)</mat-label>

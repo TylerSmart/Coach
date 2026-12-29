@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -16,6 +9,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatSliderModule } from '@angular/material/slider';
 import type {
   LlmConnectionDto,
   LlmModelConfigurationDto,
@@ -51,10 +45,10 @@ interface ConnectionConfigurationGroup {
     MatProgressSpinnerModule,
     MatSelectModule,
     MatSlideToggleModule,
+    MatSliderModule,
   ],
   templateUrl: './llm-model-profile-dialog.component.html',
   styleUrl: './llm-model-profile-dialog.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LlmModelProfileDialogComponent {
   private readonly fb = inject(FormBuilder);
@@ -204,10 +198,8 @@ export class LlmModelProfileDialogComponent {
     );
   });
 
-  onContextWindowSliderInput(event: Event): void {
-    this.form.controls.contextWindowTokens.setValue(
-      (event.target as HTMLInputElement).valueAsNumber,
-    );
+  onContextWindowSliderChange(value: number): void {
+    this.form.controls.contextWindowTokens.setValue(value);
   }
 
   save(): void {

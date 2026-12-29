@@ -69,22 +69,26 @@
       @if (customFields().unit === 'week') {
         <div class="weekday-row" role="group" aria-label="Repeat on days of week">
           <span class="row-label">Repeat on</span>
-          <div class="weekday-pills">
+          <mat-button-toggle-group
+            multiple
+            hideMultipleSelectionIndicator
+            class="weekday-pills compact-button-toggles"
+            [value]="selectedWeekdayBits()"
+            (change)="onWeekdaysSelectionChange($event)"
+            aria-label="Repeat on days of week"
+          >
             @for (day of weekdays; track day.jsDay) {
-              <button
-                type="button"
+              <mat-button-toggle
+                [value]="day.bit"
                 class="weekday-pill"
-                [class.selected]="isWeekdaySelected(day.bit)"
-                [attr.aria-label]="day.full"
-                [attr.aria-pressed]="isWeekdaySelected(day.bit)"
+                [aria-label]="day.full"
                 [matTooltip]="day.full"
                 [attr.data-testid]="testIdPrefix() + '-weekday-' + day.jsDay"
-                (click)="toggleWeekday(day.bit)"
               >
                 {{ day.initial }}
-              </button>
+              </mat-button-toggle>
             }
-          </div>
+          </mat-button-toggle-group>
         </div>
       }
 

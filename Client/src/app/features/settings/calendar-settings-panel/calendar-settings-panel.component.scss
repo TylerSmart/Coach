@@ -145,14 +145,15 @@
 
 .feed-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
   flex-wrap: wrap;
   padding: 0.65rem 0.85rem;
-  border-radius: 0.75rem;
-  background: var(--mat-sys-surface);
-  border: 1px solid var(--mat-sys-outline-variant);
+  --mat-card-outlined-container-shape: 0.75rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
 }
 
 .feed-info {

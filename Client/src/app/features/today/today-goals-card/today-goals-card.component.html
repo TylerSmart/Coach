@@ -119,26 +119,6 @@
             @if (goal.linkedHabits.length > 0) {
               <span class="goal-chip">{{ goal.linkedHabits.length }} habit(s)</span>
             }
-
-            @if (goal.totalMilestoneCount > 0) {
-              <button
-                type="button"
-                class="milestones-toggle-btn"
-                [attr.aria-expanded]="isExpanded(goal.id)"
-                [attr.data-testid]="'today-goal-ms-toggle-' + goal.id"
-                (click)="toggleExpanded(goal.id)"
-              >
-                <mat-icon aria-hidden="true">{{
-                  isExpanded(goal.id) ? 'expand_less' : 'expand_more'
-                }}</mat-icon>
-                <span
-                  >{{ goal.completedMilestoneCount }}/{{
-                    goal.totalMilestoneCount
-                  }}
-                  milestones</span
-                >
-              </button>
-            }
           </div>
 
           @if (editingGoalId() === goal.id) {
@@ -171,24 +151,43 @@
             </form>
           }
 
-          @if (isExpanded(goal.id) && goal.milestones.length > 0) {
-            <div class="goal-milestones-drawer">
-              @for (m of goal.milestones; track m.id) {
-                <div class="goal-ms-row">
-                  <mat-checkbox
-                    [checked]="m.isCompleted"
-                    [disabled]="(goal.accessRole ?? 'Owner') === 'Viewer'"
-                    [attr.data-testid]="'today-goal-ms-checkbox-' + m.id"
-                    (change)="toggleMilestone.emit(m)"
-                  >
-                    <span class="ms-text" [class.ms-done]="m.isCompleted">{{ m.title }}</span>
-                  </mat-checkbox>
-                  @if (m.dueDate) {
-                    <span class="ms-due">{{ m.dueDate }}</span>
+          @if (goal.totalMilestoneCount > 0 && goal.milestones.length > 0) {
+            <mat-expansion-panel
+              class="goal-milestones-panel"
+              [expanded]="isExpanded(goal.id)"
+              (opened)="setExpanded(goal.id, true)"
+              (closed)="setExpanded(goal.id, false)"
+            >
+              <mat-expansion-panel-header
+                collapsedHeight="34px"
+                expandedHeight="34px"
+                [attr.data-testid]="'today-goal-ms-toggle-' + goal.id"
+              >
+                <mat-panel-title class="milestones-panel-title">
+                  {{ goal.completedMilestoneCount }}/{{ goal.totalMilestoneCount }} milestones
+                </mat-panel-title>
+              </mat-expansion-panel-header>
+
+              @if (isExpanded(goal.id)) {
+                <div class="goal-milestones-drawer">
+                  @for (m of goal.milestones; track m.id) {
+                    <div class="goal-ms-row">
+                      <mat-checkbox
+                        [checked]="m.isCompleted"
+                        [disabled]="(goal.accessRole ?? 'Owner') === 'Viewer'"
+                        [attr.data-testid]="'today-goal-ms-checkbox-' + m.id"
+                        (change)="toggleMilestone.emit(m)"
+                      >
+                        <span class="ms-text" [class.ms-done]="m.isCompleted">{{ m.title }}</span>
+                      </mat-checkbox>
+                      @if (m.dueDate) {
+                        <span class="ms-due">{{ m.dueDate }}</span>
+                      }
+                    </div>
                   }
                 </div>
               }
-            </div>
+            </mat-expansion-panel>
           }
         </div>
       }

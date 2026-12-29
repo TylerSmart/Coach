@@ -1,16 +1,9 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  OnInit,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -58,6 +51,7 @@ export interface ModelProfileGroup {
     ReactiveFormsModule,
     MatButtonModule,
     MatCardModule,
+    MatChipsModule,
     MatDividerModule,
     MatFormFieldModule,
     MatIconModule,
@@ -72,7 +66,6 @@ export interface ModelProfileGroup {
   ],
   templateUrl: './admin-llm-panel.component.html',
   styleUrl: './admin-llm-panel.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AdminLlmPanelComponent implements OnInit {
   private readonly fb = inject(FormBuilder);

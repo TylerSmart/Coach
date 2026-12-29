@@ -41,7 +41,7 @@
         <span>Loading rescue playbook...</span>
       </div>
     } @else if (context(); as ctx) {
-      <div class="guidance-card">
+      <mat-card appearance="outlined" class="guidance-card">
         <div class="guidance-stats">
           <span>{{ ctx.consistency30Day | number: '1.0-0' }}% 30d consistency</span>
           <span>·</span>
@@ -51,40 +51,45 @@
           }
         </div>
         <p class="guidance-text">{{ ctx.deterministicGuidance }}</p>
-      </div>
+      </mat-card>
 
       @if (ctx.whyStatement || ctx.ifThenPlan) {
         <div class="anchor-cards">
           @if (ctx.whyStatement) {
-            <div class="anchor-box">
+            <mat-card appearance="outlined" class="anchor-box">
               <span class="anchor-label">Your "Why"</span>
               <p>{{ ctx.whyStatement }}</p>
-            </div>
+            </mat-card>
           }
           @if (ctx.ifThenPlan) {
-            <div class="anchor-box">
+            <mat-card appearance="outlined" class="anchor-box">
               <span class="anchor-label">If-Then Plan</span>
               <p>{{ ctx.ifThenPlan }}</p>
-            </div>
+            </mat-card>
           }
         </div>
       }
 
-      <div class="pause-timer-card">
+      <mat-card appearance="outlined" class="pause-timer-card">
         <div class="pause-header">
           <span class="pause-title">Urge-Surfing Pause Timer</span>
-          <div class="pause-presets">
+          <mat-button-toggle-group
+            class="pause-presets compact-button-toggles"
+            [value]="pauseDurationSeconds()"
+            (change)="setPausePreset($event.value / 60)"
+            hideSingleSelectionIndicator
+            aria-label="Pause duration preset"
+          >
             @for (mins of [2, 3, 5]; track mins) {
-              <button
-                type="button"
+              <mat-button-toggle
+                [value]="mins * 60"
                 class="preset-chip"
-                [class.active]="pauseDurationSeconds() === mins * 60"
                 (click)="setPausePreset(mins)"
               >
                 {{ mins }}m
-              </button>
+              </mat-button-toggle>
             }
-          </div>
+          </mat-button-toggle-group>
         </div>
         <div class="pause-clock-row">
           <span class="pause-clock" data-testid="sos-pause-clock">{{ formattedPause() }}</span>
@@ -93,9 +98,9 @@
             <span>{{ pauseRunning() ? 'Pause' : 'Start Pause' }}</span>
           </button>
         </div>
-      </div>
+      </mat-card>
 
-      <div class="pep-talk-box">
+      <mat-card appearance="outlined" class="pep-talk-box">
         <div class="pep-talk-head">
           <button
             mat-stroked-button
@@ -121,7 +126,7 @@
             </ul>
           }
         }
-      </div>
+      </mat-card>
     }
   </mat-dialog-content>
 

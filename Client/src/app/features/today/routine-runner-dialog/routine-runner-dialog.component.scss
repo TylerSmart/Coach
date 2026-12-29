@@ -6,9 +6,9 @@
 .step-card {
   margin-top: 1rem;
   padding: 1.15rem;
-  border-radius: 0.9rem;
-  background: var(--mat-sys-surface-container-low);
-  border: 1px solid var(--mat-sys-outline-variant);
+  --mat-card-outlined-container-shape: 0.9rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface-container-low);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
