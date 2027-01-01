@@ -50,4 +50,55 @@ describe('CalendarService', () => {
     });
     await expect(syncPromise).resolves.toMatchObject({ syncedIcsEvents: 3 });
   });
+
+  it('loads writable Google calendars and creates custom Google calendars', async () => {
+    const writablePromise = firstValueFrom(service.getWritableGoogleCalendars(true));
+    const writableReq = httpMock.expectOne('/api/calendar/google/writable?refresh=true');
+    expect(writableReq.request.method).toBe('GET');
+    writableReq.flush([
+      {
+        id: 'shared-1',
+        summary: 'Shared Running',
+        backgroundColor: null,
+        isPrimary: false,
+        isCoachCalendar: false,
+        accessRole: 'writer',
+      },
+    ]);
+    await expect(writablePromise).resolves.toHaveLength(1);
+
+    const createPromise = firstValueFrom(
+      service.createCustomGoogleCalendar({
+        summary: 'Coach — Marathon',
+        shareWithEmail: 'partner@example.com',
+        shareRole: 'writer',
+        includeInGoalOnlyConflicts: true,
+      }),
+    );
+    const createReq = httpMock.expectOne('/api/calendar/google/calendars');
+    expect(createReq.request.method).toBe('POST');
+    expect(createReq.request.body).toEqual({
+      summary: 'Coach — Marathon',
+      shareWithEmail: 'partner@example.com',
+      shareRole: 'writer',
+      includeInGoalOnlyConflicts: true,
+    });
+    createReq.flush({
+      calendar: {
+        id: 'new-cal-1',
+        summary: 'Coach — Marathon',
+        backgroundColor: null,
+        isPrimary: false,
+        isCoachCalendar: false,
+        accessRole: 'owner',
+      },
+      wasShared: true,
+      sharedWithEmail: 'partner@example.com',
+      shareWarning: null,
+    });
+    await expect(createPromise).resolves.toMatchObject({
+      wasShared: true,
+      calendar: { id: 'new-cal-1' },
+    });
+  });
 });

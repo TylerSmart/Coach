@@ -83,6 +83,21 @@ public sealed record UpdateSelectedCalendarsRequest(
     IReadOnlyList<string>? GoalOnlyCalendarIds = null
 );
 
+public sealed record CreateCustomGoogleCalendarRequest(
+    [Required, MaxLength(120)] string Summary,
+    [MaxLength(500)] string? Description = null,
+    [MaxLength(256)] string? ShareWithEmail = null,
+    [MaxLength(20)] string ShareRole = "writer",
+    bool IncludeInGoalOnlyConflicts = true
+);
+
+public sealed record CreatedGoogleCalendarDto(
+    GoogleCalendarListItemDto Calendar,
+    bool WasShared,
+    string? SharedWithEmail,
+    string? ShareWarning
+);
+
 public sealed record IcsSubscriptionDto(
     Guid Id,
     string Name,
@@ -224,7 +239,29 @@ public interface IGoogleCalendarClient
     );
 
     /// <summary>
-    /// Fetches a single event strictly inside the dedicated "Coach" secondary calendar.
+    /// Creates a new secondary Google Calendar owned by the authenticated user.
+    /// </summary>
+    Task<GoogleCalendarListItemDto> CreateSecondaryCalendarAsync(
+        string accessToken,
+        string summary,
+        string? description,
+        string timeZoneId,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Shares a writable secondary Google Calendar with a user email via ACL.
+    /// </summary>
+    Task ShareCalendarWithUserAsync(
+        string accessToken,
+        string calendarId,
+        string userEmail,
+        string role = "writer",
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Fetches a single event strictly inside a writable secondary Google Calendar.
     /// Returns null when the event was deleted or cancelled in Google Calendar (HTTP 404/410 or status=cancelled).
     /// </summary>
     Task<GoogleExternalEventItem?> GetCoachEventAsync(
@@ -236,7 +273,7 @@ public interface IGoogleCalendarClient
     );
 
     /// <summary>
-    /// Creates or updates an event strictly inside the dedicated "Coach" secondary calendar.
+    /// Creates or updates an event strictly inside a writable secondary Google Calendar.
     /// </summary>
     Task<string> UpsertCoachEventAsync(
         string accessToken,
@@ -246,7 +283,7 @@ public interface IGoogleCalendarClient
     );
 
     /// <summary>
-    /// Deletes an event strictly inside the dedicated "Coach" secondary calendar.
+    /// Deletes an event strictly inside a writable secondary Google Calendar.
     /// </summary>
     Task DeleteCoachEventAsync(
         string accessToken,
@@ -324,6 +361,18 @@ public interface ICalendarIntegrationService
 
     Task<IReadOnlyList<AvailableCalendarSourceDto>> GetAvailableConflictSourcesAsync(
         Guid userId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<IReadOnlyList<GoogleCalendarListItemDto>> GetWritableGoogleCalendarsAsync(
+        Guid userId,
+        bool refresh = false,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<CreatedGoogleCalendarDto> CreateCustomGoogleCalendarAsync(
+        Guid userId,
+        CreateCustomGoogleCalendarRequest request,
         CancellationToken cancellationToken = default
     );
 }

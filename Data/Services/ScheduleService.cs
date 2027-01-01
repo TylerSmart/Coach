@@ -500,6 +500,7 @@ public sealed class ScheduleService(
             var dayBlocks = existingBlocks.Where(b => b.LocalDate == date).ToList();
             var routineDueHabitIdsForDate = new Dictionary<Guid, List<Guid>>();
             var candidates = BuildCandidatesForDate(
+                userId,
                 date,
                 today,
                 habits,
@@ -762,12 +763,13 @@ public sealed class ScheduleService(
             }
         }
 
-        Dictionary<Guid, GoogleCalendarEventReminder>? remindersByBlockId = null;
+        Dictionary<Guid, BlockGoogleSyncSpec>? specsByBlockId = null;
         if (accessToken is not null && googleConn?.CoachCalendarId is not null)
         {
-            remindersByBlockId = await BlockCalendarReminderLoader.ResolveForBlocksAsync(
+            specsByBlockId = await BlockCalendarReminderLoader.ResolveSyncSpecsForBlocksAsync(
                 dbContext,
                 userId,
+                googleConn,
                 blocks,
                 cancellationToken
             );
@@ -778,26 +780,84 @@ public sealed class ScheduleService(
             block.Status = ScheduledBlockStatus.Confirmed;
             if (accessToken is not null && googleConn?.CoachCalendarId is not null)
             {
-                var reminder =
-                    remindersByBlockId?.GetValueOrDefault(
+                var spec =
+                    specsByBlockId?.GetValueOrDefault(
                         block.Id,
-                        GoogleCalendarEventReminder.CalendarDefault
-                    ) ?? GoogleCalendarEventReminder.CalendarDefault;
-                var googleEventId = await googleClient.UpsertCoachEventAsync(
-                    accessToken,
-                    googleConn.CoachCalendarId,
-                    new GoogleCalendarEventInput(
-                        block.ExternalGoogleEventId,
-                        block.Title,
-                        block.Notes ?? "Scheduled by Coach",
-                        block.StartUtc,
-                        block.EndUtc,
-                        reminder
-                    ),
-                    cancellationToken
-                );
-                block.ExternalGoogleEventId = googleEventId;
-                block.Status = ScheduledBlockStatus.Synced;
+                        new BlockGoogleSyncSpec(
+                            GoogleCalendarEventReminder.CalendarDefault,
+                            googleConn.CoachCalendarId
+                        )
+                    )
+                    ?? new BlockGoogleSyncSpec(
+                        GoogleCalendarEventReminder.CalendarDefault,
+                        googleConn.CoachCalendarId
+                    );
+                var currentCalId = !string.IsNullOrWhiteSpace(block.ExternalGoogleCalendarId)
+                    ? block.ExternalGoogleCalendarId
+                    : googleConn.CoachCalendarId;
+
+                if (
+                    !string.IsNullOrWhiteSpace(block.ExternalGoogleEventId)
+                    && !string.Equals(currentCalId, spec.TargetCalendarId, StringComparison.Ordinal)
+                )
+                {
+                    var oldEventId = block.ExternalGoogleEventId;
+                    var newEventId = await googleClient.UpsertCoachEventAsync(
+                        accessToken,
+                        spec.TargetCalendarId,
+                        new GoogleCalendarEventInput(
+                            ExistingEventId: null,
+                            block.Title,
+                            block.Notes ?? "Scheduled by Coach",
+                            block.StartUtc,
+                            block.EndUtc,
+                            spec.Reminder
+                        ),
+                        cancellationToken
+                    );
+                    block.ExternalGoogleEventId = newEventId;
+                    block.ExternalGoogleCalendarId = spec.TargetCalendarId;
+                    block.Status = ScheduledBlockStatus.Synced;
+
+                    try
+                    {
+                        await googleClient.DeleteCoachEventAsync(
+                            accessToken,
+                            currentCalId,
+                            oldEventId,
+                            cancellationToken
+                        );
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogWarning(
+                            ex,
+                            "Failed deleting old Google event {EventId} from calendar {CalendarId} after migrating block {BlockId}",
+                            oldEventId,
+                            currentCalId,
+                            block.Id
+                        );
+                    }
+                }
+                else
+                {
+                    var googleEventId = await googleClient.UpsertCoachEventAsync(
+                        accessToken,
+                        spec.TargetCalendarId,
+                        new GoogleCalendarEventInput(
+                            block.ExternalGoogleEventId,
+                            block.Title,
+                            block.Notes ?? "Scheduled by Coach",
+                            block.StartUtc,
+                            block.EndUtc,
+                            spec.Reminder
+                        ),
+                        cancellationToken
+                    );
+                    block.ExternalGoogleEventId = googleEventId;
+                    block.ExternalGoogleCalendarId = spec.TargetCalendarId;
+                    block.Status = ScheduledBlockStatus.Synced;
+                }
             }
         }
 
@@ -956,6 +1016,7 @@ public sealed class ScheduleService(
         {
             await TryDeleteGoogleEventAsync(
                 userId,
+                entity.ExternalGoogleCalendarId,
                 entity.ExternalGoogleEventId,
                 cancellationToken
             );
@@ -1704,8 +1765,12 @@ public sealed class ScheduleService(
         var blocks = await dbContext
             .ScheduledBlocks.AsNoTracking()
             .Include(b => b.Habit)
+                .ThenInclude(h => h!.Goal)
+                    .ThenInclude(g => g!.Shares)
             .Include(b => b.RoutineStack)
             .Include(b => b.GoalMilestone)
+                .ThenInclude(m => m!.Goal)
+                    .ThenInclude(g => g.Shares)
             .Where(b =>
                 b.UserId == userId
                 && b.HasConflict
@@ -1715,7 +1780,7 @@ public sealed class ScheduleService(
             .OrderBy(b => b.StartUtc)
             .ToListAsync(cancellationToken);
 
-        return blocks.Select(MapBlockDto).ToList();
+        return await MapBlockDtosAsync(userId, blocks, cancellationToken);
     }
 
     public async Task<ScheduledBlockDto?> ResolveConflictAsync(
@@ -1896,6 +1961,7 @@ public sealed class ScheduleService(
                 {
                     await TryDeleteGoogleEventAsync(
                         userId,
+                        entity.ExternalGoogleCalendarId,
                         entity.ExternalGoogleEventId,
                         cancellationToken
                     );
@@ -1906,6 +1972,7 @@ public sealed class ScheduleService(
                 entity.ConflictReason = null;
                 entity.IgnoredConflictEventKeysJson = null;
                 entity.ExternalGoogleEventId = null;
+                entity.ExternalGoogleCalendarId = null;
 
                 if (entity.HabitId.HasValue)
                 {
@@ -2319,8 +2386,12 @@ public sealed class ScheduleService(
         var blocks = await dbContext
             .ScheduledBlocks.AsNoTracking()
             .Include(b => b.Habit)
+                .ThenInclude(h => h!.Goal)
+                    .ThenInclude(g => g!.Shares)
             .Include(b => b.RoutineStack)
             .Include(b => b.GoalMilestone)
+                .ThenInclude(m => m!.Goal)
+                    .ThenInclude(g => g.Shares)
             .Where(b => b.UserId == userId && b.LocalDate >= startDate && b.LocalDate <= endDate)
             .OrderBy(b => b.StartUtc)
             .ToListAsync(cancellationToken);
@@ -2365,7 +2436,7 @@ public sealed class ScheduleService(
             }
         }
 
-        var blockDtos = blocks.Select(MapBlockDto).ToList();
+        var blockDtos = await MapBlockDtosAsync(userId, blocks, cancellationToken);
 
         return new DayScheduleDto(
             startDate,
@@ -2604,6 +2675,7 @@ public sealed class ScheduleService(
     }
 
     private static List<ScheduleCandidate> BuildCandidatesForDate(
+        Guid userId,
         DateOnly date,
         DateOnly today,
         List<Habit> habits,
@@ -2664,7 +2736,11 @@ public sealed class ScheduleService(
 
             var totalMins = Math.Max(10, dueMembers.Sum(h => h.EstimatedMinutes ?? 15));
             var minBuffer = dueMembers.Max(h => h.BufferMinutes);
-            var routineKeys = ResolveEffectiveCalendarKeysForHabits(dueMembers, defaultSourceKeys);
+            var routineKeys = ResolveEffectiveCalendarKeysForHabits(
+                userId,
+                dueMembers,
+                defaultSourceKeys
+            );
             candidates.Add(
                 new ScheduleCandidate(
                     "Routine",
@@ -2727,6 +2803,7 @@ public sealed class ScheduleService(
                     PriorityRank: 2,
                     PreferredWindows: habitWindows,
                     ApplicableCalendarSourceKeys: ResolveEffectiveCalendarKeys(
+                        userId,
                         habit,
                         defaultSourceKeys
                     )
@@ -2762,6 +2839,7 @@ public sealed class ScheduleService(
                     null,
                     PriorityRank: 3,
                     ApplicableCalendarSourceKeys: ResolveEffectiveCalendarKeys(
+                        userId,
                         ms.Goal,
                         defaultSourceKeys
                     )
@@ -2919,34 +2997,89 @@ public sealed class ScheduleService(
         }
 
         var token = await EnsureValidAccessTokenAsync(conn, cancellationToken);
-        var remindersByBlockId = await BlockCalendarReminderLoader.ResolveForBlocksAsync(
+        var specsByBlockId = await BlockCalendarReminderLoader.ResolveSyncSpecsForBlocksAsync(
             dbContext,
             userId,
+            conn,
             [block],
             cancellationToken
         );
-        var reminder = remindersByBlockId.GetValueOrDefault(
+        var spec = specsByBlockId.GetValueOrDefault(
             block.Id,
-            GoogleCalendarEventReminder.CalendarDefault
+            new BlockGoogleSyncSpec(
+                GoogleCalendarEventReminder.CalendarDefault,
+                conn.CoachCalendarId
+            )
         );
-        var eventId = await googleClient.UpsertCoachEventAsync(
-            token,
-            conn.CoachCalendarId,
-            new GoogleCalendarEventInput(
-                block.ExternalGoogleEventId,
-                block.Title,
-                block.Notes ?? "Scheduled by Coach",
-                block.StartUtc,
-                block.EndUtc,
-                reminder
-            ),
-            cancellationToken
-        );
-        block.ExternalGoogleEventId = eventId;
+        var currentCalId = !string.IsNullOrWhiteSpace(block.ExternalGoogleCalendarId)
+            ? block.ExternalGoogleCalendarId
+            : conn.CoachCalendarId;
+
+        if (
+            !string.IsNullOrWhiteSpace(block.ExternalGoogleEventId)
+            && !string.Equals(currentCalId, spec.TargetCalendarId, StringComparison.Ordinal)
+        )
+        {
+            var oldEventId = block.ExternalGoogleEventId;
+            var newEventId = await googleClient.UpsertCoachEventAsync(
+                token,
+                spec.TargetCalendarId,
+                new GoogleCalendarEventInput(
+                    ExistingEventId: null,
+                    block.Title,
+                    block.Notes ?? "Scheduled by Coach",
+                    block.StartUtc,
+                    block.EndUtc,
+                    spec.Reminder
+                ),
+                cancellationToken
+            );
+            block.ExternalGoogleEventId = newEventId;
+            block.ExternalGoogleCalendarId = spec.TargetCalendarId;
+
+            try
+            {
+                await googleClient.DeleteCoachEventAsync(
+                    token,
+                    currentCalId,
+                    oldEventId,
+                    cancellationToken
+                );
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Failed deleting old Google event {EventId} from calendar {CalendarId} after migrating block {BlockId}",
+                    oldEventId,
+                    currentCalId,
+                    block.Id
+                );
+            }
+        }
+        else
+        {
+            var eventId = await googleClient.UpsertCoachEventAsync(
+                token,
+                spec.TargetCalendarId,
+                new GoogleCalendarEventInput(
+                    block.ExternalGoogleEventId,
+                    block.Title,
+                    block.Notes ?? "Scheduled by Coach",
+                    block.StartUtc,
+                    block.EndUtc,
+                    spec.Reminder
+                ),
+                cancellationToken
+            );
+            block.ExternalGoogleEventId = eventId;
+            block.ExternalGoogleCalendarId = spec.TargetCalendarId;
+        }
     }
 
     private async Task TryDeleteGoogleEventAsync(
         Guid userId,
+        string? externalGoogleCalendarId,
         string externalGoogleEventId,
         CancellationToken cancellationToken
     )
@@ -2964,12 +3097,16 @@ public sealed class ScheduleService(
             return;
         }
 
+        var targetCalendarId = !string.IsNullOrWhiteSpace(externalGoogleCalendarId)
+            ? externalGoogleCalendarId
+            : conn.CoachCalendarId;
+
         try
         {
             var token = await EnsureValidAccessTokenAsync(conn, cancellationToken);
             await googleClient.DeleteCoachEventAsync(
                 token,
-                conn.CoachCalendarId,
+                targetCalendarId,
                 externalGoogleEventId,
                 cancellationToken
             );
@@ -3014,11 +3151,16 @@ public sealed class ScheduleService(
         var entity = await dbContext
             .ScheduledBlocks.AsNoTracking()
             .Include(b => b.Habit)
+                .ThenInclude(h => h!.Goal)
+                    .ThenInclude(g => g!.Shares)
             .Include(b => b.RoutineStack)
             .Include(b => b.GoalMilestone)
+                .ThenInclude(m => m!.Goal)
+                    .ThenInclude(g => g.Shares)
             .FirstAsync(b => b.Id == id, cancellationToken);
 
-        return MapBlockDto(entity);
+        var mapped = await MapBlockDtosAsync(entity.UserId, [entity], cancellationToken);
+        return mapped[0];
     }
 
     private static void ValidateBlockTiming(
@@ -3181,12 +3323,16 @@ public sealed class ScheduleService(
     {
         if (block.Habit is not null)
         {
-            return ResolveEffectiveCalendarKeys(block.Habit, defaultSourceKeys);
+            return ResolveEffectiveCalendarKeys(block.UserId, block.Habit, defaultSourceKeys);
         }
 
         if (block.GoalMilestone?.Goal is not null)
         {
-            return ResolveEffectiveCalendarKeys(block.GoalMilestone.Goal, defaultSourceKeys);
+            return ResolveEffectiveCalendarKeys(
+                block.UserId,
+                block.GoalMilestone.Goal,
+                defaultSourceKeys
+            );
         }
 
         if (
@@ -3195,31 +3341,41 @@ public sealed class ScheduleService(
             && routineHabits.Count > 0
         )
         {
-            return ResolveEffectiveCalendarKeysForHabits(routineHabits, defaultSourceKeys);
+            return ResolveEffectiveCalendarKeysForHabits(
+                block.UserId,
+                routineHabits,
+                defaultSourceKeys
+            );
         }
 
         return defaultSourceKeys;
     }
 
     private static HashSet<string> ResolveEffectiveCalendarKeys(
+        Guid userId,
         Habit? habit,
         IReadOnlySet<string> defaultSourceKeys
     )
     {
-        if (habit?.CalendarConflictMode is { } habitMode)
+        if (
+            habit is not null
+            && habit.UserId == userId
+            && habit.CalendarConflictMode is { } habitMode
+        )
         {
             return ResolveScopeKeys(habitMode, habit.ConflictCalendarIdsJson, defaultSourceKeys);
         }
 
-        return ResolveEffectiveCalendarKeys(habit?.Goal, defaultSourceKeys);
+        return ResolveEffectiveCalendarKeys(userId, habit?.Goal, defaultSourceKeys);
     }
 
     private static HashSet<string> ResolveEffectiveCalendarKeys(
+        Guid userId,
         Goal? goal,
         IReadOnlySet<string> defaultSourceKeys
     )
     {
-        if (goal is null)
+        if (goal is null || goal.UserId != userId)
         {
             return new HashSet<string>(defaultSourceKeys, StringComparer.Ordinal);
         }
@@ -3257,6 +3413,7 @@ public sealed class ScheduleService(
     }
 
     private static HashSet<string> ResolveEffectiveCalendarKeysForHabits(
+        Guid userId,
         IEnumerable<Habit> habits,
         IReadOnlySet<string> defaultSourceKeys
     )
@@ -3266,7 +3423,7 @@ public sealed class ScheduleService(
         foreach (var h in habits)
         {
             any = true;
-            foreach (var key in ResolveEffectiveCalendarKeys(h, defaultSourceKeys))
+            foreach (var key in ResolveEffectiveCalendarKeys(userId, h, defaultSourceKeys))
             {
                 merged.Add(key);
             }
@@ -3310,7 +3467,152 @@ public sealed class ScheduleService(
         return json.Length <= maxJsonLength ? json : null;
     }
 
-    private static ScheduledBlockDto MapBlockDto(ScheduledBlock b) =>
+    private async Task<List<ScheduledBlockDto>> MapBlockDtosAsync(
+        Guid userId,
+        IReadOnlyList<ScheduledBlock> blocks,
+        CancellationToken cancellationToken
+    )
+    {
+        if (blocks.Count == 0)
+        {
+            return [];
+        }
+
+        var conn = await dbContext
+            .CalendarConnections.AsNoTracking()
+            .Where(c => c.UserId == userId && c.Provider == CalendarProvider.Google)
+            .Select(c => new { c.CoachCalendarId, c.AvailableCalendarsJson })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var calendarNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (conn is not null && !string.IsNullOrWhiteSpace(conn.AvailableCalendarsJson))
+        {
+            try
+            {
+                var items =
+                    JsonSerializer.Deserialize<List<GoogleCalendarListItemDto>>(
+                        conn.AvailableCalendarsJson
+                    ) ?? [];
+                foreach (var item in items)
+                {
+                    if (
+                        !string.IsNullOrWhiteSpace(item.Id)
+                        && !string.IsNullOrWhiteSpace(item.Summary)
+                    )
+                    {
+                        calendarNames[item.Id] = item.Summary;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Ignore malformed cached calendar list.
+            }
+        }
+
+        var routineIds = blocks
+            .Where(b => b.RoutineStackId.HasValue)
+            .Select(b => b.RoutineStackId!.Value)
+            .Distinct()
+            .ToList();
+        var routineTargetNames = new Dictionary<Guid, string?>();
+        if (routineIds.Count > 0)
+        {
+            var routineHabits = await dbContext
+                .Habits.AsNoTracking()
+                .Include(h => h.Goal)
+                    .ThenInclude(g => g!.Shares)
+                .Where(h =>
+                    h.UserId == userId
+                    && !h.IsArchived
+                    && h.RoutineStackId != null
+                    && routineIds.Contains(h.RoutineStackId.Value)
+                )
+                .ToListAsync(cancellationToken);
+
+            foreach (var group in routineHabits.GroupBy(h => h.RoutineStackId!.Value))
+            {
+                var distinctIds = group
+                    .Select(h =>
+                        BlockCalendarReminderLoader.ResolveGoalTargetCalendarId(h.Goal, userId)
+                    )
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                if (distinctIds.Count == 1 && !string.IsNullOrWhiteSpace(distinctIds[0]))
+                {
+                    var name = group
+                        .Select(h =>
+                            BlockCalendarReminderLoader.ResolveGoalTargetCalendarName(
+                                h.Goal,
+                                userId
+                            )
+                        )
+                        .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+                    routineTargetNames[group.Key] =
+                        name ?? calendarNames.GetValueOrDefault(distinctIds[0]!);
+                }
+            }
+        }
+
+        return blocks
+            .Select(b =>
+            {
+                string? targetName;
+                if (!string.IsNullOrWhiteSpace(b.ExternalGoogleCalendarId))
+                {
+                    if (
+                        conn?.CoachCalendarId is not null
+                        && string.Equals(
+                            b.ExternalGoogleCalendarId,
+                            conn.CoachCalendarId,
+                            StringComparison.Ordinal
+                        )
+                    )
+                    {
+                        targetName = null;
+                    }
+                    else
+                    {
+                        targetName =
+                            calendarNames.GetValueOrDefault(b.ExternalGoogleCalendarId)
+                            ?? BlockCalendarReminderLoader.ResolveGoalTargetCalendarName(
+                                b.Habit?.Goal ?? b.GoalMilestone?.Goal,
+                                userId
+                            );
+                    }
+                }
+                else if (b.Habit?.Goal is not null)
+                {
+                    targetName = BlockCalendarReminderLoader.ResolveGoalTargetCalendarName(
+                        b.Habit.Goal,
+                        userId
+                    );
+                }
+                else if (b.GoalMilestone?.Goal is not null)
+                {
+                    targetName = BlockCalendarReminderLoader.ResolveGoalTargetCalendarName(
+                        b.GoalMilestone.Goal,
+                        userId
+                    );
+                }
+                else if (b.RoutineStackId.HasValue)
+                {
+                    targetName = routineTargetNames.GetValueOrDefault(b.RoutineStackId.Value);
+                }
+                else
+                {
+                    targetName = null;
+                }
+
+                return MapBlockDto(b, targetName);
+            })
+            .ToList();
+    }
+
+    private static ScheduledBlockDto MapBlockDto(
+        ScheduledBlock b,
+        string? targetCalendarName = null
+    ) =>
         new(
             b.Id,
             b.HabitId,
@@ -3333,6 +3635,8 @@ public sealed class ScheduleService(
             b.IsMinimumViable,
             b.AiRationale,
             b.Habit?.CadenceType,
-            DeserializeStringList(b.IgnoredConflictEventKeysJson).Count > 0
+            DeserializeStringList(b.IgnoredConflictEventKeysJson).Count > 0,
+            b.ExternalGoogleCalendarId,
+            targetCalendarName
         );
 }

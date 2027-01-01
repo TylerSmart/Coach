@@ -86,6 +86,42 @@ public sealed class CalendarController(ICalendarIntegrationService calendarServi
         }
     }
 
+    [HttpGet("google/writable")]
+    [ProducesResponseType(
+        typeof(IReadOnlyList<GoogleCalendarListItemDto>),
+        StatusCodes.Status200OK
+    )]
+    public Task<IActionResult> GetWritableGoogleCalendars(
+        [FromQuery] bool refresh = false,
+        CancellationToken cancellationToken = default
+    ) =>
+        ExecuteDomainAsync(async () =>
+            Ok(
+                await calendarService.GetWritableGoogleCalendarsAsync(
+                    CurrentUserId,
+                    refresh,
+                    cancellationToken
+                )
+            )
+        );
+
+    [HttpPost("google/calendars")]
+    [ProducesResponseType(typeof(CreatedGoogleCalendarDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public Task<IActionResult> CreateCustomGoogleCalendar(
+        [FromBody] CreateCustomGoogleCalendarRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteDomainAsync(async () =>
+        {
+            var created = await calendarService.CreateCustomGoogleCalendarAsync(
+                CurrentUserId,
+                request,
+                cancellationToken
+            );
+            return StatusCode(StatusCodes.Status201Created, created);
+        });
+
     [HttpPut("google/calendars")]
     [ProducesResponseType(typeof(CalendarConnectionDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

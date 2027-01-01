@@ -3,7 +3,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
 import { fromDateOnly } from '../../../core/api/iso-date';
-import type { GoalDto } from '../../../core/models/coach.models';
+import type { CalendarConnectionDto, GoalDto } from '../../../core/models/coach.models';
+import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { GoalsService } from '../../../core/services/goals/goals.service';
 import { GoalDialogComponent } from './goal-dialog.component';
 
@@ -184,5 +185,154 @@ describe('GoalDialogComponent', () => {
         calendarReminderMinutes: null,
       }),
     );
+  });
+
+  it('allows creating and selecting a custom shared Google Calendar with collaborator quick-pick', async () => {
+    const mockCalendarService = {
+      getStatus: vi.fn().mockReturnValue(
+        of({
+          id: 'conn-1',
+          provider: 'Google',
+          isConfiguredOnServer: true,
+          isConnected: true,
+          accountEmail: 'owner@example.com',
+          coachCalendarId: 'coach-cal',
+          coachCalendarName: 'Coach',
+          selectedReadCalendarIds: ['primary'],
+          availableCalendars: [
+            {
+              id: 'primary',
+              summary: 'Personal',
+              backgroundColor: null,
+              isPrimary: true,
+              isCoachCalendar: false,
+              accessRole: 'owner',
+            },
+            {
+              id: 'coach-cal',
+              summary: 'Coach',
+              backgroundColor: null,
+              isPrimary: false,
+              isCoachCalendar: true,
+              accessRole: 'owner',
+            },
+            {
+              id: 'shared-cal-1',
+              summary: 'Existing Shared',
+              backgroundColor: null,
+              isPrimary: false,
+              isCoachCalendar: false,
+              accessRole: 'writer',
+            },
+          ],
+          lastSyncedAtUtc: null,
+          lastError: null,
+        } satisfies CalendarConnectionDto),
+      ),
+      getWritableGoogleCalendars: vi.fn().mockReturnValue(of([])),
+      createCustomGoogleCalendar: vi.fn().mockReturnValue(
+        of({
+          calendar: {
+            id: 'new-shared-cal',
+            summary: 'Coach — Partner Run',
+            backgroundColor: null,
+            isPrimary: false,
+            isCoachCalendar: false,
+            accessRole: 'owner',
+          },
+          wasShared: true,
+          sharedWithEmail: 'partner@example.com',
+          shareWarning: null,
+        }),
+      ),
+    };
+
+    const sharedGoal = {
+      id: 'goal-shared',
+      title: 'Partner Run',
+      accessRole: 'Owner',
+      sharedMembers: [
+        {
+          shareId: 's-1',
+          userId: 'u-2',
+          username: 'alex',
+          email: 'partner@example.com',
+          role: 'Collaborator',
+          status: 'Accepted',
+          invitedAt: '2026-12-01T00:00:00Z',
+          respondedAtUtc: '2026-12-01T01:00:00Z',
+        },
+      ],
+    } as GoalDto;
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [GoalDialogComponent],
+      providers: [
+        { provide: MatDialogRef, useValue: mockDialogRef },
+        { provide: MAT_DIALOG_DATA, useValue: { goal: sharedGoal, lifeAreas: [] } },
+        { provide: GoalsService, useValue: mockGoalsService },
+        { provide: CalendarService, useValue: mockCalendarService },
+      ],
+    }).compileComponents();
+
+    const localFixture = TestBed.createComponent(GoalDialogComponent);
+    const localComp = localFixture.componentInstance;
+    localFixture.detectChanges();
+
+    expect(localComp['writableCalendars']().map((c) => c.id)).toEqual(['shared-cal-1']);
+
+    localComp['toggleCreateCalendarPanel']();
+    expect(localComp['createCalendarForm'].controls.summary.value).toBe('Coach — Partner Run');
+    localComp['selectShareMemberEmail']('partner@example.com');
+    localComp['createAndSelectCalendar']();
+
+    expect(mockCalendarService.createCustomGoogleCalendar).toHaveBeenCalledWith({
+      summary: 'Coach — Partner Run',
+      shareWithEmail: 'partner@example.com',
+      shareRole: 'writer',
+      includeInGoalOnlyConflicts: true,
+    });
+    expect(localComp['form'].controls.targetCalendarId.value).toBe('new-shared-cal');
+    expect(localComp['form'].controls.calendarConflictMode.value).toBe('DefaultPlusAdditional');
+    expect(localComp['form'].controls.conflictCalendarIds.value).toContain('google:new-shared-cal');
+
+    localComp['submit']();
+    expect(mockGoalsService.updateGoal).toHaveBeenCalledWith(
+      'goal-shared',
+      expect.objectContaining({ targetCalendarId: 'new-shared-cal' }),
+    );
+  });
+
+  it('keeps Step 4 accessible for collaborators so they can choose a private calendar destination', async () => {
+    const collabGoal = {
+      id: 'goal-collab',
+      title: 'Shared Goal',
+      accessRole: 'Collaborator',
+      ownerUsername: 'owneruser',
+    } as GoalDto;
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [GoalDialogComponent],
+      providers: [
+        { provide: MatDialogRef, useValue: mockDialogRef },
+        { provide: MAT_DIALOG_DATA, useValue: { goal: collabGoal, lifeAreas: [] } },
+        { provide: GoalsService, useValue: mockGoalsService },
+      ],
+    }).compileComponents();
+
+    const localFixture = TestBed.createComponent(GoalDialogComponent);
+    const localComp = localFixture.componentInstance;
+    localFixture.detectChanges();
+
+    expect(localComp['isOwner']).toBe(false);
+    expect(localComp['totalSteps']).toBe(4);
+    expect(
+      localFixture.nativeElement.querySelector('[data-testid="goal-target-calendar-section"]'),
+    ).not.toBeNull();
+    expect(
+      localFixture.nativeElement.querySelector('[data-testid="goal-calendar-mode-select"]'),
+    ).toBeNull();
   });
 });

@@ -47,8 +47,8 @@
         <div class="help-callout" role="note" data-testid="shared-goal-collaborator-notice">
           <p class="help-body">
             Shared goal owned by <strong>{{ data.goal?.ownerUsername || 'another user' }}</strong
-            >. You can edit the goal details, targets, and milestones. Life Area and calendar
-            settings stay private to the owner.
+            >. You can edit goal details, targets, milestones, and your own Google Calendar
+            destination. Life Area, conflict scope, and reminder settings stay private to the owner.
           </p>
         </div>
       }
@@ -310,15 +310,203 @@
           </div>
         </mat-step>
 
-        <!-- Step 4: Calendar Scoping (Owner only) -->
-        @if (isOwner) {
-          <mat-step label="Calendars" [optional]="true">
-            <div class="step-panel">
-              <p class="step-intro">
-                Choose which connected calendars check for conflicts on this goal&rsquo;s habits and
-                milestones.
-              </p>
+        <!-- Step 4: Calendars (Destination per-user; conflict scope & reminders owner-only) -->
+        <mat-step label="Calendars" [optional]="true">
+          <div class="step-panel">
+            <p class="step-intro">
+              @if (isOwner) {
+                Choose where confirmed blocks for this goal sync in Google Calendar, plus which
+                calendars check for conflicts and what reminder lead time to use.
+              } @else {
+                Choose which secondary Google Calendar receives your own confirmed blocks for this
+                shared goal. This choice stays private to your account.
+              }
+            </p>
 
+            <div class="field-group section-box" data-testid="goal-target-calendar-section">
+              <div class="field-label-row">
+                <span class="field-group-label">Google Calendar destination</span>
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="help-toggle-btn compact-icon-btn"
+                  [class.expanded]="isHelpVisible('targetCalendar')"
+                  [attr.aria-expanded]="isHelpVisible('targetCalendar')"
+                  aria-label="Explain Google Calendar destination"
+                  data-testid="goal-help-btn-targetCalendar"
+                  (click)="toggleHelp('targetCalendar')"
+                >
+                  <mat-icon aria-hidden="true">help_outline</mat-icon>
+                </button>
+              </div>
+              @if (isHelpVisible('targetCalendar')) {
+                <div class="help-callout" role="note" data-testid="goal-help-box-targetCalendar">
+                  <p class="help-body">{{ helpContent.targetCalendar.body }}</p>
+                  <p class="help-example">Example: {{ helpContent.targetCalendar.example }}</p>
+                </div>
+              }
+
+              @if (!isGoogleConnected()) {
+                <p class="calendar-scope-hint" data-testid="goal-target-calendar-disconnected-hint">
+                  Connect Google Calendar in <strong>Settings &rarr; Calendar Sync</strong> to route
+                  this goal to a custom or shared Google Calendar.
+                </p>
+              } @else {
+                <mat-form-field appearance="outline" class="full-width">
+                  <mat-label>Sync confirmed blocks to</mat-label>
+                  <mat-select
+                    formControlName="targetCalendarId"
+                    data-testid="goal-target-calendar-select"
+                  >
+                    <mat-option [value]="null">
+                      {{ defaultCoachCalendarName() }} (Default dedicated calendar)
+                    </mat-option>
+                    @for (cal of selectableTargetCalendars(); track cal.id) {
+                      <mat-option [value]="cal.id">
+                        {{ cal.summary }}
+                        {{ cal.accessRole === 'writer' ? '(Shared)' : '' }}
+                      </mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                <div class="target-cal-actions">
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    data-testid="goal-toggle-create-calendar-btn"
+                    (click)="toggleCreateCalendarPanel()"
+                  >
+                    <mat-icon aria-hidden="true">{{
+                      showCreateCalendarPanel() ? 'expand_less' : 'add'
+                    }}</mat-icon>
+                    <span>{{
+                      showCreateCalendarPanel() ? 'Hide new calendar' : 'New Google Calendar'
+                    }}</span>
+                  </button>
+                  <button
+                    mat-button
+                    type="button"
+                    data-testid="goal-refresh-calendars-btn"
+                    [disabled]="isRefreshingCalendars()"
+                    (click)="refreshWritableCalendars()"
+                  >
+                    <mat-icon aria-hidden="true">refresh</mat-icon>
+                    <span>{{ isRefreshingCalendars() ? 'Refreshing...' : 'Refresh list' }}</span>
+                  </button>
+                </div>
+
+                @if (calendarShareWarning(); as warning) {
+                  <div class="help-callout" role="status" data-testid="goal-calendar-share-warning">
+                    <p class="help-body">{{ warning }}</p>
+                  </div>
+                }
+
+                @if (showCreateCalendarPanel()) {
+                  <div
+                    class="create-calendar-panel"
+                    [formGroup]="createCalendarForm"
+                    data-testid="goal-create-calendar-panel"
+                  >
+                    <mat-form-field appearance="outline" class="full-width">
+                      <mat-label>New calendar name</mat-label>
+                      <input
+                        matInput
+                        formControlName="summary"
+                        placeholder="e.g. Coach — Partner Marathon"
+                        data-testid="new-google-cal-name-input"
+                      />
+                      @if (createCalendarForm.controls.summary.hasError('required')) {
+                        <mat-error>Calendar name is required</mat-error>
+                      }
+                    </mat-form-field>
+
+                    @if (sharedMemberSuggestions().length > 0) {
+                      <div class="share-member-suggestions">
+                        <span class="checklist-label">Quick-fill collaborator email:</span>
+                        <mat-chip-set aria-label="Shared goal collaborator emails">
+                          @for (member of sharedMemberSuggestions(); track member.userId) {
+                            <mat-chip
+                              class="preset-pill"
+                              data-testid="share-cal-member-chip"
+                              (click)="selectShareMemberEmail(member.email)"
+                            >
+                              {{ member.username }} ({{ member.email }})
+                            </mat-chip>
+                          }
+                        </mat-chip-set>
+                      </div>
+                    }
+
+                    <div class="two-col">
+                      <mat-form-field appearance="outline">
+                        <mat-label>Share with email (optional)</mat-label>
+                        <input
+                          matInput
+                          type="email"
+                          formControlName="shareWithEmail"
+                          placeholder="partner@example.com"
+                          data-testid="new-google-cal-share-email-input"
+                        />
+                      </mat-form-field>
+
+                      <mat-form-field appearance="outline">
+                        <mat-label>Access level</mat-label>
+                        <mat-select
+                          formControlName="shareRole"
+                          data-testid="new-google-cal-share-role-select"
+                        >
+                          <mat-option value="writer">Can edit events</mat-option>
+                          <mat-option value="reader">View only</mat-option>
+                        </mat-select>
+                      </mat-form-field>
+                    </div>
+
+                    @if (isOwner) {
+                      <mat-checkbox
+                        formControlName="includeInGoalOnlyConflicts"
+                        data-testid="new-google-cal-conflict-checkbox"
+                      >
+                        Also check this calendar for busy conflicts on this goal
+                      </mat-checkbox>
+                    }
+
+                    @if (createCalendarError(); as calErr) {
+                      <div
+                        class="save-error-banner inline-cal-error"
+                        role="alert"
+                        data-testid="create-google-cal-error"
+                      >
+                        <mat-icon aria-hidden="true">error_outline</mat-icon>
+                        <span>{{ calErr }}</span>
+                      </div>
+                    }
+
+                    <div class="create-cal-submit-row">
+                      <button
+                        mat-flat-button
+                        color="primary"
+                        type="button"
+                        data-testid="create-google-cal-submit-btn"
+                        [disabled]="isCreatingCalendar()"
+                        (click)="createAndSelectCalendar()"
+                      >
+                        @if (isCreatingCalendar()) {
+                          <span class="btn-saving-content">
+                            <mat-spinner diameter="16"></mat-spinner>
+                            <span>Creating...</span>
+                          </span>
+                        } @else {
+                          Create &amp; Select Calendar
+                        }
+                      </button>
+                    </div>
+                  </div>
+                }
+              }
+            </div>
+
+            @if (isOwner) {
               <div class="field-group section-box">
                 <div class="field-label-row">
                   <span class="field-group-label">Conflict calendar scope</span>
@@ -489,9 +677,9 @@
                   </mat-form-field>
                 }
               </div>
-            </div>
-          </mat-step>
-        }
+            }
+          </div>
+        </mat-step>
       </mat-stepper>
     </mat-dialog-content>
 

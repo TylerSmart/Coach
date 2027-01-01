@@ -368,6 +368,11 @@
                               Needs check-in
                             </span>
                           }
+                          @if (block.targetCalendarName) {
+                            <span class="status-chip" data-testid="block-target-calendar-chip">
+                              {{ block.targetCalendarName }}
+                            </span>
+                          }
                           @if (block.isMinimumViable) {
                             <span class="min-chip">Min Viable</span>
                           }

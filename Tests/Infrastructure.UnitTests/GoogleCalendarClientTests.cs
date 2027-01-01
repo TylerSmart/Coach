@@ -340,4 +340,89 @@ public sealed class GoogleCalendarClientTests
             tokyoTrip.EndUtc
         );
     }
+
+    [TestMethod]
+    public async Task CreateSecondaryCalendarAndShare_UseConfiguredBaseUrlAndValidateInputs()
+    {
+        var captured = new List<(HttpMethod Method, string Url, string Body)>();
+        using var handler = new SequenceHttpHandler(req =>
+        {
+            var body = req.Content?.ReadAsStringAsync().GetAwaiter().GetResult() ?? string.Empty;
+            captured.Add((req.Method, req.RequestUri!.ToString(), body));
+            if (req.RequestUri.AbsolutePath.EndsWith("/calendars", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{ "id": "custom-cal-42", "summary": "Shared Running" }""",
+                        Encoding.UTF8,
+                        "application/json"
+                    ),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{ "id": "acl-1" }""",
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+            };
+        });
+
+        using var http = new HttpClient(handler);
+        var opts = Options.Create(
+            new GoogleCalendarOptions { CalendarApiBaseUrl = "http://127.0.0.1:9999/calendar/v3/" }
+        );
+        var client = new GoogleCalendarClient(http, opts);
+
+        var created = await client.CreateSecondaryCalendarAsync(
+            "tok",
+            "Shared Running",
+            "Shared coach plan",
+            "America/Denver"
+        );
+        Assert.AreEqual("custom-cal-42", created.Id);
+        Assert.AreEqual("Shared Running", created.Summary);
+        Assert.IsFalse(created.IsPrimary);
+        Assert.IsFalse(created.IsCoachCalendar);
+        Assert.AreEqual("owner", created.AccessRole);
+
+        await client.ShareCalendarWithUserAsync("tok", created.Id, "partner@example.com", "Writer");
+
+        Assert.HasCount(2, captured);
+        Assert.AreEqual("http://127.0.0.1:9999/calendar/v3/calendars", captured[0].Url);
+        Assert.AreEqual(
+            "http://127.0.0.1:9999/calendar/v3/calendars/custom-cal-42/acl?sendNotifications=true",
+            captured[1].Url
+        );
+        using (var aclDoc = System.Text.Json.JsonDocument.Parse(captured[1].Body))
+        {
+            Assert.AreEqual("writer", aclDoc.RootElement.GetProperty("role").GetString());
+            Assert.AreEqual(
+                "user",
+                aclDoc.RootElement.GetProperty("scope").GetProperty("type").GetString()
+            );
+            Assert.AreEqual(
+                "partner@example.com",
+                aclDoc.RootElement.GetProperty("scope").GetProperty("value").GetString()
+            );
+        }
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            client.ShareCalendarWithUserAsync("tok", "primary", "partner@example.com", "writer")
+        );
+        await Assert.ThrowsExactlyAsync<App.Core.Exceptions.DomainValidationException>(() =>
+            client.ShareCalendarWithUserAsync(
+                "tok",
+                created.Id,
+                "partner@example.com",
+                "freeBusyReader"
+            )
+        );
+        await Assert.ThrowsExactlyAsync<App.Core.Exceptions.DomainValidationException>(() =>
+            client.CreateSecondaryCalendarAsync("tok", "primary", null, "UTC")
+        );
+    }
 }

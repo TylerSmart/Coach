@@ -32,6 +32,7 @@ import { ActivatedRoute } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
 import {
   AvailableCalendarSourceDto,
+  CalendarConnectionDto,
   CalendarReminderMode,
   GoalDto,
   GoalMilestoneDto,
@@ -147,6 +148,7 @@ export class GoalsWorkspaceComponent implements OnInit {
 
   protected readonly lifeAreas = signal<LifeAreaDto[]>([]);
   protected readonly calendarSources = signal<AvailableCalendarSourceDto[]>([]);
+  protected readonly calendarStatus = signal<CalendarConnectionDto | null>(null);
   protected readonly goals = signal<GoalDto[]>([]);
   protected readonly habits = signal<HabitDto[]>([]);
   protected readonly routines = signal<RoutineStackDto[]>([]);
@@ -293,6 +295,10 @@ export class GoalsWorkspaceComponent implements OnInit {
       .getConflictSources()
       .pipe(catchError(() => of([] as AvailableCalendarSourceDto[])))
       .subscribe((sources) => this.calendarSources.set(sources));
+    this.calendarService
+      .getStatus?.()
+      ?.pipe(catchError(() => of(null)))
+      .subscribe((status) => this.calendarStatus.set(status));
   }
 
   protected respondToInvitation(invite: ShareInvitationDto, accept: boolean): void {
@@ -411,7 +417,12 @@ export class GoalsWorkspaceComponent implements OnInit {
     const ref = this.dialog.open<GoalDialogComponent, unknown, GoalDto>(GoalDialogComponent, {
       width: '580px',
       maxWidth: '95vw',
-      data: { goal, lifeAreas: this.lifeAreas(), calendarSources: this.calendarSources() },
+      data: {
+        goal,
+        lifeAreas: this.lifeAreas(),
+        calendarSources: this.calendarSources(),
+        calendarStatus: this.calendarStatus(),
+      },
     });
 
     ref.afterClosed().subscribe((saved) => {

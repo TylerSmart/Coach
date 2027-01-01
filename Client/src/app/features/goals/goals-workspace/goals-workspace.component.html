@@ -285,6 +285,15 @@
                           {{ shareLabel }}
                         </span>
                       }
+                      @if (goal.targetCalendarName) {
+                        <span
+                          class="pill-chip"
+                          [attr.data-testid]="'goal-target-calendar-badge-' + goal.id"
+                        >
+                          <mat-icon aria-hidden="true">event_note</mat-icon>
+                          {{ goal.targetCalendarName }}
+                        </span>
+                      }
                       @if (goal.calendarConflictMode === 'DefaultPlusAdditional') {
                         <span
                           class="pill-chip"

@@ -431,6 +431,10 @@ public sealed class CoachMcpTools(
             "Minutes before event start for a Custom Google Calendar popup reminder (0-40320)"
         )]
             int? calendarReminderMinutes = null,
+        [Description(
+            "Optional secondary writable Google Calendar ID for this goal (pass 'default' to clear back to the dedicated Coach calendar; omit when updating to preserve the existing value)"
+        )]
+            string? targetCalendarId = null,
         ClaimsPrincipal? user = null,
         CancellationToken cancellationToken = default
     ) =>
@@ -446,11 +450,32 @@ public sealed class CoachMcpTools(
                     );
                 }
 
+                GoalDto? existing = null;
+                if (goalId.HasValue)
+                {
+                    existing =
+                        await goalService.GetGoalByIdAsync(
+                            CurrentUserId,
+                            goalId.Value,
+                            cancellationToken
+                        ) ?? throw new NotFoundException($"Goal '{goalId.Value}' was not found.");
+                }
+
                 var resolvedGoalReminderMode =
                     calendarReminderMode == CalendarReminderMode.Default
                     && calendarReminderMinutes.HasValue
                         ? CalendarReminderMode.Custom
                         : calendarReminderMode;
+
+                var resolvedTargetCalendarId =
+                    targetCalendarId is null ? existing?.TargetCalendarId
+                    : string.Equals(
+                        targetCalendarId.Trim(),
+                        "default",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                        ? null
+                    : targetCalendarId.Trim();
 
                 var req = new UpsertGoalRequest(
                     Title: title.Trim(),
@@ -462,8 +487,12 @@ public sealed class CoachMcpTools(
                     TargetValue: targetValue,
                     TargetUnit: targetUnit,
                     CurrentValue: currentValue,
+                    CalendarConflictMode: existing?.CalendarConflictMode
+                        ?? GoalCalendarScopeMode.Default,
+                    ConflictCalendarIds: existing?.ConflictCalendarIds,
                     CalendarReminderMode: resolvedGoalReminderMode,
-                    CalendarReminderMinutes: calendarReminderMinutes
+                    CalendarReminderMinutes: calendarReminderMinutes,
+                    TargetCalendarId: resolvedTargetCalendarId
                 );
 
                 if (goalId.HasValue)

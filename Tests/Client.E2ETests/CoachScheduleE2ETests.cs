@@ -735,6 +735,566 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
         }
     }
 
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task CustomAndSharedGoalGoogleCalendars_SelectCreateShareSyncAndMobileRender()
+    {
+        var stubLock = new object();
+        var stubCalendars = new List<(string Id, string Summary, bool Primary, string AccessRole)>
+        {
+            ("primary", "Personal", true, "owner"),
+            ("shared-partner-cal", "Shared With Partner", false, "writer"),
+            ("readonly-holidays", "Holidays", false, "reader"),
+        };
+        var stubShares = new List<(string CalendarId, string Email, string Role)>();
+        var stubEvents = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        var calSeq = 0;
+        var evtSeq = 0;
+
+        using var googleListener = new TcpListener(IPAddress.Loopback, 0);
+        googleListener.Start();
+        var googlePort = ((IPEndPoint)googleListener.LocalEndpoint).Port;
+        var googleBase = $"http://127.0.0.1:{googlePort}";
+        using var stubCts = new CancellationTokenSource();
+
+        var stubTask = ServeGoogleStubLoopAsync(
+            googleListener,
+            (method, pathAndQuery, body) =>
+            {
+                var path = pathAndQuery.Split('?')[0];
+                if (method == "POST" && path == "/token")
+                {
+                    return (
+                        200,
+                        """{"access_token":"e2e-access","refresh_token":"e2e-refresh","expires_in":3600}"""
+                    );
+                }
+
+                if (method == "GET" && path == "/calendar/v3/users/me/calendarList")
+                {
+                    lock (stubLock)
+                    {
+                        var items = stubCalendars.Select(c => new
+                        {
+                            id = c.Id,
+                            summary = c.Summary,
+                            primary = c.Primary,
+                            accessRole = c.AccessRole,
+                        });
+                        return (200, JsonSerializer.Serialize(new { items }));
+                    }
+                }
+
+                if (method == "POST" && path == "/calendar/v3/calendars")
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    var summary = doc.RootElement.GetProperty("summary").GetString() ?? "Custom";
+                    lock (stubLock)
+                    {
+                        var id = string.Equals(summary, "Coach", StringComparison.OrdinalIgnoreCase)
+                            ? "coach-default-e2e"
+                            : $"custom-e2e-{++calSeq}";
+                        stubCalendars.Add((id, summary, false, "owner"));
+                        return (200, JsonSerializer.Serialize(new { id, summary }));
+                    }
+                }
+
+                var aclParts = path.Split('/');
+                if (
+                    method == "POST"
+                    && aclParts.Length == 6
+                    && aclParts[3] == "calendars"
+                    && aclParts[5] == "acl"
+                )
+                {
+                    var calId = Uri.UnescapeDataString(aclParts[4]);
+                    using var doc = JsonDocument.Parse(body);
+                    var role = doc.RootElement.GetProperty("role").GetString() ?? "writer";
+                    var email =
+                        doc.RootElement.GetProperty("scope").GetProperty("value").GetString()
+                        ?? string.Empty;
+                    lock (stubLock)
+                    {
+                        stubShares.Add((calId, email, role));
+                    }
+                    return (200, """{"id":"acl-e2e-1"}""");
+                }
+
+                if (
+                    method == "GET"
+                    && aclParts.Length == 6
+                    && aclParts[3] == "calendars"
+                    && aclParts[5] == "events"
+                )
+                {
+                    return (200, """{"items":[]}""");
+                }
+
+                if (
+                    method == "POST"
+                    && aclParts.Length == 6
+                    && aclParts[3] == "calendars"
+                    && aclParts[5] == "events"
+                )
+                {
+                    var calId = Uri.UnescapeDataString(aclParts[4]);
+                    using var doc = JsonDocument.Parse(body);
+                    var summary = doc.RootElement.GetProperty("summary").GetString() ?? "Block";
+                    lock (stubLock)
+                    {
+                        var id = $"evt-e2e-{++evtSeq}";
+                        if (!stubEvents.TryGetValue(calId, out var calEvts))
+                        {
+                            calEvts = new Dictionary<string, string>(StringComparer.Ordinal);
+                            stubEvents[calId] = calEvts;
+                        }
+                        calEvts[id] = summary;
+                        return (200, JsonSerializer.Serialize(new { id, summary }));
+                    }
+                }
+
+                if (
+                    method == "DELETE"
+                    && aclParts.Length == 7
+                    && aclParts[3] == "calendars"
+                    && aclParts[5] == "events"
+                )
+                {
+                    var calId = Uri.UnescapeDataString(aclParts[4]);
+                    var evtId = Uri.UnescapeDataString(aclParts[6]);
+                    lock (stubLock)
+                    {
+                        if (stubEvents.TryGetValue(calId, out var calEvts))
+                        {
+                            calEvts.Remove(evtId);
+                        }
+                    }
+                    return (204, string.Empty);
+                }
+
+                return (404, """{"error":"not_found"}""");
+            },
+            stubCts.Token
+        );
+
+        await using var isolatedServer = await PlaywrightServerFixture.StartAsync([
+            "--GoogleCalendar:ClientId=e2e-google-client-id",
+            "--GoogleCalendar:ClientSecret=e2e-google-client-secret",
+            $"--GoogleCalendar:TokenEndpoint={googleBase}/token",
+            $"--GoogleCalendar:CalendarApiBaseUrl={googleBase}/calendar/v3",
+        ]);
+        var baseUrl = isolatedServer.ServerUrl;
+
+        try
+        {
+            var suffix = Guid.NewGuid().ToString("N")[..6];
+            var ownerUser = $"calown_{suffix}";
+            var ownerEmail = $"{ownerUser}@example.com";
+            var collabUser = $"calcol_{suffix}";
+            var collabEmail = $"{collabUser}@example.com";
+            const string password = "AppSecret123!";
+
+            await Page.SetViewportSizeAsync(1280, 800);
+            await Page.GotoAsync($"{baseUrl}/login");
+            await Page.Locator(".mat-mdc-tab", new() { HasText = "Create Account" }).ClickAsync();
+            var registerForm = Page.Locator("form[aria-label='Create account form']");
+            await registerForm.Locator("input[formcontrolname='username']").FillAsync(ownerUser);
+            await registerForm.Locator("input[formcontrolname='email']").FillAsync(ownerEmail);
+            await registerForm.Locator("input[formcontrolname='password']").FillAsync(password);
+            await registerForm
+                .Locator("input[formcontrolname='confirmPassword']")
+                .FillAsync(password);
+            await registerForm.Locator("button[type='submit']").ClickAsync();
+            await Expect(Page).ToHaveURLAsync(new Regex(".*/today.*"), new() { Timeout = 15000 });
+
+            // Register collaborator & connect Google for both via API
+            using var apiHandler = new HttpClientHandler { AllowAutoRedirect = false };
+            using var ownerApi = new HttpClient(apiHandler) { BaseAddress = new Uri(baseUrl) };
+            var ownerLogin = (
+                await (
+                    await ownerApi.PostAsJsonAsync(
+                        "/api/auth/login",
+                        new LoginRequest(ownerEmail, password)
+                    )
+                ).Content.ReadFromJsonAsync<AuthResponse>()
+            )!;
+            ownerApi.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                ownerLogin.Token
+            );
+
+            using var collabApiHandler = new HttpClientHandler { AllowAutoRedirect = false };
+            using var collabApi = new HttpClient(collabApiHandler)
+            {
+                BaseAddress = new Uri(baseUrl),
+            };
+            var collabReg = (
+                await (
+                    await collabApi.PostAsJsonAsync(
+                        "/api/auth/register",
+                        new RegisterRequest(collabEmail, collabUser, password)
+                    )
+                ).Content.ReadFromJsonAsync<AuthResponse>()
+            )!;
+            collabApi.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                collabReg.Token
+            );
+
+            async Task ConnectStubGoogleAsync(HttpClient client)
+            {
+                var start = (
+                    await (
+                        await client.PostAsJsonAsync("/api/calendar/google/start", new { })
+                    ).Content.ReadFromJsonAsync<GoogleOAuthStartResponse>()
+                )!;
+                var query = new Uri(start.AuthorizationUrl!).Query;
+                var state = Uri.UnescapeDataString(
+                    query.TrimStart('?').Split('&').First(p => p.StartsWith("state="))[
+                        "state=".Length..
+                    ]
+                );
+                var cb = await client.GetAsync(
+                    $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=stub-code"
+                );
+                Assert.AreEqual(HttpStatusCode.Redirect, cb.StatusCode);
+            }
+
+            await ConnectStubGoogleAsync(ownerApi);
+            await ConnectStubGoogleAsync(collabApi);
+
+            // 1. Navigate to Goals, create a Goal assigned to existing shared writable calendar
+            await Page.GotoAsync($"{baseUrl}/goals");
+            await Expect(Page.Locator("h1")).ToContainTextAsync("Goals");
+            await Page.GetByTestId("create-goal-btn").ClickAsync();
+            var goalDialog = Page.Locator("app-goal-dialog");
+            await goalDialog.Locator("input[formcontrolname='title']").FillAsync("Climbing Team");
+            await goalDialog
+                .Locator(".mat-step-header", new() { HasText = "Calendars" })
+                .ClickAsync();
+            await goalDialog.GetByTestId("goal-target-calendar-select").ClickAsync();
+            await Page.Locator("mat-option", new() { HasText = "Shared With Partner" })
+                .ClickAsync();
+            await goalDialog.GetByTestId("goal-submit-btn").ClickAsync();
+            await Expect(goalDialog).Not.ToBeVisibleAsync();
+
+            var goalCard = Page.Locator("mat-card.goal-card", new() { HasText = "Climbing Team" });
+            await Expect(goalCard).ToContainTextAsync("Shared With Partner");
+
+            // 2. Invite collaborator and have them accept via API
+            var goalList = (await ownerApi.GetFromJsonAsync<List<GoalDto>>("/api/goals"))!;
+            var createdGoal = goalList.First(g => g.Title == "Climbing Team");
+            var invite = (
+                await (
+                    await ownerApi.PostAsJsonAsync(
+                        $"/api/sharing/goals/{createdGoal.Id}/invite",
+                        new InviteShareMemberRequest(collabUser, ShareRole.Collaborator)
+                    )
+                ).Content.ReadFromJsonAsync<SharedMemberDto>()
+            )!;
+            var acceptResp = await collabApi.PostAsJsonAsync(
+                $"/api/sharing/invitations/{invite.ShareId}/respond",
+                new RespondToShareInvitationRequest(SharedItemType.Goal, true)
+            );
+            acceptResp.EnsureSuccessStatusCode();
+
+            // 3. Reload Goals, edit shared goal -> create & share a new custom Google calendar via quick-pick chip
+            await Page.SetViewportSizeAsync(1440, 900);
+            await Page.ReloadAsync();
+            goalCard = Page.Locator("mat-card.goal-card", new() { HasText = "Climbing Team" });
+            await goalCard.Locator("button[aria-label='Edit goal']").ClickAsync();
+            await Expect(goalDialog).ToBeVisibleAsync();
+            await goalDialog
+                .Locator(".mat-step-header", new() { HasText = "Calendars" })
+                .ClickAsync();
+            await goalDialog.GetByTestId("goal-toggle-create-calendar-btn").ClickAsync();
+            await Expect(goalDialog.GetByTestId("goal-create-calendar-panel")).ToBeVisibleAsync();
+            await goalDialog.GetByTestId("share-cal-member-chip").First.ClickAsync();
+            await Expect(goalDialog.GetByTestId("new-google-cal-share-email-input"))
+                .ToHaveValueAsync(collabEmail);
+            await Page.WaitForTimeoutAsync(200);
+            await CaptureVisualQaAsync("goal-cal-step4-1440-light", fullPage: false);
+
+            var desktopGeom = await Page.EvaluateAsync<JsonElement>(
+                @"() => {
+                    const iconBtns = Array.from(document.querySelectorAll('app-goal-dialog button.mat-mdc-icon-button'))
+                        .filter(el => el.offsetParent !== null)
+                        .map(el => {
+                            const r = el.getBoundingClientRect();
+                            return { aria: el.getAttribute('aria-label'), w: r.width, h: r.height, diff: Math.abs(r.width - r.height) };
+                        });
+                    const ovalBtns = iconBtns.filter(b => b.diff > 1.5);
+                    const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+                    const dlgSurface = document.querySelector('app-goal-dialog');
+                    const dlgOverflow = dlgSurface ? dlgSurface.scrollWidth > dlgSurface.clientWidth + 2 : false;
+                    return { iconBtnCount: iconBtns.length, ovalBtns, overflow, dlgOverflow };
+                }"
+            );
+            Assert.IsFalse(
+                desktopGeom.GetProperty("overflow").GetBoolean(),
+                "Desktop page overflowed."
+            );
+            Assert.IsFalse(
+                desktopGeom.GetProperty("dlgOverflow").GetBoolean(),
+                "Desktop dialog overflowed."
+            );
+            Assert.AreEqual(
+                0,
+                desktopGeom.GetProperty("ovalBtns").GetArrayLength(),
+                $"Found non-square icon buttons: {desktopGeom.GetProperty("ovalBtns")}"
+            );
+
+            await goalDialog.GetByTestId("new-google-cal-name-input").FillAsync("Coach — Climbing");
+            await goalDialog.GetByTestId("create-google-cal-submit-btn").ClickAsync();
+            await Expect(goalDialog.GetByTestId("goal-create-calendar-panel")).ToHaveCountAsync(0);
+            await goalDialog.GetByTestId("goal-submit-btn").ClickAsync();
+            await Expect(goalDialog).Not.ToBeVisibleAsync();
+
+            await Expect(goalCard).ToContainTextAsync("Coach — Climbing");
+            lock (stubLock)
+            {
+                Assert.IsTrue(
+                    stubShares.Any(s => s.Email == collabEmail && s.Role == "writer"),
+                    "Expected new custom Google calendar to be shared with collaborator email."
+                );
+            }
+
+            // 4. Create a milestone block and confirm -> verify block chip & outbound stub write
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var ms = (
+                await (
+                    await ownerApi.PostAsJsonAsync(
+                        $"/api/goals/{createdGoal.Id}/milestones",
+                        new UpsertGoalMilestoneRequest(
+                            "Pack chalk bag",
+                            DueDate: today,
+                            EstimatedMinutes: 30
+                        )
+                    )
+                ).Content.ReadFromJsonAsync<GoalMilestoneDto>()
+            )!;
+            var startUtc = DateTimeOffset.UtcNow.Date.AddHours(16);
+            var blockResp = await ownerApi.PostAsJsonAsync(
+                "/api/schedule/blocks",
+                new CreateOrUpdateBlockRequest(
+                    "Pack chalk bag",
+                    startUtc,
+                    startUtc.AddMinutes(30),
+                    GoalMilestoneId: ms.Id
+                )
+            );
+            blockResp.EnsureSuccessStatusCode();
+            var block = (await blockResp.Content.ReadFromJsonAsync<ScheduledBlockDto>())!;
+            var confirmResp = await ownerApi.PostAsJsonAsync(
+                "/api/schedule/confirm",
+                new ConfirmScheduleBlocksRequest(BlockIds: [block.Id], SyncToGoogleCalendar: true)
+            );
+            confirmResp.EnsureSuccessStatusCode();
+
+            await Page.GotoAsync($"{baseUrl}/schedule?date={block.LocalDate:yyyy-MM-dd}");
+            await Expect(Page.GetByTestId("block-target-calendar-chip").First)
+                .ToContainTextAsync("Coach — Climbing");
+            await Page.WaitForTimeoutAsync(200);
+            await CaptureVisualQaAsync("schedule-custom-cal-1440-light", fullPage: false);
+
+            lock (stubLock)
+            {
+                Assert.IsTrue(
+                    stubEvents.TryGetValue("custom-e2e-1", out var evts)
+                        && evts.Values.Contains("Pack chalk bag"),
+                    "Expected confirmed milestone block to be written to custom-e2e-1."
+                );
+            }
+
+            // 5. Verify collaborator's Goal view stays isolated from owner's target calendar
+            var collabGoal = (
+                await collabApi.GetFromJsonAsync<GoalDto>($"/api/goals/{createdGoal.Id}")
+            )!;
+            Assert.IsNull(collabGoal.TargetCalendarId);
+
+            // 6. Verify 1440px Dark and 360px mobile Light/Dark overflow & visual QA on Goal Dialog Step 4
+            await Page.Locator("button[aria-label*='Theme:']").First.ClickAsync();
+            await Page.Locator("button[role='menuitem']", new() { HasText = "Dark" }).ClickAsync();
+            await Page.WaitForTimeoutAsync(150);
+            await CaptureVisualQaAsync("schedule-custom-cal-1440-dark", fullPage: false);
+
+            await Page.GotoAsync($"{baseUrl}/goals");
+            await Page.Locator("mat-card.goal-card", new() { HasText = "Climbing Team" })
+                .Locator("button[aria-label='Edit goal']")
+                .ClickAsync();
+            await Expect(goalDialog).ToBeVisibleAsync();
+            await goalDialog
+                .Locator(".mat-step-header", new() { HasText = "Calendars" })
+                .ClickAsync();
+            await goalDialog.GetByTestId("goal-toggle-create-calendar-btn").ClickAsync();
+            await Expect(goalDialog.GetByTestId("goal-create-calendar-panel")).ToBeVisibleAsync();
+            await Page.WaitForTimeoutAsync(200);
+            await CaptureVisualQaAsync("goal-cal-step4-1440-dark", fullPage: false);
+
+            await Page.SetViewportSizeAsync(360, 800);
+            await Page.WaitForTimeoutAsync(250);
+            await CaptureVisualQaAsync("goal-cal-step4-360-dark", fullPage: false);
+            var mobileGeomDark = await Page.EvaluateAsync<JsonElement>(
+                @"() => {
+                    const iconBtns = Array.from(document.querySelectorAll('app-goal-dialog button.mat-mdc-icon-button'))
+                        .filter(el => el.offsetParent !== null)
+                        .map(el => {
+                            const r = el.getBoundingClientRect();
+                            return { aria: el.getAttribute('aria-label'), w: r.width, h: r.height, diff: Math.abs(r.width - r.height) };
+                        });
+                    return {
+                        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+                        ovalBtns: iconBtns.filter(b => b.diff > 1.5),
+                    };
+                }"
+            );
+            Assert.IsFalse(
+                mobileGeomDark.GetProperty("overflow").GetBoolean(),
+                "Goal dialog Step 4 overflowed horizontally at 360px viewport."
+            );
+            Assert.AreEqual(
+                0,
+                mobileGeomDark.GetProperty("ovalBtns").GetArrayLength(),
+                $"Found non-square icon buttons at 360px: {mobileGeomDark.GetProperty("ovalBtns")}"
+            );
+
+            await goalDialog.Locator("button[aria-label='Close goal dialog']").ClickAsync();
+            await Expect(goalDialog).Not.ToBeVisibleAsync();
+            await Page.Locator("button[aria-label*='Theme:']").First.ClickAsync();
+            await Page.Locator("button[role='menuitem']", new() { HasText = "Light" }).ClickAsync();
+            await Page.Locator("mat-card.goal-card", new() { HasText = "Climbing Team" })
+                .Locator("button[aria-label='Edit goal']")
+                .ClickAsync();
+            await Expect(goalDialog).ToBeVisibleAsync();
+            await goalDialog
+                .Locator(".mat-step-header", new() { HasText = "Calendars" })
+                .ClickAsync();
+            await goalDialog.GetByTestId("goal-toggle-create-calendar-btn").ClickAsync();
+            await Expect(goalDialog.GetByTestId("goal-create-calendar-panel")).ToBeVisibleAsync();
+            await Page.WaitForTimeoutAsync(250);
+            await CaptureVisualQaAsync("goal-cal-step4-360-light", fullPage: false);
+        }
+        finally
+        {
+            await stubCts.CancelAsync();
+            googleListener.Stop();
+            try
+            {
+                await stubTask;
+            }
+            catch
+            {
+                // Expected on listener shutdown
+            }
+        }
+    }
+
+    private static async Task ServeGoogleStubLoopAsync(
+        TcpListener listener,
+        Func<string, string, string, (int StatusCode, string JsonBody)> handleRequest,
+        CancellationToken cancellationToken
+    )
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await listener.AcceptTcpClientAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+
+            _ = Task.Run(
+                async () =>
+                {
+                    using (client)
+                    {
+                        await using var stream = client.GetStream();
+                        using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
+                        var requestLine = await reader.ReadLineAsync(cancellationToken);
+                        if (string.IsNullOrEmpty(requestLine))
+                        {
+                            return;
+                        }
+                        var parts = requestLine.Split(' ');
+                        var method = parts.Length > 0 ? parts[0] : "GET";
+                        var target = parts.Length > 1 ? parts[1] : "/";
+
+                        var contentLength = 0;
+                        string? header;
+                        while (
+                            !string.IsNullOrEmpty(
+                                header = await reader.ReadLineAsync(cancellationToken)
+                            )
+                        )
+                        {
+                            if (
+                                header.StartsWith(
+                                    "Content-Length:",
+                                    StringComparison.OrdinalIgnoreCase
+                                )
+                                && int.TryParse(
+                                    header["Content-Length:".Length..].Trim(),
+                                    out var len
+                                )
+                            )
+                            {
+                                contentLength = len;
+                            }
+                        }
+
+                        var body = string.Empty;
+                        if (contentLength > 0)
+                        {
+                            var chars = new char[contentLength];
+                            var read = 0;
+                            while (read < contentLength)
+                            {
+                                var n = await reader.ReadAsync(
+                                    chars.AsMemory(read, contentLength - read),
+                                    cancellationToken
+                                );
+                                if (n == 0)
+                                {
+                                    break;
+                                }
+                                read += n;
+                            }
+                            body = new string(chars, 0, read);
+                        }
+
+                        var (statusCode, jsonBody) = handleRequest(method, target, body);
+                        var statusText = statusCode switch
+                        {
+                            200 => "OK",
+                            204 => "No Content",
+                            404 => "Not Found",
+                            _ => "OK",
+                        };
+                        var bodyBytes = Encoding.UTF8.GetBytes(jsonBody);
+                        var responseHeaders =
+                            $"HTTP/1.1 {statusCode} {statusText}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {bodyBytes.Length}\r\nConnection: close\r\n\r\n";
+                        var headerBytes = Encoding.ASCII.GetBytes(responseHeaders);
+                        await stream.WriteAsync(headerBytes, cancellationToken);
+                        if (bodyBytes.Length > 0)
+                        {
+                            await stream.WriteAsync(bodyBytes, cancellationToken);
+                        }
+                        await stream.FlushAsync(cancellationToken);
+                    }
+                },
+                CancellationToken.None
+            );
+        }
+    }
+
     private static async Task ServeIcsLoopAsync(
         TcpListener listener,
         Func<string> getPayload,

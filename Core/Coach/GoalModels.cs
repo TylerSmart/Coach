@@ -65,7 +65,9 @@ public sealed record GoalDto(
     string? OwnerUsername = null,
     bool IsShared = false,
     int SharedMemberCount = 0,
-    IReadOnlyList<SharedMemberDto>? SharedMembers = null
+    IReadOnlyList<SharedMemberDto>? SharedMembers = null,
+    string? TargetCalendarId = null,
+    string? TargetCalendarName = null
 );
 
 public sealed record UpsertGoalRequest(
@@ -82,7 +84,8 @@ public sealed record UpsertGoalRequest(
     GoalCalendarScopeMode CalendarConflictMode = GoalCalendarScopeMode.Default,
     IReadOnlyList<string>? ConflictCalendarIds = null,
     CalendarReminderMode CalendarReminderMode = CalendarReminderMode.Default,
-    [Range(0, 40320)] int? CalendarReminderMinutes = null
+    [Range(0, 40320)] int? CalendarReminderMinutes = null,
+    [MaxLength(512)] string? TargetCalendarId = null
 );
 
 public interface IGoalService

@@ -23,6 +23,8 @@ public sealed class GoalConfiguration : IEntityTypeConfiguration<Goal>
             .HasDefaultValue(GoalCalendarScopeMode.Default);
         builder.Property(g => g.ConflictCalendarIdsJson).HasMaxLength(4000);
         builder.Property(g => g.CalendarReminderMode).HasDefaultValue(CalendarReminderMode.Default);
+        builder.Property(g => g.TargetCalendarId).HasMaxLength(512);
+        builder.Property(g => g.TargetCalendarName).HasMaxLength(120);
         builder.Property(g => g.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(g => g.ModifiedBy).IsRequired().HasMaxLength(256);
 

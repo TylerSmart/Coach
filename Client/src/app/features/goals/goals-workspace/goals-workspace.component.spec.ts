@@ -84,6 +84,33 @@ describe('GoalsWorkspaceComponent', () => {
     expect(component['formatCalendarReminderBadge'](null, null)).toBeNull();
   });
 
+  it('renders custom target calendar badge on goal card when set', () => {
+    component['goals'].set([
+      {
+        id: 'goal-custom-cal',
+        title: 'Partner Climbing',
+        status: 'Active',
+        sortOrder: 0,
+        totalMilestoneCount: 0,
+        completedMilestoneCount: 0,
+        progressPercent: 0,
+        milestones: [],
+        linkedHabits: [],
+        createdAt: '2026-12-01T00:00:00Z',
+        modifiedAt: '2026-12-01T00:00:00Z',
+        targetCalendarId: 'shared-cal-1',
+        targetCalendarName: 'Climbing Crew',
+      } as never,
+    ]);
+    component['isLoading'].set(false);
+    fixture.detectChanges();
+
+    const badge = fixture.nativeElement.querySelector(
+      '[data-testid="goal-target-calendar-badge-goal-custom-cal"]',
+    );
+    expect(badge?.textContent).toContain('Climbing Crew');
+  });
+
   it('hides filter bar on Areas & Rest Passes tab', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="goals-filter-bar"]')).not.toBeNull();
 

@@ -6,7 +6,10 @@ import {
   AvailableCalendarSourceDto,
   CalendarConnectionDto,
   CalendarSyncResultDto,
+  CreateCustomGoogleCalendarRequest,
   CreateIcsSubscriptionRequest,
+  CreatedGoogleCalendarDto,
+  GoogleCalendarListItemDto,
   GoogleOAuthStartResponse,
   IcsSubscriptionDto,
   UpdateIcsSubscriptionRequest,
@@ -33,6 +36,17 @@ export class CalendarService {
     request: UpdateSelectedCalendarsRequest,
   ): Observable<CalendarConnectionDto> {
     return this.http.put<CalendarConnectionDto>(apiUrl('/calendar/google/calendars'), request);
+  }
+
+  getWritableGoogleCalendars(refresh = false): Observable<GoogleCalendarListItemDto[]> {
+    const suffix = refresh ? '?refresh=true' : '';
+    return this.http.get<GoogleCalendarListItemDto[]>(apiUrl(`/calendar/google/writable${suffix}`));
+  }
+
+  createCustomGoogleCalendar(
+    request: CreateCustomGoogleCalendarRequest,
+  ): Observable<CreatedGoogleCalendarDto> {
+    return this.http.post<CreatedGoogleCalendarDto>(apiUrl('/calendar/google/calendars'), request);
   }
 
   disconnectGoogle(): Observable<void> {

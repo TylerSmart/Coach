@@ -290,6 +290,8 @@ export interface GoalDto {
   isShared?: boolean;
   sharedMemberCount?: number;
   sharedMembers?: SharedMemberDto[];
+  targetCalendarId?: string | null;
+  targetCalendarName?: string | null;
 }
 
 export interface UpsertGoalRequest {
@@ -307,6 +309,7 @@ export interface UpsertGoalRequest {
   conflictCalendarIds?: string[] | null;
   calendarReminderMode?: CalendarReminderMode;
   calendarReminderMinutes?: number | null;
+  targetCalendarId?: string | null;
 }
 
 export interface RoutineStackHabitItemDto {
@@ -674,6 +677,21 @@ export interface UpdateSelectedCalendarsRequest {
   goalOnlyCalendarIds?: string[];
 }
 
+export interface CreateCustomGoogleCalendarRequest {
+  summary: string;
+  description?: string | null;
+  shareWithEmail?: string | null;
+  shareRole?: 'writer' | 'reader';
+  includeInGoalOnlyConflicts?: boolean;
+}
+
+export interface CreatedGoogleCalendarDto {
+  calendar: GoogleCalendarListItemDto;
+  wasShared: boolean;
+  sharedWithEmail: string | null;
+  shareWarning: string | null;
+}
+
 export interface IcsSubscriptionDto {
   id: string;
   name: string;
@@ -751,6 +769,8 @@ export interface ScheduledBlockDto {
   aiRationale: string | null;
   habitCadenceType?: HabitCadenceType | null;
   hasIgnoredConflicts?: boolean;
+  externalGoogleCalendarId?: string | null;
+  targetCalendarName?: string | null;
 }
 
 export interface UnplacedScheduleItemDto {

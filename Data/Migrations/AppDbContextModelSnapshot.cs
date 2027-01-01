@@ -473,6 +473,14 @@ namespace App.Data.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<string>("TargetCalendarId")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("TargetCalendarName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
                     b.Property<DateOnly?>("TargetDate")
                         .HasColumnType("date");
 
@@ -597,6 +605,14 @@ namespace App.Data.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
+
+                    b.Property<string>("TargetCalendarId")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("TargetCalendarName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");
@@ -1801,6 +1817,10 @@ namespace App.Data.Migrations
 
                     b.Property<DateTimeOffset>("EndUtc")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ExternalGoogleCalendarId")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
 
                     b.Property<string>("ExternalGoogleEventId")
                         .HasMaxLength(512)

@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using System.Text.Json;
 using App.Core.Coach;
 using App.Core.Exceptions;
@@ -292,6 +293,7 @@ public sealed class CalendarIntegrationService(
         foreach (var block in syncedBlocks)
         {
             block.ExternalGoogleEventId = null;
+            block.ExternalGoogleCalendarId = null;
             if (block.Status == ScheduledBlockStatus.Synced)
             {
                 block.Status = ScheduledBlockStatus.Confirmed;
@@ -548,13 +550,10 @@ public sealed class CalendarIntegrationService(
                 );
                 var calendarMap = calendars.ToDictionary(c => c.Id, c => c, StringComparer.Ordinal);
                 var selectedIds = DeserializeList(conn.SelectedReadCalendarIdsJson);
-                var readIds = selectedIds.ToList();
-                if (
-                    !string.IsNullOrWhiteSpace(conn.CoachCalendarId)
-                    && !readIds.Contains(conn.CoachCalendarId, StringComparer.Ordinal)
-                )
+                var selectedReadSet = selectedIds.ToHashSet(StringComparer.Ordinal);
+                if (!string.IsNullOrWhiteSpace(conn.CoachCalendarId))
                 {
-                    readIds.Add(conn.CoachCalendarId);
+                    selectedReadSet.Add(conn.CoachCalendarId);
                 }
 
                 var knownBlocks = await dbContext
@@ -562,11 +561,30 @@ public sealed class CalendarIntegrationService(
                         b.UserId == userId && b.ExternalGoogleEventId != null
                     )
                     .ToListAsync(cancellationToken);
-                var knownBlocksByEventId = knownBlocks
-                    .GroupBy(b => b.ExternalGoogleEventId!, StringComparer.Ordinal)
-                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-                var seenCoachEventIds = new HashSet<string>(StringComparer.Ordinal);
-                var coachCalendarListedSuccessfully = false;
+
+                string ResolveBlockCalendarId(ScheduledBlock b) =>
+                    !string.IsNullOrWhiteSpace(b.ExternalGoogleCalendarId)
+                        ? b.ExternalGoogleCalendarId!
+                        : (conn.CoachCalendarId ?? string.Empty);
+
+                var knownBlocksByKey = knownBlocks
+                    .GroupBy(b =>
+                        (CalendarId: ResolveBlockCalendarId(b), EventId: b.ExternalGoogleEventId!)
+                    )
+                    .ToDictionary(g => g.Key, g => g.First());
+
+                var calendarsToPoll = new HashSet<string>(selectedReadSet, StringComparer.Ordinal);
+                foreach (var block in knownBlocks)
+                {
+                    var blockCalId = ResolveBlockCalendarId(block);
+                    if (!string.IsNullOrWhiteSpace(blockCalId))
+                    {
+                        calendarsToPoll.Add(blockCalId);
+                    }
+                }
+
+                var seenKnownEventKeys = new HashSet<(string CalendarId, string EventId)>();
+                var listedCalendarIds = new HashSet<string>(StringComparer.Ordinal);
                 string? blockSyncWarning = null;
 
                 var oldGoogleEvents = await dbContext
@@ -574,43 +592,49 @@ public sealed class CalendarIntegrationService(
                     .ToListAsync(cancellationToken);
                 dbContext.ExternalCalendarEvents.RemoveRange(oldGoogleEvents);
 
-                foreach (var calId in readIds.Distinct(StringComparer.Ordinal))
+                foreach (var calId in calendarsToPoll)
                 {
-                    var items = await googleClient.ListEventsAsync(
-                        accessToken,
-                        calId,
-                        rangeStartUtc,
-                        rangeEndUtc,
-                        userTz,
-                        cancellationToken
-                    );
-                    var label = calendarMap.TryGetValue(calId, out var calInfo)
-                        ? calInfo.Summary
-                        : (calId == conn.CoachCalendarId ? conn.CoachCalendarName : "Google");
-
                     var isCoachCal = string.Equals(
                         calId,
                         conn.CoachCalendarId,
                         StringComparison.Ordinal
                     );
-                    if (isCoachCal)
+                    IReadOnlyList<GoogleExternalEventItem> items;
+                    try
                     {
-                        coachCalendarListedSuccessfully = true;
+                        items = await googleClient.ListEventsAsync(
+                            accessToken,
+                            calId,
+                            rangeStartUtc,
+                            rangeEndUtc,
+                            userTz,
+                            cancellationToken
+                        );
                     }
+                    catch (Exception ex) when (!isCoachCal && ex is not OperationCanceledException)
+                    {
+                        var warn = $"Could not sync Google calendar '{calId}': {ex.Message}";
+                        blockSyncWarning = warn;
+                        warnings.Add(warn);
+                        continue;
+                    }
+
+                    listedCalendarIds.Add(calId);
+                    var label = calendarMap.TryGetValue(calId, out var calInfo)
+                        ? calInfo.Summary
+                        : (isCoachCal ? conn.CoachCalendarName : "Google");
 
                     foreach (var item in items)
                     {
                         ScheduledBlock? knownBlock = null;
-                        var isCoachOwned =
-                            isCoachCal
-                            && knownBlocksByEventId.TryGetValue(
-                                item.ExternalEventId,
-                                out knownBlock
-                            );
+                        var isCoachOwned = knownBlocksByKey.TryGetValue(
+                            (calId, item.ExternalEventId),
+                            out knownBlock
+                        );
 
                         if (isCoachOwned && knownBlock is not null)
                         {
-                            seenCoachEventIds.Add(item.ExternalEventId);
+                            seenKnownEventKeys.Add((calId, item.ExternalEventId));
                         }
 
                         var googleSummary = (item.Summary ?? string.Empty).Trim();
@@ -634,8 +658,7 @@ public sealed class CalendarIntegrationService(
                             }
 
                             if (
-                                !string.IsNullOrWhiteSpace(conn.CoachCalendarId)
-                                && !string.Equals(
+                                !string.Equals(
                                     googleSummary,
                                     knownBlock.Title.Trim(),
                                     StringComparison.Ordinal
@@ -657,7 +680,7 @@ public sealed class CalendarIntegrationService(
                                     );
                                     eventId = await googleClient.UpsertCoachEventAsync(
                                         accessToken,
-                                        conn.CoachCalendarId,
+                                        calId,
                                         new GoogleCalendarEventInput(
                                             knownBlock.ExternalGoogleEventId,
                                             knownBlock.Title,
@@ -669,6 +692,7 @@ public sealed class CalendarIntegrationService(
                                         cancellationToken
                                     );
                                     knownBlock.ExternalGoogleEventId = eventId;
+                                    knownBlock.ExternalGoogleCalendarId = calId;
                                     eventTitle = knownBlock.Title.Trim();
                                 }
                                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -678,6 +702,11 @@ public sealed class CalendarIntegrationService(
                                     warnings.Add(blockSyncWarning);
                                 }
                             }
+                        }
+
+                        if (!isCoachOwned && !selectedReadSet.Contains(calId))
+                        {
+                            continue;
                         }
 
                         dbContext.ExternalCalendarEvents.Add(
@@ -703,91 +732,92 @@ public sealed class CalendarIntegrationService(
                     }
                 }
 
-                if (
-                    coachCalendarListedSuccessfully
-                    && !string.IsNullOrWhiteSpace(conn.CoachCalendarId)
-                )
-                {
-                    var missingInWindowBlocks = knownBlocks
-                        .Where(b =>
-                            !string.IsNullOrWhiteSpace(b.ExternalGoogleEventId)
+                var missingInWindowBlocks = knownBlocks
+                    .Where(b =>
+                    {
+                        var bCalId = ResolveBlockCalendarId(b);
+                        return !string.IsNullOrWhiteSpace(b.ExternalGoogleEventId)
+                            && !string.IsNullOrWhiteSpace(bCalId)
+                            && listedCalendarIds.Contains(bCalId)
                             && b.Status != ScheduledBlockStatus.Completed
                             && b.Status != ScheduledBlockStatus.Skipped
                             && b.EndUtc > rangeStartUtc
                             && b.StartUtc < rangeEndUtc
-                            && !seenCoachEventIds.Contains(b.ExternalGoogleEventId!)
-                        )
-                        .ToList();
+                            && !seenKnownEventKeys.Contains((bCalId, b.ExternalGoogleEventId!));
+                    })
+                    .ToList();
 
-                    foreach (var missingBlock in missingInWindowBlocks)
+                foreach (var missingBlock in missingInWindowBlocks)
+                {
+                    var bCalId = ResolveBlockCalendarId(missingBlock);
+                    try
                     {
-                        try
+                        var fetched = await googleClient.GetCoachEventAsync(
+                            accessToken,
+                            bCalId,
+                            missingBlock.ExternalGoogleEventId!,
+                            userTz,
+                            cancellationToken
+                        );
+
+                        if (fetched is null)
                         {
-                            var fetched = await googleClient.GetCoachEventAsync(
-                                accessToken,
-                                conn.CoachCalendarId,
-                                missingBlock.ExternalGoogleEventId!,
-                                userTz,
-                                cancellationToken
-                            );
+                            missingBlock.ExternalGoogleEventId = null;
+                            missingBlock.ExternalGoogleCalendarId = null;
+                            missingBlock.Status = ScheduledBlockStatus.Skipped;
+                            missingBlock.HasConflict = false;
+                            missingBlock.ConflictReason = null;
+                            blocksRemovedFromGoogle++;
+                            continue;
+                        }
 
-                            if (fetched is null)
-                            {
-                                missingBlock.ExternalGoogleEventId = null;
-                                missingBlock.Status = ScheduledBlockStatus.Skipped;
-                                missingBlock.HasConflict = false;
-                                missingBlock.ConflictReason = null;
-                                blocksRemovedFromGoogle++;
-                                continue;
-                            }
+                        if (ApplyGoogleTimeChangeIfNeeded(missingBlock, fetched, userTz))
+                        {
+                            blocksUpdatedFromGoogle++;
+                        }
 
-                            if (ApplyGoogleTimeChangeIfNeeded(missingBlock, fetched, userTz))
-                            {
-                                blocksUpdatedFromGoogle++;
-                            }
-
-                            var fetchedSummary = (fetched.Summary ?? string.Empty).Trim();
-                            if (
-                                !string.Equals(
-                                    fetchedSummary,
-                                    missingBlock.Title.Trim(),
-                                    StringComparison.Ordinal
-                                )
+                        var fetchedSummary = (fetched.Summary ?? string.Empty).Trim();
+                        if (
+                            !string.Equals(
+                                fetchedSummary,
+                                missingBlock.Title.Trim(),
+                                StringComparison.Ordinal
                             )
-                            {
-                                var remindersByBlockId =
-                                    await BlockCalendarReminderLoader.ResolveForBlocksAsync(
-                                        dbContext,
-                                        userId,
-                                        [missingBlock],
-                                        cancellationToken
-                                    );
-                                var reminder = remindersByBlockId.GetValueOrDefault(
-                                    missingBlock.Id,
-                                    GoogleCalendarEventReminder.CalendarDefault
-                                );
-                                var updatedEventId = await googleClient.UpsertCoachEventAsync(
-                                    accessToken,
-                                    conn.CoachCalendarId,
-                                    new GoogleCalendarEventInput(
-                                        missingBlock.ExternalGoogleEventId,
-                                        missingBlock.Title,
-                                        missingBlock.Notes ?? "Scheduled by Coach",
-                                        missingBlock.StartUtc,
-                                        missingBlock.EndUtc,
-                                        reminder
-                                    ),
+                        )
+                        {
+                            var remindersByBlockId =
+                                await BlockCalendarReminderLoader.ResolveForBlocksAsync(
+                                    dbContext,
+                                    userId,
+                                    [missingBlock],
                                     cancellationToken
                                 );
-                                missingBlock.ExternalGoogleEventId = updatedEventId;
-                            }
+                            var reminder = remindersByBlockId.GetValueOrDefault(
+                                missingBlock.Id,
+                                GoogleCalendarEventReminder.CalendarDefault
+                            );
+                            var updatedEventId = await googleClient.UpsertCoachEventAsync(
+                                accessToken,
+                                bCalId,
+                                new GoogleCalendarEventInput(
+                                    missingBlock.ExternalGoogleEventId,
+                                    missingBlock.Title,
+                                    missingBlock.Notes ?? "Scheduled by Coach",
+                                    missingBlock.StartUtc,
+                                    missingBlock.EndUtc,
+                                    reminder
+                                ),
+                                cancellationToken
+                            );
+                            missingBlock.ExternalGoogleEventId = updatedEventId;
+                            missingBlock.ExternalGoogleCalendarId = bCalId;
                         }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            blockSyncWarning =
-                                $"Failed checking Coach block '{missingBlock.Title}' on Google Calendar: {ex.Message}";
-                            warnings.Add(blockSyncWarning);
-                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        blockSyncWarning =
+                            $"Failed checking Coach block '{missingBlock.Title}' on Google Calendar: {ex.Message}";
+                        warnings.Add(blockSyncWarning);
                     }
                 }
 
@@ -991,6 +1021,201 @@ public sealed class CalendarIntegrationService(
         }
 
         return sources;
+    }
+
+    public async Task<IReadOnlyList<GoogleCalendarListItemDto>> GetWritableGoogleCalendarsAsync(
+        Guid userId,
+        bool refresh = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var conn = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+            c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+            cancellationToken
+        );
+        if (conn is null || string.IsNullOrWhiteSpace(conn.EncryptedAccessToken))
+        {
+            return [];
+        }
+
+        List<GoogleCalendarListItemDto> available;
+        if (refresh)
+        {
+            var accessToken = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+            var listed = await googleClient.ListCalendarsAsync(accessToken, cancellationToken);
+            available = listed
+                .Select(c =>
+                    c with
+                    {
+                        IsCoachCalendar = string.Equals(
+                            c.Id,
+                            conn.CoachCalendarId,
+                            StringComparison.Ordinal
+                        ),
+                    }
+                )
+                .ToList();
+            conn.AvailableCalendarsJson = JsonSerializer.Serialize(available);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        else
+        {
+            available = DeserializeCalendars(conn.AvailableCalendarsJson);
+        }
+
+        return available
+            .Where(c =>
+                !c.IsPrimary
+                && !c.IsCoachCalendar
+                && !string.Equals(c.Id, "primary", StringComparison.OrdinalIgnoreCase)
+                && (
+                    string.IsNullOrWhiteSpace(conn.AccountEmail)
+                    || !string.Equals(
+                        c.Id,
+                        conn.AccountEmail.Trim(),
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                && (
+                    string.Equals(c.AccessRole, "owner", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(c.AccessRole, "writer", StringComparison.OrdinalIgnoreCase)
+                )
+            )
+            .OrderBy(c => c.Summary, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public async Task<CreatedGoogleCalendarDto> CreateCustomGoogleCalendarAsync(
+        Guid userId,
+        CreateCustomGoogleCalendarRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var summary = request.Summary?.Trim() ?? string.Empty;
+        if (
+            string.IsNullOrWhiteSpace(summary)
+            || summary.Length > 120
+            || string.Equals(summary, "primary", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            throw new DomainValidationException(
+                "Please provide a valid calendar name (1-120 characters, not 'primary').",
+                "Invalid calendar name"
+            );
+        }
+
+        var shareEmail = string.IsNullOrWhiteSpace(request.ShareWithEmail)
+            ? null
+            : request.ShareWithEmail.Trim();
+        if (shareEmail is not null && !MailAddress.TryCreate(shareEmail, out _))
+        {
+            throw new DomainValidationException(
+                "Please provide a valid email address to share the calendar with.",
+                "Invalid share email"
+            );
+        }
+
+        var shareRole = request.ShareRole?.Trim().ToLowerInvariant() ?? "writer";
+        if (shareRole is not ("writer" or "reader"))
+        {
+            throw new DomainValidationException(
+                "Share role must be 'writer' or 'reader'.",
+                "Invalid share role"
+            );
+        }
+
+        var conn = await dbContext.CalendarConnections.FirstOrDefaultAsync(
+            c => c.UserId == userId && c.Provider == CalendarProvider.Google,
+            cancellationToken
+        );
+        if (conn is null || string.IsNullOrWhiteSpace(conn.EncryptedAccessToken))
+        {
+            throw new DomainValidationException(
+                "Connect Google Calendar before creating a custom calendar.",
+                "Google Calendar not connected"
+            );
+        }
+
+        var prefs = await preferencesService.GetAsync(userId, cancellationToken);
+        var accessToken = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+        var created = await googleClient.CreateSecondaryCalendarAsync(
+            accessToken,
+            summary,
+            request.Description,
+            prefs.TimeZoneId,
+            cancellationToken
+        );
+
+        var wasShared = false;
+        string? shareWarning = null;
+        if (shareEmail is not null)
+        {
+            if (
+                !string.IsNullOrWhiteSpace(conn.AccountEmail)
+                && string.Equals(
+                    shareEmail,
+                    conn.AccountEmail.Trim(),
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+            {
+                shareWarning = "Calendar created, but it already belongs to your Google account.";
+            }
+            else
+            {
+                try
+                {
+                    await googleClient.ShareCalendarWithUserAsync(
+                        accessToken,
+                        created.Id,
+                        shareEmail,
+                        shareRole,
+                        cancellationToken
+                    );
+                    wasShared = true;
+                }
+                catch (DomainValidationException ex)
+                {
+                    shareWarning =
+                        $"Calendar created, but sharing with '{shareEmail}' failed: {ex.Message}";
+                }
+            }
+        }
+
+        var available = DeserializeCalendars(conn.AvailableCalendarsJson);
+        if (!available.Any(c => string.Equals(c.Id, created.Id, StringComparison.Ordinal)))
+        {
+            available.Add(created);
+            conn.AvailableCalendarsJson = JsonSerializer.Serialize(available);
+        }
+
+        if (request.IncludeInGoalOnlyConflicts)
+        {
+            var selected = DeserializeList(conn.SelectedReadCalendarIdsJson);
+            if (!selected.Contains(created.Id, StringComparer.Ordinal))
+            {
+                selected.Add(created.Id);
+                conn.SelectedReadCalendarIdsJson = JsonSerializer.Serialize(selected);
+            }
+
+            var goalOnly = DeserializeList(conn.GoalOnlyCalendarIdsJson);
+            if (!goalOnly.Contains(created.Id, StringComparer.Ordinal))
+            {
+                goalOnly.Add(created.Id);
+                conn.GoalOnlyCalendarIdsJson = JsonSerializer.Serialize(goalOnly);
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return new CreatedGoogleCalendarDto(
+            created,
+            wasShared,
+            wasShared ? shareEmail : null,
+            shareWarning
+        );
     }
 
     private async Task<string> EnsureValidAccessTokenAsync(

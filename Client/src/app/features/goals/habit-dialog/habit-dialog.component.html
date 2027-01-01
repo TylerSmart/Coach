@@ -681,6 +681,11 @@
                   <mat-slide-toggle formControlName="autoScheduleEnabled">
                     Include in Propose &amp; Confirm calendar planner
                   </mat-slide-toggle>
+                  @if (linkedGoal()?.targetCalendarName; as calName) {
+                    <p class="cadence-preview-note" data-testid="habit-goal-calendar-note">
+                      Syncs to goal calendar: <strong>{{ calName }}</strong>
+                    </p>
+                  }
                 }
               }
 

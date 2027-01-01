@@ -16,6 +16,10 @@ public sealed class GoogleCalendarOptions
 
     public bool AllowPrivateNetworkIcs { get; set; }
 
+    public string TokenEndpoint { get; set; } = "https://oauth2.googleapis.com/token";
+
+    public string CalendarApiBaseUrl { get; set; } = "https://www.googleapis.com/calendar/v3";
+
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
 

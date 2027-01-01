@@ -36,6 +36,8 @@ public sealed class ScheduledBlock : IAuditable
 
     public string? ExternalGoogleEventId { get; set; }
 
+    public string? ExternalGoogleCalendarId { get; set; }
+
     public bool IsMinimumViable { get; set; }
 
     public string? AiRationale { get; set; }

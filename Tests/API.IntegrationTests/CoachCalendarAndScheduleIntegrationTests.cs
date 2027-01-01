@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using App.Core.Authentication;
 using App.Core.Coach;
+using App.Core.Exceptions;
 using App.Core.Notifications;
 using App.Core.Scheduling;
 using App.Data;
@@ -2974,6 +2975,345 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         );
     }
 
+    [TestMethod]
+    public async Task CustomGoalTargetCalendar_RoutesMigratesSyncsSharesAndEnforcesPrivacy()
+    {
+        var ownerAuth = await RegisterAndAuthorizeAsync(
+            _client,
+            "customcal_owner@example.com",
+            "customcalowner"
+        );
+        using var collabClient = _factory.CreateClient();
+        var collabAuth = await RegisterAndAuthorizeAsync(
+            collabClient,
+            "customcal_collab@example.com",
+            "customcalcollab"
+        );
+
+        var sharedCal = new GoogleCalendarListItemDto(
+            "shared-partner-cal@group.calendar.google.com",
+            "Partner Shared Workouts",
+            "#7ae7bf",
+            IsPrimary: false,
+            IsCoachCalendar: false,
+            AccessRole: "writer"
+        );
+        var readOnlyCal = new GoogleCalendarListItemDto(
+            "readonly-holidays@group.calendar.google.com",
+            "Holidays",
+            "#9fe1e7",
+            IsPrimary: false,
+            IsCoachCalendar: false,
+            AccessRole: "reader"
+        );
+
+        _factory.FakeGoogleClient.Calendars =
+        [
+            new("primary", "Personal", "#4285f4", true, false, "owner"),
+            new("coach-sub-cal-123", "Coach", "#33b679", false, true, "owner"),
+            sharedCal,
+            readOnlyCal,
+        ];
+
+        // Connect Google for owner & collaborator
+        async Task ConnectGoogleAsync(HttpClient http)
+        {
+            var start = await http.PostAsJsonAsync("/api/calendar/google/start", new { });
+            var startDto = (await start.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>())!;
+            var query = new Uri(startDto.AuthorizationUrl!).Query;
+            var state = Uri.UnescapeDataString(
+                query.TrimStart('?').Split('&').First(p => p.StartsWith("state="))[
+                    "state=".Length..
+                ]
+            );
+            using var noRedirectClient = _factory.CreateClient(
+                new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+                {
+                    AllowAutoRedirect = false,
+                }
+            );
+            var cb = await noRedirectClient.GetAsync(
+                $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=custom-code"
+            );
+            Assert.AreEqual(HttpStatusCode.Redirect, cb.StatusCode);
+        }
+
+        await ConnectGoogleAsync(_client);
+        await ConnectGoogleAsync(collabClient);
+
+        // Writable list excludes primary, Coach, and read-only calendars
+        var writable = (
+            await _client.GetFromJsonAsync<List<GoogleCalendarListItemDto>>(
+                "/api/calendar/google/writable"
+            )
+        )!;
+        Assert.HasCount(1, writable);
+        Assert.AreEqual(sharedCal.Id, writable[0].Id);
+
+        // Rejects primary, account email, unknown calendar, and reader calendar
+        foreach (var badId in new[] { "primary", "user@gmail.com", "unknown-cal", readOnlyCal.Id })
+        {
+            var badResp = await _client.PostAsJsonAsync(
+                "/api/goals",
+                new UpsertGoalRequest("Bad Target Goal", TargetCalendarId: badId)
+            );
+            Assert.AreEqual(
+                HttpStatusCode.BadRequest,
+                badResp.StatusCode,
+                $"Expected 400 for TargetCalendarId='{badId}'"
+            );
+        }
+
+        // Owner creates a goal routed to existing shared writable calendar
+        var today = await GetUserTodayAsync(_client);
+        var goal = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/goals",
+                    new UpsertGoalRequest("Partner Marathon", TargetCalendarId: sharedCal.Id)
+                )
+            ).Content.ReadFromJsonAsync<GoalDto>()
+        )!;
+        Assert.AreEqual(sharedCal.Id, goal.TargetCalendarId);
+        Assert.AreEqual(sharedCal.Summary, goal.TargetCalendarName);
+
+        var habit = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/habits",
+                    new UpsertHabitRequest("Long Run", GoalId: goal.Id, EstimatedMinutes: 45)
+                )
+            ).Content.ReadFromJsonAsync<HabitDto>()
+        )!;
+        var milestone = (
+            await (
+                await _client.PostAsJsonAsync(
+                    $"/api/goals/{goal.Id}/milestones",
+                    new UpsertGoalMilestoneRequest(
+                        "Buy race shoes",
+                        DueDate: today,
+                        EstimatedMinutes: 30
+                    )
+                )
+            ).Content.ReadFromJsonAsync<GoalMilestoneDto>()
+        )!;
+
+        // Create & confirm habit and milestone blocks -> routed to sharedCal.Id
+        var startUtc = DateTimeOffset.UtcNow.Date.AddHours(14);
+        var habitBlock = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/schedule/blocks",
+                    new CreateOrUpdateBlockRequest(
+                        "Long Run",
+                        startUtc,
+                        startUtc.AddMinutes(45),
+                        HabitId: habit.Id
+                    )
+                )
+            ).Content.ReadFromJsonAsync<ScheduledBlockDto>()
+        )!;
+        var msBlock = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/schedule/blocks",
+                    new CreateOrUpdateBlockRequest(
+                        "Buy race shoes",
+                        startUtc.AddHours(2),
+                        startUtc.AddHours(2).AddMinutes(30),
+                        GoalMilestoneId: milestone.Id
+                    )
+                )
+            ).Content.ReadFromJsonAsync<ScheduledBlockDto>()
+        )!;
+        Assert.AreEqual(sharedCal.Summary, habitBlock.TargetCalendarName);
+        Assert.AreEqual(sharedCal.Summary, msBlock.TargetCalendarName);
+
+        var confirmResp = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest(
+                BlockIds: [habitBlock.Id, msBlock.Id],
+                SyncToGoogleCalendar: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, confirmResp.StatusCode);
+        var confirmed = (await confirmResp.Content.ReadFromJsonAsync<DayScheduleDto>())!;
+        var syncedHabitBlock = confirmed.Blocks.First(b => b.Id == habitBlock.Id);
+        var syncedMsBlock = confirmed.Blocks.First(b => b.Id == msBlock.Id);
+        Assert.AreEqual(sharedCal.Id, syncedHabitBlock.ExternalGoogleCalendarId);
+        Assert.AreEqual(sharedCal.Summary, syncedHabitBlock.TargetCalendarName);
+        Assert.AreEqual(sharedCal.Id, syncedMsBlock.ExternalGoogleCalendarId);
+
+        // Two-way sync on custom calendar: move habit block time, leave non-Coach event alone
+        var movedStart = startUtc.AddHours(1);
+        _factory.FakeGoogleClient.EventsByCalendarId[sharedCal.Id] =
+        [
+            new GoogleExternalEventItem(
+                syncedHabitBlock.ExternalGoogleEventId!,
+                sharedCal.Id,
+                "Long Run",
+                movedStart,
+                movedStart.AddMinutes(45),
+                false,
+                ExternalEventBusyState.Busy
+            ),
+            new GoogleExternalEventItem(
+                "partner-non-coach-evt-1",
+                sharedCal.Id,
+                "Partner Dentist",
+                startUtc.AddHours(4),
+                startUtc.AddHours(5),
+                false,
+                ExternalEventBusyState.Busy
+            ),
+            new GoogleExternalEventItem(
+                syncedMsBlock.ExternalGoogleEventId!,
+                sharedCal.Id,
+                "Buy race shoes",
+                startUtc.AddHours(2),
+                startUtc.AddHours(2).AddMinutes(30),
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+
+        var syncResp = await _client.PostAsync("/api/calendar/sync", null);
+        Assert.AreEqual(HttpStatusCode.OK, syncResp.StatusCode);
+        var syncResult = (await syncResp.Content.ReadFromJsonAsync<CalendarSyncResultDto>())!;
+        Assert.AreEqual(1, syncResult.BlocksUpdatedFromGoogle);
+
+        var schedAfterSync = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={syncedHabitBlock.LocalDate:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        var movedBlock = schedAfterSync.Blocks.First(b => b.Id == habitBlock.Id);
+        Assert.AreEqual(movedStart, movedBlock.StartUtc);
+        Assert.IsFalse(
+            _factory.FakeGoogleClient.DeletedEvents.Any(d => d.EventId == "partner-non-coach-evt-1")
+        );
+
+        // Create & share a brand-new custom Google Calendar (success + warning fallback)
+        var createdCalResp = await _client.PostAsJsonAsync(
+            "/api/calendar/google/calendars",
+            new CreateCustomGoogleCalendarRequest(
+                "Coach — Marathon Crew",
+                ShareWithEmail: "partner@example.com",
+                ShareRole: "writer",
+                IncludeInGoalOnlyConflicts: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createdCalResp.StatusCode);
+        var createdCal = (
+            await createdCalResp.Content.ReadFromJsonAsync<CreatedGoogleCalendarDto>()
+        )!;
+        Assert.IsTrue(createdCal.WasShared);
+        Assert.AreEqual("partner@example.com", createdCal.SharedWithEmail);
+        Assert.IsNull(createdCal.ShareWarning);
+
+        // Share failure returns 201 with ShareWarning instead of failing calendar creation
+        _factory.FakeGoogleClient.ShareException = new DomainValidationException(
+            "ACL quota exceeded",
+            "Google ACL error"
+        );
+        var warnedCalResp = await _client.PostAsJsonAsync(
+            "/api/calendar/google/calendars",
+            new CreateCustomGoogleCalendarRequest(
+                "Coach — Backup Cal",
+                ShareWithEmail: "other@example.com"
+            )
+        );
+        _factory.FakeGoogleClient.ShareException = null;
+        Assert.AreEqual(HttpStatusCode.Created, warnedCalResp.StatusCode);
+        var warnedCal = (
+            await warnedCalResp.Content.ReadFromJsonAsync<CreatedGoogleCalendarDto>()
+        )!;
+        Assert.IsFalse(warnedCal.WasShared);
+        Assert.IsNotNull(warnedCal.ShareWarning);
+
+        // Switching goal TargetCalendarId migrates already-synced blocks (create on new, delete from old)
+        var oldHabitEventId = syncedHabitBlock.ExternalGoogleEventId!;
+        var updateGoalResp = await _client.PutAsJsonAsync(
+            $"/api/goals/{goal.Id}",
+            new UpsertGoalRequest("Partner Marathon", TargetCalendarId: createdCal.Calendar.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateGoalResp.StatusCode);
+
+        var schedAfterMigrate = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={syncedHabitBlock.LocalDate:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        var migratedHabitBlock = schedAfterMigrate.Blocks.First(b => b.Id == habitBlock.Id);
+        Assert.AreEqual(createdCal.Calendar.Id, migratedHabitBlock.ExternalGoogleCalendarId);
+        Assert.AreNotEqual(oldHabitEventId, migratedHabitBlock.ExternalGoogleEventId);
+        Assert.IsTrue(
+            _factory.FakeGoogleClient.DeletedEvents.Any(d =>
+                d.CalendarId == sharedCal.Id && d.EventId == oldHabitEventId
+            )
+        );
+
+        // Unlinking habit from goal migrates its synced block back to default Coach calendar
+        var oldMigratedEventId = migratedHabitBlock.ExternalGoogleEventId!;
+        var unlinkResp = await _client.PutAsJsonAsync(
+            $"/api/habits/{habit.Id}",
+            new UpsertHabitRequest("Long Run", GoalId: null, EstimatedMinutes: 45)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, unlinkResp.StatusCode);
+
+        var schedAfterUnlink = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={syncedHabitBlock.LocalDate:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        var returnedHabitBlock = schedAfterUnlink.Blocks.First(b => b.Id == habitBlock.Id);
+        Assert.AreEqual("coach-sub-cal-123", returnedHabitBlock.ExternalGoogleCalendarId);
+        Assert.IsTrue(
+            _factory.FakeGoogleClient.DeletedEvents.Any(d =>
+                d.CalendarId == createdCal.Calendar.Id && d.EventId == oldMigratedEventId
+            )
+        );
+
+        // Shared Goal privacy: collaborator's TargetCalendarId is independent from owner's
+        var invite = (
+            await (
+                await _client.PostAsJsonAsync(
+                    $"/api/sharing/goals/{goal.Id}/invite",
+                    new InviteShareMemberRequest(collabAuth.Username, ShareRole.Collaborator)
+                )
+            ).Content.ReadFromJsonAsync<SharedMemberDto>()
+        )!;
+        Assert.AreEqual(
+            HttpStatusCode.NoContent,
+            (
+                await collabClient.PostAsJsonAsync(
+                    $"/api/sharing/invitations/{invite.ShareId}/respond",
+                    new RespondToShareInvitationRequest(SharedItemType.Goal, true)
+                )
+            ).StatusCode
+        );
+
+        var collabGoalBefore = (
+            await collabClient.GetFromJsonAsync<GoalDto>($"/api/goals/{goal.Id}")
+        )!;
+        Assert.IsNull(collabGoalBefore.TargetCalendarId);
+
+        var collabUpdateResp = await collabClient.PutAsJsonAsync(
+            $"/api/goals/{goal.Id}",
+            new UpsertGoalRequest("Partner Marathon", TargetCalendarId: sharedCal.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, collabUpdateResp.StatusCode);
+        var collabGoalAfter = (
+            await collabClient.GetFromJsonAsync<GoalDto>($"/api/goals/{goal.Id}")
+        )!;
+        Assert.AreEqual(sharedCal.Id, collabGoalAfter.TargetCalendarId);
+
+        var ownerGoalAfter = (await _client.GetFromJsonAsync<GoalDto>($"/api/goals/{goal.Id}"))!;
+        Assert.AreEqual(createdCal.Calendar.Id, ownerGoalAfter.TargetCalendarId);
+
+        Assert.IsNotNull(ownerAuth);
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,
@@ -3072,6 +3412,12 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         public Dictionary<string, GoogleExternalEventItem> CoachEventsById { get; } = [];
 
         public HashSet<string> DeletedCoachEventIds { get; } = new(StringComparer.Ordinal);
+
+        public List<(string CalendarId, string EventId)> DeletedEvents { get; } = [];
+
+        public List<(string CalendarId, string Email, string Role)> SharedAcls { get; } = [];
+
+        public Exception? ShareException { get; set; }
 
         public TimeZoneInfo? LastListEventsTimeZone { get; private set; }
 
@@ -3183,6 +3529,43 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
             return Task.FromResult(id);
         }
 
+        public Task<GoogleCalendarListItemDto> CreateSecondaryCalendarAsync(
+            string accessToken,
+            string summary,
+            string? description,
+            string timeZoneId,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var item = new GoogleCalendarListItemDto(
+                $"custom-cal-{Guid.NewGuid():N}",
+                summary,
+                "#b99aff",
+                IsPrimary: false,
+                IsCoachCalendar: false,
+                AccessRole: "owner"
+            );
+            Calendars = [.. Calendars, item];
+            return Task.FromResult(item);
+        }
+
+        public Task ShareCalendarWithUserAsync(
+            string accessToken,
+            string calendarId,
+            string userEmail,
+            string role = "writer",
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (ShareException is not null)
+            {
+                throw ShareException;
+            }
+
+            SharedAcls.Add((calendarId, userEmail, role));
+            return Task.CompletedTask;
+        }
+
         public Task DeleteCoachEventAsync(
             string accessToken,
             string coachCalendarId,
@@ -3192,6 +3575,7 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         {
             CoachEventsById.Remove(externalEventId);
             DeletedCoachEventIds.Add(externalEventId);
+            DeletedEvents.Add((coachCalendarId, externalEventId));
             return Task.CompletedTask;
         }
     }

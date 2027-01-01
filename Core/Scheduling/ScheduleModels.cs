@@ -25,7 +25,9 @@ public sealed record ScheduledBlockDto(
     bool IsMinimumViable,
     string? AiRationale,
     HabitCadenceType? HabitCadenceType = null,
-    bool HasIgnoredConflicts = false
+    bool HasIgnoredConflicts = false,
+    string? ExternalGoogleCalendarId = null,
+    string? TargetCalendarName = null
 );
 
 public sealed record UnplacedScheduleItemDto(

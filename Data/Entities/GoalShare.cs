@@ -18,6 +18,10 @@ public sealed class GoalShare : IAuditable
 
     public DateTimeOffset? RespondedAtUtc { get; set; }
 
+    public string? TargetCalendarId { get; set; }
+
+    public string? TargetCalendarName { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";

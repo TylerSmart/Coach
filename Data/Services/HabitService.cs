@@ -210,12 +210,13 @@ public sealed class HabitService(
         }
 
         var routineChanged = isOwner && previousRoutineStackId != entity.RoutineStackId;
+        var goalChanged = isOwner && previousGoalId != entity.GoalId;
         var reminderChanged =
             isOwner
             && (
                 previousReminderMode != entity.CalendarReminderMode
                 || previousReminderMinutes != entity.CalendarReminderMinutes
-                || (entity.CalendarReminderMode is null && previousGoalId != entity.GoalId)
+                || (entity.CalendarReminderMode is null && goalChanged)
             );
 
         var renamedBlocks = await PropagateHabitRenameToBlocksAsync(
@@ -227,7 +228,7 @@ public sealed class HabitService(
         );
 
         var blocksToSync = new List<ScheduledBlock>(renamedBlocks);
-        if (isOwner && (reminderChanged || routineChanged))
+        if (isOwner && (reminderChanged || routineChanged || goalChanged))
         {
             var routineIdsToSync = new HashSet<Guid>();
             if (entity.RoutineStackId.HasValue)
@@ -247,7 +248,7 @@ public sealed class HabitService(
                     && b.Status != ScheduledBlockStatus.Completed
                     && b.Status != ScheduledBlockStatus.Skipped
                     && (
-                        (reminderChanged && b.HabitId == entity.Id)
+                        ((reminderChanged || goalChanged) && b.HabitId == entity.Id)
                         || (
                             b.RoutineStackId != null
                             && routineIdsToSync.Contains(b.RoutineStackId.Value)

@@ -17,9 +17,19 @@ public sealed class GoogleCalendarClient(
 ) : IGoogleCalendarClient
 {
     private const string AuthBaseUrl = "https://accounts.google.com/o/oauth2/v2/auth";
-    private const string TokenEndpoint = "https://oauth2.googleapis.com/token";
-    private const string CalendarApiBase = "https://www.googleapis.com/calendar/v3";
+    private const string DefaultTokenEndpoint = "https://oauth2.googleapis.com/token";
+    private const string DefaultCalendarApiBase = "https://www.googleapis.com/calendar/v3";
     private const string CoachCalendarSummary = "Coach";
+
+    private string TokenEndpoint =>
+        string.IsNullOrWhiteSpace(options.Value.TokenEndpoint)
+            ? DefaultTokenEndpoint
+            : options.Value.TokenEndpoint.Trim();
+
+    private string CalendarApiBase =>
+        string.IsNullOrWhiteSpace(options.Value.CalendarApiBaseUrl)
+            ? DefaultCalendarApiBase
+            : options.Value.CalendarApiBaseUrl.Trim().TrimEnd('/');
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -239,6 +249,111 @@ public sealed class GoogleCalendarClient(
         return results;
     }
 
+    public async Task<GoogleCalendarListItemDto> CreateSecondaryCalendarAsync(
+        string accessToken,
+        string summary,
+        string? description,
+        string timeZoneId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var trimmedSummary = summary?.Trim() ?? string.Empty;
+        if (
+            string.IsNullOrWhiteSpace(trimmedSummary)
+            || string.Equals(trimmedSummary, "primary", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            throw new DomainValidationException(
+                "Please provide a valid name for the custom Google calendar.",
+                "Invalid calendar name"
+            );
+        }
+
+        var createBody = new
+        {
+            summary = trimmedSummary,
+            description = string.IsNullOrWhiteSpace(description)
+                ? "Custom schedule calendar managed by Coach."
+                : description.Trim(),
+            timeZone = string.IsNullOrWhiteSpace(timeZoneId) ? "UTC" : timeZoneId,
+        };
+
+        using var req = CreateAuthorizedRequest(
+            HttpMethod.Post,
+            $"{CalendarApiBase}/calendars",
+            accessToken,
+            createBody
+        );
+        using var resp = await httpClient.SendAsync(req, cancellationToken);
+        await EnsureSuccessAsync(resp, "create custom Google calendar", cancellationToken);
+
+        var created = await resp.Content.ReadFromJsonAsync<GoogleCalendarResource>(
+            JsonOptions,
+            cancellationToken
+        );
+        if (created is null || string.IsNullOrWhiteSpace(created.Id))
+        {
+            throw new DomainValidationException(
+                "Google Calendar API did not return an ID for the custom calendar.",
+                "Google Calendar error"
+            );
+        }
+
+        return new GoogleCalendarListItemDto(
+            created.Id,
+            created.Summary ?? trimmedSummary,
+            null,
+            false,
+            false,
+            "owner"
+        );
+    }
+
+    public async Task ShareCalendarWithUserAsync(
+        string accessToken,
+        string calendarId,
+        string userEmail,
+        string role = "writer",
+        CancellationToken cancellationToken = default
+    )
+    {
+        EnsureWritableSecondaryCalendarId(calendarId);
+
+        var trimmedEmail = userEmail?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmedEmail))
+        {
+            throw new DomainValidationException(
+                "A valid email address is required to share a Google calendar.",
+                "Invalid email address"
+            );
+        }
+
+        var normalizedRole = role?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (normalizedRole is not ("writer" or "reader"))
+        {
+            throw new DomainValidationException(
+                "Calendar share role must be 'writer' or 'reader'.",
+                "Invalid share role"
+            );
+        }
+
+        var body = new
+        {
+            role = normalizedRole,
+            scope = new { type = "user", value = trimmedEmail },
+        };
+
+        var url =
+            $"{CalendarApiBase}/calendars/{Uri.EscapeDataString(calendarId)}/acl?sendNotifications=true";
+        using var req = CreateAuthorizedRequest(HttpMethod.Post, url, accessToken, body);
+        using var resp = await httpClient.SendAsync(req, cancellationToken);
+        await EnsureSuccessAsync(
+            resp,
+            $"share Google calendar with '{trimmedEmail}'",
+            cancellationToken
+        );
+    }
+
     public async Task<GoogleExternalEventItem?> GetCoachEventAsync(
         string accessToken,
         string coachCalendarId,
@@ -247,7 +362,7 @@ public sealed class GoogleCalendarClient(
         CancellationToken cancellationToken = default
     )
     {
-        EnsureDedicatedCoachCalendarId(coachCalendarId);
+        EnsureWritableSecondaryCalendarId(coachCalendarId);
 
         var url =
             $"{CalendarApiBase}/calendars/{Uri.EscapeDataString(coachCalendarId)}/events/{Uri.EscapeDataString(externalEventId)}";
@@ -276,7 +391,7 @@ public sealed class GoogleCalendarClient(
         CancellationToken cancellationToken = default
     )
     {
-        EnsureDedicatedCoachCalendarId(coachCalendarId);
+        EnsureWritableSecondaryCalendarId(coachCalendarId);
 
         var reminder = input.Reminder ?? GoogleCalendarEventReminder.CalendarDefault;
         var remindersPayload =
@@ -361,7 +476,7 @@ public sealed class GoogleCalendarClient(
         CancellationToken cancellationToken = default
     )
     {
-        EnsureDedicatedCoachCalendarId(coachCalendarId);
+        EnsureWritableSecondaryCalendarId(coachCalendarId);
 
         var url =
             $"{CalendarApiBase}/calendars/{Uri.EscapeDataString(coachCalendarId)}/events/{Uri.EscapeDataString(externalEventId)}";
@@ -375,15 +490,15 @@ public sealed class GoogleCalendarClient(
         await EnsureSuccessAsync(resp, "delete Coach calendar event", cancellationToken);
     }
 
-    private static void EnsureDedicatedCoachCalendarId(string coachCalendarId)
+    private static void EnsureWritableSecondaryCalendarId(string calendarId)
     {
         if (
-            string.IsNullOrWhiteSpace(coachCalendarId)
-            || string.Equals(coachCalendarId.Trim(), "primary", StringComparison.OrdinalIgnoreCase)
+            string.IsNullOrWhiteSpace(calendarId)
+            || string.Equals(calendarId.Trim(), "primary", StringComparison.OrdinalIgnoreCase)
         )
         {
             throw new InvalidOperationException(
-                "Coach refuses to write calendar events outside the dedicated 'Coach' secondary calendar."
+                "Coach refuses to write calendar events to the user's primary calendar or an invalid calendar ID."
             );
         }
     }
