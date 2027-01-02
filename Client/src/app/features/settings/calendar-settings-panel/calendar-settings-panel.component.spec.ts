@@ -13,6 +13,7 @@ describe('CalendarSettingsPanelComponent', () => {
     getStatus: ReturnType<typeof vi.fn>;
     getIcsSubscriptions: ReturnType<typeof vi.fn>;
     createIcsSubscription: ReturnType<typeof vi.fn>;
+    startGoogleOAuth: ReturnType<typeof vi.fn>;
     syncNow: ReturnType<typeof vi.fn>;
   };
 
@@ -35,6 +36,7 @@ describe('CalendarSettingsPanelComponent', () => {
       ),
       getIcsSubscriptions: vi.fn().mockReturnValue(of([])),
       createIcsSubscription: vi.fn(),
+      startGoogleOAuth: vi.fn(),
       syncNow: vi.fn(),
     };
 
@@ -184,5 +186,80 @@ describe('CalendarSettingsPanelComponent', () => {
 
     expect(disconnectGoogle).toHaveBeenCalledTimes(1);
     expect(deleteIcsSubscription).toHaveBeenCalledWith('ics-1');
+  });
+
+  it('shows error state, reconnects Google Calendar in place, and surfaces sync warnings', () => {
+    mockCalendarService.getStatus.mockReturnValue(
+      of({
+        id: 'conn-1',
+        provider: 'Google',
+        isConfiguredOnServer: true,
+        isConnected: true,
+        accountEmail: 'user@example.com',
+        coachCalendarId: 'coach-cal',
+        coachCalendarName: 'Coach',
+        selectedReadCalendarIds: ['primary'],
+        goalOnlyCalendarIds: [],
+        availableCalendars: [],
+        lastSyncedAtUtc: '2026-12-30T17:03:42Z',
+        lastError: 'Failed to exchange Google OAuth token (HTTP 400): invalid_grant',
+      }),
+    );
+    mockCalendarService.startGoogleOAuth.mockReturnValue(
+      of({
+        isConfigured: true,
+        authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=reauth',
+        message: null,
+      }),
+    );
+    mockCalendarService.syncNow.mockReturnValue(
+      of({
+        syncedGoogleEvents: 0,
+        syncedIcsEvents: 0,
+        conflictsDetected: 0,
+        warnings: ['Google Calendar sync warning: invalid_grant'],
+        syncedAtUtc: '2027-01-02T01:16:39Z',
+      }),
+    );
+
+    component['loadData'](false);
+    fixture.detectChanges();
+
+    const statusBadge = fixture.nativeElement.querySelector(
+      '[data-testid="google-connection-status-badge"]',
+    ) as HTMLElement | null;
+    expect(statusBadge?.textContent).toContain('Needs attention');
+
+    const errorBanner = fixture.nativeElement.querySelector(
+      '[data-testid="google-sync-error"]',
+    ) as HTMLElement | null;
+    expect(errorBanner?.textContent).toContain('invalid_grant');
+
+    const navSpy = vi
+      .spyOn(
+        component as unknown as { navigateToExternalUrl: (url: string) => void },
+        'navigateToExternalUrl',
+      )
+      .mockImplementation(() => undefined);
+
+    const reconnectBtn = fixture.nativeElement.querySelector(
+      '[data-testid="reconnect-google-calendar-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(reconnectBtn).toBeTruthy();
+    expect(reconnectBtn?.disabled).toBe(false);
+    reconnectBtn!.click();
+
+    expect(mockCalendarService.startGoogleOAuth).toHaveBeenCalledTimes(1);
+    expect(navSpy).toHaveBeenCalledWith(
+      'https://accounts.google.com/o/oauth2/v2/auth?state=reauth',
+    );
+
+    const snackBar = TestBed.inject(MatSnackBar) as unknown as { open: ReturnType<typeof vi.fn> };
+    component['syncNow']();
+    expect(snackBar.open).toHaveBeenCalledWith(
+      expect.stringContaining('invalid_grant'),
+      'Close',
+      expect.objectContaining({ duration: 6000 }),
+    );
   });
 });

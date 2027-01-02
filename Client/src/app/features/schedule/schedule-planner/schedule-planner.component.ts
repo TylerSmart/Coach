@@ -19,7 +19,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { ActivatedRoute, ParamMap, RouterLink } from '@angular/router';
+import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { skip } from 'rxjs';
 import { fromDateOnly, toDateOnly } from '../../../core/api/iso-date';
 import {
@@ -151,6 +151,7 @@ export class SchedulePlannerComponent implements OnInit {
   private readonly realtimeService = inject(CoachRealtimeService);
   private readonly dialog = inject(MatDialog);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly hostElement = inject(ElementRef<HTMLElement>);
 
   private readonly daysBoardRef = viewChild<ElementRef<HTMLDivElement>>('daysBoard');
@@ -776,6 +777,21 @@ export class SchedulePlannerComponent implements OnInit {
         }
         if (res.blocksRemovedFromGoogle) {
           parts.push(`${res.blocksRemovedFromGoogle} deleted in Google marked skipped.`);
+        }
+        const firstWarning = res.warnings?.[0]?.trim();
+        if (firstWarning) {
+          const message =
+            total === 0
+              ? `Calendar sync issue: ${firstWarning}`
+              : `${parts.join(' ')} Warning: ${firstWarning}`;
+          const snackRef = this.snackBar.open(message, 'Settings', { duration: 7000 });
+          snackRef
+            ?.onAction()
+            ?.pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe(() => {
+              void this.router.navigate(['/settings'], { queryParams: { tab: 'calendar' } });
+            });
+          return;
         }
         this.snackBar.open(parts.join(' '), 'Close', { duration: 4000 });
       },

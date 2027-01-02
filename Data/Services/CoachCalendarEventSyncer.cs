@@ -332,7 +332,7 @@ public sealed class CoachCalendarEventSyncer(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogWarning(
+                    logger.LogError(
                         ex,
                         "Failed syncing block {BlockId} to Google Calendar for user {UserId}",
                         block.Id,
@@ -344,7 +344,7 @@ public sealed class CoachCalendarEventSyncer(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(
+            logger.LogError(
                 ex,
                 "Failed refreshing Google access token while syncing blocks for user {UserId}",
                 userId
@@ -410,7 +410,7 @@ public sealed class CoachCalendarEventSyncer(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogWarning(
+                    logger.LogError(
                         ex,
                         "Failed deleting Google event {EventId} from calendar {CalendarId} for user {UserId}",
                         eventId,
@@ -423,7 +423,7 @@ public sealed class CoachCalendarEventSyncer(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(
+            logger.LogError(
                 ex,
                 "Failed refreshing Google access token while deleting blocks for user {UserId}",
                 userId

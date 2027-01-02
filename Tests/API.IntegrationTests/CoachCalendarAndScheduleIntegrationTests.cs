@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -3620,6 +3621,243 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         Assert.AreEqual(createdCal.Calendar.Id, ownerAfter.TargetCalendarId);
     }
 
+    [TestMethod]
+    public async Task GoogleOAuth_ReconnectInPlace_ClearsErrorPreservesSelectionsAndBlockLinks_AndLogsFailures()
+    {
+        var auth = await RegisterAndAuthorizeAsync(
+            _client,
+            "reconnect@example.com",
+            "reconnectuser"
+        );
+
+        _factory.FakeGoogleClient.Calendars =
+        [
+            new("primary", "Personal", "#4285f4", true, false, "owner"),
+            new("partner@gmail.com", "Partner", "#7bd148", false, false, "reader"),
+            new("coach-sub-cal-123", "Coach", "#33b679", false, true, "owner"),
+        ];
+        _factory.FakeGoogleClient.NextAccessToken = "initial-access-token";
+        _factory.FakeGoogleClient.NextRefreshToken = "initial-refresh-token";
+
+        // 1. Initial Google OAuth connection
+        var startResp = await _client.PostAsJsonAsync("/api/calendar/google/start", new { });
+        Assert.AreEqual(HttpStatusCode.OK, startResp.StatusCode);
+        var startDto = await startResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>();
+        var state = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(startDto!.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var cbResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=initial-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, cbResp.StatusCode);
+
+        // 2. Select extra read + goal-only calendar
+        var selectResp = await _client.PutAsJsonAsync(
+            "/api/calendar/google/calendars",
+            new UpdateSelectedCalendarsRequest(
+                ["primary", "partner@gmail.com"],
+                ["partner@gmail.com"]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, selectResp.StatusCode);
+
+        // 3. Seed an external Google event + a confirmed/synced Coach block
+        var today = await GetUserTodayAsync(_client);
+        var meetingStart = new DateTimeOffset(
+            today.Year,
+            today.Month,
+            today.Day,
+            15,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+        _factory.FakeGoogleClient.EventsByCalendarId["primary"] =
+        [
+            new GoogleExternalEventItem(
+                "stale-ext-1",
+                "primary",
+                "Stale Meeting",
+                meetingStart,
+                meetingStart.AddHours(1),
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+
+        var habitResp = await _client.PostAsJsonAsync(
+            "/api/habits",
+            new UpsertHabitRequest(Title: "Morning Focus", EstimatedMinutes: 30)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, habitResp.StatusCode);
+        var habit = (await habitResp.Content.ReadFromJsonAsync<HabitDto>())!;
+
+        var block = await CreateBlockAsync(
+            _client,
+            "Morning Focus",
+            meetingStart.AddHours(2),
+            meetingStart.AddHours(2.5),
+            habit.Id
+        );
+        var confirmResp = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest(BlockIds: [block.Id], SyncToGoogleCalendar: true)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, confirmResp.StatusCode);
+        var confirmedSched = await confirmResp.Content.ReadFromJsonAsync<DayScheduleDto>();
+        var syncedBlockBefore = confirmedSched!.Blocks.First(b => b.Id == block.Id);
+        Assert.AreEqual(ScheduledBlockStatus.Synced, syncedBlockBefore.Status);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(syncedBlockBefore.ExternalGoogleEventId));
+
+        // Add enabled ICS feed so both Google and ICS failures are exercised
+        var createIcsResp = await _client.PostAsJsonAsync(
+            "/api/calendar/ics",
+            new CreateIcsSubscriptionRequest(
+                "Failing Feed",
+                "https://calendar.example.com/private/failing.ics"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createIcsResp.StatusCode);
+
+        var initialSyncResp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, initialSyncResp.StatusCode);
+        var schedWithStale = await _client.GetFromJsonAsync<DayScheduleDto>(
+            $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+        );
+        Assert.IsTrue(schedWithStale!.ExternalEvents.Any(e => e.Title == "Stale Meeting"));
+
+        // 4. Simulate expired Google refresh token (HTTP 400 invalid_grant) + ICS failure
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var conn = await db.CalendarConnections.FirstAsync(c => c.UserId == auth.Id);
+            conn.TokenExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(-10);
+            await db.SaveChangesAsync();
+        }
+
+        var refreshEx = new DomainValidationException(
+            "Failed to exchange Google OAuth token (HTTP 400): invalid_grant",
+            "Google Calendar request failed"
+        );
+        var icsEx = new DomainValidationException(
+            "Calendar feed returned HTTP 500.",
+            "ICS download failed"
+        );
+        _factory.FakeGoogleClient.RefreshException = refreshEx;
+        _factory.FakeIcsClient.FetchException = icsEx;
+        _factory.LogProvider.Clear();
+
+        var failedSyncResp = await _client.PostAsJsonAsync("/api/calendar/sync", new { });
+        Assert.AreEqual(HttpStatusCode.OK, failedSyncResp.StatusCode);
+        var failedSyncResult =
+            await failedSyncResp.Content.ReadFromJsonAsync<CalendarSyncResultDto>();
+        Assert.IsNotNull(failedSyncResult);
+        Assert.IsTrue(failedSyncResult.Warnings.Any(w => w.Contains("invalid_grant")));
+        Assert.IsTrue(failedSyncResult.Warnings.Any(w => w.Contains("HTTP 500")));
+
+        var errorStatus = await _client.GetFromJsonAsync<CalendarConnectionDto>(
+            "/api/calendar/status"
+        );
+        Assert.IsNotNull(errorStatus);
+        Assert.IsTrue(errorStatus.IsConnected);
+        StringAssert.Contains(errorStatus.LastError, "invalid_grant");
+
+        // Verify Error logs (with Exception) were emitted via ILogger (which Lenser captures)
+        var capturedLogs = _factory.LogProvider.Snapshot();
+        Assert.IsTrue(
+            capturedLogs.Any(l =>
+                l.Level == LogLevel.Error
+                && l.Category == typeof(App.Data.Services.CalendarIntegrationService).FullName
+                && l.Exception == refreshEx
+            ),
+            "Expected CalendarIntegrationService to emit LogLevel.Error with the Google token refresh exception."
+        );
+        Assert.IsTrue(
+            capturedLogs.Any(l =>
+                l.Level == LogLevel.Error
+                && l.Category == typeof(App.Data.Services.CalendarIntegrationService).FullName
+                && l.Exception == icsEx
+            ),
+            "Expected CalendarIntegrationService to emit LogLevel.Error with the ICS sync exception."
+        );
+
+        // Stale event remains while sync is failing
+        var stillStaleSched = await _client.GetFromJsonAsync<DayScheduleDto>(
+            $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+        );
+        Assert.IsTrue(stillStaleSched!.ExternalEvents.Any(e => e.Title == "Stale Meeting"));
+
+        // 5. Reconnect in place WITHOUT disconnecting -> clears error, updates tokens, preserves selections & block links
+        _factory.FakeGoogleClient.RefreshException = null;
+        _factory.FakeIcsClient.FetchException = null;
+        _factory.FakeGoogleClient.EventsByCalendarId["primary"] = [];
+        _factory.FakeGoogleClient.NextAccessToken = "reconnected-access-token";
+        _factory.FakeGoogleClient.NextRefreshToken = "reconnected-refresh-token";
+
+        var reconnectStartResp = await _client.PostAsJsonAsync(
+            "/api/calendar/google/start",
+            new { }
+        );
+        Assert.AreEqual(HttpStatusCode.OK, reconnectStartResp.StatusCode);
+        var reconnectStartDto =
+            await reconnectStartResp.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>();
+        var reconnectState = Microsoft
+            .AspNetCore.WebUtilities.QueryHelpers.ParseQuery(
+                new Uri(reconnectStartDto!.AuthorizationUrl!).Query
+            )["state"]
+            .ToString();
+        var reconnectCbResp = await _client.GetAsync(
+            $"/api/calendar/google/callback?state={Uri.EscapeDataString(reconnectState)}&code=reconnect-code"
+        );
+        Assert.AreEqual(HttpStatusCode.Redirect, reconnectCbResp.StatusCode);
+        StringAssert.Contains(
+            reconnectCbResp.Headers.Location?.ToString() ?? "",
+            "/settings?tab=calendar&connected=true"
+        );
+
+        var recoveredStatus = await _client.GetFromJsonAsync<CalendarConnectionDto>(
+            "/api/calendar/status"
+        );
+        Assert.IsNotNull(recoveredStatus);
+        Assert.IsTrue(recoveredStatus.IsConnected);
+        Assert.IsNull(recoveredStatus.LastError);
+        CollectionAssert.AreEquivalent(
+            new[] { "primary", "partner@gmail.com" },
+            recoveredStatus.SelectedReadCalendarIds.ToList()
+        );
+        CollectionAssert.AreEquivalent(
+            new[] { "partner@gmail.com" },
+            (recoveredStatus.GoalOnlyCalendarIds ?? []).ToList()
+        );
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var protector = scope.ServiceProvider.GetRequiredService<ICalendarSecretProtector>();
+            var conn = await db.CalendarConnections.FirstAsync(c => c.UserId == auth.Id);
+            Assert.AreEqual(
+                "reconnected-access-token",
+                protector.Unprotect(conn.EncryptedAccessToken!)
+            );
+            Assert.AreEqual(
+                "reconnected-refresh-token",
+                protector.Unprotect(conn.EncryptedRefreshToken!)
+            );
+
+            var dbBlock = await db.ScheduledBlocks.FirstAsync(b => b.Id == block.Id);
+            Assert.AreEqual(ScheduledBlockStatus.Synced, dbBlock.Status);
+            Assert.AreEqual(syncedBlockBefore.ExternalGoogleEventId, dbBlock.ExternalGoogleEventId);
+            Assert.AreEqual("coach-sub-cal-123", dbBlock.ExternalGoogleCalendarId);
+        }
+
+        var refreshedSched = await _client.GetFromJsonAsync<DayScheduleDto>(
+            $"/api/schedule?startDate={today:yyyy-MM-dd}&days=1"
+        );
+        Assert.IsFalse(refreshedSched!.ExternalEvents.Any(e => e.Title == "Stale Meeting"));
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,
@@ -3682,6 +3920,7 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
     {
         public FakeGoogleCalendarClient FakeGoogleClient { get; } = new();
         public FakeIcsFeedClient FakeIcsClient { get; } = new();
+        public TestLoggerProvider LogProvider { get; } = new();
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -3692,9 +3931,88 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
             {
                 services.RemoveAll<IGoogleCalendarClient>();
                 services.RemoveAll<IIcsFeedClient>();
+                services.RemoveAll<ILoggerFactory>();
                 services.AddSingleton<IGoogleCalendarClient>(FakeGoogleClient);
                 services.AddSingleton<IIcsFeedClient>(FakeIcsClient);
+                services.AddLogging(logging =>
+                {
+                    logging.ClearProviders();
+                    logging.AddProvider(LogProvider);
+                    logging.SetMinimumLevel(LogLevel.Information);
+                });
             });
+        }
+    }
+
+    private sealed record CapturedLogEntry(
+        string Category,
+        LogLevel Level,
+        string Message,
+        Exception? Exception
+    );
+
+    private sealed class TestLoggerProvider : ILoggerProvider
+    {
+        private readonly Lock _lock = new();
+        private readonly List<CapturedLogEntry> _entries = [];
+
+        public ILogger CreateLogger(string categoryName) => new TestLogger(categoryName, this);
+
+        public void Dispose() { }
+
+        public void Clear()
+        {
+            lock (_lock)
+            {
+                _entries.Clear();
+            }
+        }
+
+        public IReadOnlyList<CapturedLogEntry> Snapshot()
+        {
+            lock (_lock)
+            {
+                return _entries.ToList();
+            }
+        }
+
+        private void Record(CapturedLogEntry entry)
+        {
+            lock (_lock)
+            {
+                _entries.Add(entry);
+            }
+        }
+
+        private sealed class TestLogger(string categoryName, TestLoggerProvider owner) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter
+            )
+            {
+                if (!IsEnabled(logLevel))
+                {
+                    return;
+                }
+
+                owner.Record(
+                    new CapturedLogEntry(
+                        categoryName,
+                        logLevel,
+                        formatter(state, exception),
+                        exception
+                    )
+                );
+            }
         }
     }
 
@@ -3725,6 +4043,12 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
 
         public Exception? ShareException { get; set; }
 
+        public Exception? RefreshException { get; set; }
+
+        public string NextAccessToken { get; set; } = "fake-access-token";
+
+        public string NextRefreshToken { get; set; } = "fake-refresh-token";
+
         public TimeZoneInfo? LastListEventsTimeZone { get; private set; }
 
         public string BuildAuthorizationUrl(string redirectUri, string stateToken) =>
@@ -3737,8 +4061,8 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         ) =>
             Task.FromResult(
                 new GoogleTokenSet(
-                    "fake-access-token",
-                    "fake-refresh-token",
+                    NextAccessToken,
+                    NextRefreshToken,
                     DateTimeOffset.UtcNow.AddHours(1),
                     "user@gmail.com"
                 )
@@ -3747,8 +4071,14 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         public Task<GoogleTokenSet> RefreshAccessTokenAsync(
             string refreshToken,
             CancellationToken cancellationToken = default
-        ) =>
-            Task.FromResult(
+        )
+        {
+            if (RefreshException is not null)
+            {
+                throw RefreshException;
+            }
+
+            return Task.FromResult(
                 new GoogleTokenSet(
                     "fake-refreshed-access-token",
                     refreshToken,
@@ -3756,6 +4086,7 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
                     "user@gmail.com"
                 )
             );
+        }
 
         public Task<IReadOnlyList<GoogleCalendarListItemDto>> ListCalendarsAsync(
             string accessToken,
@@ -3890,9 +4221,19 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
     {
         public string NextIcsPayload { get; set; } = "BEGIN:VCALENDAR\nEND:VCALENDAR";
 
+        public Exception? FetchException { get; set; }
+
         public Task<string> FetchIcsAsync(
             string feedUrl,
             CancellationToken cancellationToken = default
-        ) => Task.FromResult(NextIcsPayload);
+        )
+        {
+            if (FetchException is not null)
+            {
+                throw FetchException;
+            }
+
+            return Task.FromResult(NextIcsPayload);
+        }
     }
 }

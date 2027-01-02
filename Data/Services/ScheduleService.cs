@@ -759,7 +759,19 @@ public sealed class ScheduleService(
                 && !string.IsNullOrWhiteSpace(googleConn.EncryptedAccessToken)
             )
             {
-                accessToken = await EnsureValidAccessTokenAsync(googleConn, cancellationToken);
+                try
+                {
+                    accessToken = await EnsureValidAccessTokenAsync(googleConn, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogError(
+                        ex,
+                        "Failed refreshing Google OAuth access token for user {UserId}.",
+                        userId
+                    );
+                    throw;
+                }
             }
         }
 
@@ -3000,7 +3012,20 @@ public sealed class ScheduleService(
             return;
         }
 
-        var token = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+        string token;
+        try
+        {
+            token = await EnsureValidAccessTokenAsync(conn, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(
+                ex,
+                "Failed refreshing Google OAuth access token for user {UserId}.",
+                userId
+            );
+            throw;
+        }
         var specsByBlockId = await BlockCalendarReminderLoader.ResolveSyncSpecsForBlocksAsync(
             dbContext,
             userId,
@@ -3117,6 +3142,13 @@ public sealed class ScheduleService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            logger.LogError(
+                ex,
+                "Failed deleting Google event {EventId} from calendar {CalendarId} for user {UserId}.",
+                externalGoogleEventId,
+                targetCalendarId,
+                userId
+            );
             conn.LastError = $"Google event cleanup warning: {ex.Message}";
         }
     }

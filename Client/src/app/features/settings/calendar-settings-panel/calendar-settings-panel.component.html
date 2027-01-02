@@ -21,10 +21,18 @@
               calendar.
             </p>
           </div>
-          @if (conn.isConnected) {
-            <span class="status-badge is-connected">Connected</span>
+          @if (conn.isConnected && conn.lastError) {
+            <span class="status-badge is-error" data-testid="google-connection-status-badge">
+              Needs attention
+            </span>
+          } @else if (conn.isConnected) {
+            <span class="status-badge is-connected" data-testid="google-connection-status-badge">
+              Connected
+            </span>
           } @else {
-            <span class="status-badge">Not connected</span>
+            <span class="status-badge" data-testid="google-connection-status-badge">
+              Not connected
+            </span>
           }
         </div>
 
@@ -60,7 +68,17 @@
           </div>
 
           @if (conn.lastError) {
-            <p class="error-line">{{ conn.lastError }}</p>
+            <div class="google-error-banner" data-testid="google-sync-error" role="alert">
+              <mat-icon aria-hidden="true">error_outline</mat-icon>
+              <div class="google-error-copy">
+                <strong>Google Calendar sync error</strong>
+                <span>{{ conn.lastError }}</span>
+                <span class="google-error-hint">
+                  Use Reconnect Google below to refresh authorization without losing your calendar
+                  selections or synced blocks.
+                </span>
+              </div>
+            </div>
           }
 
           @if (conn.availableCalendars.length > 0) {
@@ -117,6 +135,17 @@
             <button mat-stroked-button type="button" [disabled]="isSyncing()" (click)="syncNow()">
               <mat-icon>sync</mat-icon>
               <span>Sync Now</span>
+            </button>
+            <button
+              mat-stroked-button
+              type="button"
+              data-testid="reconnect-google-calendar-btn"
+              [disabled]="isSyncing() || !conn.isConfiguredOnServer"
+              matTooltip="Re-authorize Google Calendar without losing your selected calendars or synced block links"
+              (click)="reconnectGoogle()"
+            >
+              <mat-icon>link</mat-icon>
+              <span>Reconnect Google</span>
             </button>
             <button
               mat-button

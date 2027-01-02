@@ -5,6 +5,7 @@ using App.Core.Exceptions;
 using App.Core.Scheduling;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace App.Data.Services;
@@ -17,7 +18,8 @@ public sealed class CalendarIntegrationService(
     ICoachPreferencesService preferencesService,
     IScheduleService scheduleService,
     ICoachRealtimeNotifier realtimeNotifier,
-    IOptions<GoogleCalendarOptions> options
+    IOptions<GoogleCalendarOptions> options,
+    ILogger<CalendarIntegrationService> logger
 ) : ICalendarIntegrationService
 {
     private sealed record OAuthStatePayload(Guid UserId, DateTimeOffset ExpiresAtUtc, string Nonce);
@@ -213,6 +215,11 @@ public sealed class CalendarIntegrationService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            logger.LogError(
+                ex,
+                "Initial Google Calendar sync failed after OAuth completion for user {UserId}.",
+                payload.UserId
+            );
             existing.LastError = ex.Message;
             await dbContext.SaveChangesAsync(cancellationToken);
         }
@@ -613,6 +620,12 @@ public sealed class CalendarIntegrationService(
                     }
                     catch (Exception ex) when (!isCoachCal && ex is not OperationCanceledException)
                     {
+                        logger.LogError(
+                            ex,
+                            "Failed syncing Google calendar {CalendarId} for user {UserId}.",
+                            calId,
+                            userId
+                        );
                         var warn = $"Could not sync Google calendar '{calId}': {ex.Message}";
                         blockSyncWarning = warn;
                         warnings.Add(warn);
@@ -697,6 +710,13 @@ public sealed class CalendarIntegrationService(
                                 }
                                 catch (Exception ex) when (ex is not OperationCanceledException)
                                 {
+                                    logger.LogError(
+                                        ex,
+                                        "Failed updating renamed Coach block {BlockId} on Google Calendar {CalendarId} for user {UserId}.",
+                                        knownBlock.Id,
+                                        calId,
+                                        userId
+                                    );
                                     blockSyncWarning =
                                         $"Failed updating renamed Coach block '{knownBlock.Title}' on Google Calendar: {ex.Message}";
                                     warnings.Add(blockSyncWarning);
@@ -815,6 +835,13 @@ public sealed class CalendarIntegrationService(
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
+                        logger.LogError(
+                            ex,
+                            "Failed checking Coach block {BlockId} on Google Calendar {CalendarId} for user {UserId}.",
+                            missingBlock.Id,
+                            bCalId,
+                            userId
+                        );
                         blockSyncWarning =
                             $"Failed checking Coach block '{missingBlock.Title}' on Google Calendar: {ex.Message}";
                         warnings.Add(blockSyncWarning);
@@ -840,6 +867,7 @@ public sealed class CalendarIntegrationService(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                logger.LogError(ex, "Google Calendar sync failed for user {UserId}.", userId);
                 conn.LastError = ex.Message;
                 warnings.Add($"Google Calendar sync warning: {ex.Message}");
             }
@@ -897,6 +925,13 @@ public sealed class CalendarIntegrationService(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                logger.LogError(
+                    ex,
+                    "ICS calendar feed {SubscriptionId} ({SubscriptionName}) sync failed for user {UserId}.",
+                    sub.Id,
+                    sub.Name,
+                    userId
+                );
                 sub.LastError = ex.Message;
                 warnings.Add($"Feed \"{sub.Name}\" failed: {ex.Message}");
             }
@@ -1178,6 +1213,13 @@ public sealed class CalendarIntegrationService(
                 }
                 catch (DomainValidationException ex)
                 {
+                    logger.LogWarning(
+                        ex,
+                        "Failed sharing custom Google calendar {CalendarId} with {ShareEmail} for user {UserId}.",
+                        created.Id,
+                        shareEmail,
+                        userId
+                    );
                     shareWarning =
                         $"Calendar created, but sharing with '{shareEmail}' failed: {ex.Message}";
                 }

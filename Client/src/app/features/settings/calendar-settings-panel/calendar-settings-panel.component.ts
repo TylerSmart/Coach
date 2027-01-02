@@ -12,6 +12,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { CalendarConnectionDto, IcsSubscriptionDto } from '../../../core/models/coach.models';
@@ -35,6 +36,7 @@ import {
     MatProgressSpinnerModule,
     MatSelectModule,
     MatSlideToggleModule,
+    MatTooltipModule,
   ],
   templateUrl: './calendar-settings-panel.component.html',
   styleUrl: './calendar-settings-panel.component.scss',
@@ -95,10 +97,16 @@ export class CalendarSettingsPanelComponent implements OnInit {
     });
   }
 
+  protected navigateToExternalUrl(url: string): void {
+    window.location.href = url;
+  }
+
   protected connectGoogle(): void {
+    this.isSyncing.set(true);
     this.calendarService.startGoogleOAuth().subscribe({
       next: (res) => {
         if (!res.isConfigured || !res.authorizationUrl) {
+          this.isSyncing.set(false);
           this.snackBar.open(
             res.message ?? 'Google Calendar OAuth client is not configured on this server.',
             'Close',
@@ -106,14 +114,19 @@ export class CalendarSettingsPanelComponent implements OnInit {
           );
           return;
         }
-        window.location.href = res.authorizationUrl;
+        this.navigateToExternalUrl(res.authorizationUrl);
       },
       error: (err) => {
+        this.isSyncing.set(false);
         this.snackBar.open(err?.error?.detail || 'Could not start Google OAuth.', 'Close', {
           duration: 3500,
         });
       },
     });
+  }
+
+  protected reconnectGoogle(): void {
+    this.connectGoogle();
   }
 
   protected toggleReadCalendar(calendarId: string): void {
@@ -198,12 +211,22 @@ export class CalendarSettingsPanelComponent implements OnInit {
       next: (res) => {
         this.isSyncing.set(false);
         this.loadData(false);
-        const parts = [`Synced ${res.syncedGoogleEvents + res.syncedIcsEvents} event(s).`];
+        const total = res.syncedGoogleEvents + res.syncedIcsEvents;
+        const parts = [`Synced ${total} event(s).`];
         if (res.blocksUpdatedFromGoogle) {
           parts.push(`${res.blocksUpdatedFromGoogle} block(s) updated from Google.`);
         }
         if (res.blocksRemovedFromGoogle) {
           parts.push(`${res.blocksRemovedFromGoogle} deleted in Google marked skipped.`);
+        }
+        const firstWarning = res.warnings?.[0]?.trim();
+        if (firstWarning) {
+          const message =
+            total === 0
+              ? `Calendar sync issue: ${firstWarning}`
+              : `${parts.join(' ')} Warning: ${firstWarning}`;
+          this.snackBar.open(message, 'Close', { duration: 6000 });
+          return;
         }
         this.snackBar.open(parts.join(' '), 'Close', { duration: 3500 });
       },

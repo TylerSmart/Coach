@@ -8,8 +8,10 @@ namespace App.API.Controllers;
 [ApiController]
 [Route("calendar")]
 [Authorize]
-public sealed class CalendarController(ICalendarIntegrationService calendarService)
-    : CoachApiControllerBase
+public sealed class CalendarController(
+    ICalendarIntegrationService calendarService,
+    ILogger<CalendarController> logger
+) : CoachApiControllerBase
 {
     [HttpGet("status")]
     [ProducesResponseType(typeof(CalendarConnectionDto), StatusCodes.Status200OK)]
@@ -59,6 +61,10 @@ public sealed class CalendarController(ICalendarIntegrationService calendarServi
     {
         if (!string.IsNullOrWhiteSpace(error))
         {
+            logger.LogWarning(
+                "Google Calendar OAuth callback returned provider error {OAuthError}.",
+                error
+            );
             return Redirect($"/settings?tab=calendar&calendarError={Uri.EscapeDataString(error)}");
         }
 
@@ -74,12 +80,18 @@ public sealed class CalendarController(ICalendarIntegrationService calendarServi
         }
         catch (DomainValidationException ex)
         {
+            logger.LogWarning(
+                ex,
+                "Google Calendar OAuth callback validation failed: {ErrorMessage}",
+                ex.Message
+            );
             return Redirect(
                 $"/settings?tab=calendar&calendarError={Uri.EscapeDataString(ex.Message)}"
             );
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            logger.LogError(ex, "Google Calendar OAuth callback failed unexpectedly.");
             return Redirect(
                 $"/settings?tab=calendar&calendarError={Uri.EscapeDataString("Could not complete Google Calendar connection.")}"
             );

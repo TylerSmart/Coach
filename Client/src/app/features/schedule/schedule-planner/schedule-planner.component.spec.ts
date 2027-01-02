@@ -767,4 +767,54 @@ describe('SchedulePlannerComponent', () => {
     fixture.detectChanges();
     expect(component['gridStartHour']()).toBe(0);
   });
+
+  it('surfaces calendar sync warnings with Settings action and keeps normal toast when clean', () => {
+    const calendarSvc = TestBed.inject(CalendarService) as unknown as {
+      syncNow: ReturnType<typeof vi.fn>;
+    };
+    const snackBar = TestBed.inject(MatSnackBar) as unknown as {
+      open: ReturnType<typeof vi.fn>;
+    };
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const action$ = new Subject<void>();
+    snackBar.open.mockReturnValue({ onAction: () => action$ });
+    calendarSvc.syncNow.mockReturnValue(
+      of({
+        syncedGoogleEvents: 0,
+        syncedIcsEvents: 0,
+        conflictsDetected: 0,
+        warnings: ['Google Calendar sync warning: invalid_grant'],
+        syncedAtUtc: '2027-01-02T01:16:39Z',
+      }),
+    );
+
+    component['syncCalendars']();
+    expect(snackBar.open).toHaveBeenCalledWith(
+      expect.stringContaining('invalid_grant'),
+      'Settings',
+      expect.objectContaining({ duration: 7000 }),
+    );
+
+    action$.next();
+    expect(navSpy).toHaveBeenCalledWith(['/settings'], { queryParams: { tab: 'calendar' } });
+
+    calendarSvc.syncNow.mockReturnValue(
+      of({
+        syncedGoogleEvents: 2,
+        syncedIcsEvents: 1,
+        conflictsDetected: 0,
+        warnings: [],
+        syncedAtUtc: '2027-01-02T01:16:45Z',
+      }),
+    );
+
+    component['syncCalendars']();
+    expect(snackBar.open).toHaveBeenCalledWith(
+      'Synced 3 event(s). 0 conflict(s) detected.',
+      'Close',
+      expect.objectContaining({ duration: 4000 }),
+    );
+  });
 });

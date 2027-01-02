@@ -1592,6 +1592,467 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
         }
     }
 
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task GoogleCalendarSyncFailure_ShowsWarningAndReconnectInPlaceRestoresSync()
+    {
+        var stubLock = new object();
+        var failTokenRefresh = false;
+        var includeDeletedEvent = true;
+        var coachCalId = "coach-reconnect-e2e";
+        var syncedEvents = new Dictionary<string, string>(StringComparer.Ordinal);
+        var evtSeq = 0;
+
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var nowDenver = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, denverTz);
+        var today = DateOnly.FromDateTime(nowDenver.DateTime);
+        var extStartUtc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(14, 0), denverTz);
+        var extEndUtc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(15, 0), denverTz);
+        var blockStartUtc = DeterministicScheduler.LocalToUtc(today, new TimeOnly(16, 0), denverTz);
+        var blockEndUtc = blockStartUtc.AddMinutes(30);
+
+        using var googleListener = new TcpListener(IPAddress.Loopback, 0);
+        googleListener.Start();
+        var googlePort = ((IPEndPoint)googleListener.LocalEndpoint).Port;
+        var googleBase = $"http://127.0.0.1:{googlePort}";
+        using var stubCts = new CancellationTokenSource();
+
+        var stubTask = ServeGoogleStubLoopAsync(
+            googleListener,
+            (method, pathAndQuery, body) =>
+            {
+                var path = pathAndQuery.Split('?')[0];
+                if (method == "POST" && path == "/token")
+                {
+                    lock (stubLock)
+                    {
+                        var isRefresh = body.Contains(
+                            "grant_type=refresh_token",
+                            StringComparison.Ordinal
+                        );
+                        if (isRefresh && failTokenRefresh)
+                        {
+                            return (
+                                400,
+                                """{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"""
+                            );
+                        }
+
+                        var isReconnect = body.Contains(
+                            "code=reconnected-code",
+                            StringComparison.Ordinal
+                        );
+                        return (
+                            200,
+                            JsonSerializer.Serialize(
+                                new
+                                {
+                                    access_token = isReconnect
+                                        ? "e2e-reconnected-access"
+                                        : "e2e-initial-access",
+                                    refresh_token = isReconnect
+                                        ? "e2e-reconnected-refresh"
+                                        : "e2e-initial-refresh",
+                                    expires_in = isReconnect ? 3600 : 60,
+                                }
+                            )
+                        );
+                    }
+                }
+
+                if (method == "GET" && path == "/calendar/v3/users/me/calendarList")
+                {
+                    var items = new object[]
+                    {
+                        new
+                        {
+                            id = "primary",
+                            summary = "Personal",
+                            primary = true,
+                            accessRole = "owner",
+                        },
+                        new
+                        {
+                            id = coachCalId,
+                            summary = "Coach",
+                            primary = false,
+                            accessRole = "owner",
+                        },
+                    };
+                    return (200, JsonSerializer.Serialize(new { items }));
+                }
+
+                var parts = path.Split('/');
+                if (
+                    method == "GET"
+                    && parts.Length == 6
+                    && parts[3] == "calendars"
+                    && parts[5] == "events"
+                )
+                {
+                    var calId = Uri.UnescapeDataString(parts[4]);
+                    lock (stubLock)
+                    {
+                        if (calId == "primary")
+                        {
+                            if (!includeDeletedEvent)
+                            {
+                                return (200, """{"items":[]}""");
+                            }
+
+                            var items = new[]
+                            {
+                                new
+                                {
+                                    id = "google-evt-to-delete",
+                                    summary = "Deleted Google Event",
+                                    status = "confirmed",
+                                    start = new
+                                    {
+                                        dateTime = extStartUtc.UtcDateTime.ToString("O"),
+                                        timeZone = "UTC",
+                                    },
+                                    end = new
+                                    {
+                                        dateTime = extEndUtc.UtcDateTime.ToString("O"),
+                                        timeZone = "UTC",
+                                    },
+                                },
+                            };
+                            return (200, JsonSerializer.Serialize(new { items }));
+                        }
+
+                        if (calId == coachCalId)
+                        {
+                            var items = syncedEvents
+                                .Select(kvp => new
+                                {
+                                    id = kvp.Key,
+                                    summary = kvp.Value,
+                                    status = "confirmed",
+                                    start = new
+                                    {
+                                        dateTime = blockStartUtc.UtcDateTime.ToString("O"),
+                                        timeZone = "UTC",
+                                    },
+                                    end = new
+                                    {
+                                        dateTime = blockEndUtc.UtcDateTime.ToString("O"),
+                                        timeZone = "UTC",
+                                    },
+                                })
+                                .ToArray();
+                            return (200, JsonSerializer.Serialize(new { items }));
+                        }
+                    }
+
+                    return (200, """{"items":[]}""");
+                }
+
+                if (
+                    method == "POST"
+                    && parts.Length == 6
+                    && parts[3] == "calendars"
+                    && parts[5] == "events"
+                )
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    var summary = doc.RootElement.GetProperty("summary").GetString() ?? "Block";
+                    lock (stubLock)
+                    {
+                        var id = $"coach-evt-{++evtSeq}";
+                        syncedEvents[id] = summary;
+                        return (200, JsonSerializer.Serialize(new { id, summary }));
+                    }
+                }
+
+                if (
+                    method == "PUT"
+                    && parts.Length == 7
+                    && parts[3] == "calendars"
+                    && parts[5] == "events"
+                )
+                {
+                    var evtId = Uri.UnescapeDataString(parts[6]);
+                    using var doc = JsonDocument.Parse(body);
+                    var summary = doc.RootElement.GetProperty("summary").GetString() ?? "Block";
+                    lock (stubLock)
+                    {
+                        syncedEvents[evtId] = summary;
+                        return (200, JsonSerializer.Serialize(new { id = evtId, summary }));
+                    }
+                }
+
+                return (404, """{"error":"not_found"}""");
+            },
+            stubCts.Token
+        );
+
+        await using var isolatedServer = await PlaywrightServerFixture.StartAsync([
+            "--GoogleCalendar:ClientId=e2e-google-client-id",
+            "--GoogleCalendar:ClientSecret=e2e-google-client-secret",
+            $"--GoogleCalendar:TokenEndpoint={googleBase}/token",
+            $"--GoogleCalendar:CalendarApiBaseUrl={googleBase}/calendar/v3",
+        ]);
+        var baseUrl = isolatedServer.ServerUrl;
+
+        await using var ctx = await Browser.NewContextAsync(
+            new BrowserNewContextOptions
+            {
+                TimezoneId = "America/Denver",
+                ViewportSize = new ViewportSize { Width = 1440, Height = 900 },
+            }
+        );
+        ctx.SetDefaultTimeout(IsInteractiveDebugSession ? 0 : DefaultActionTimeoutMs);
+        ctx.SetDefaultNavigationTimeout(IsInteractiveDebugSession ? 0 : DefaultNavigationTimeoutMs);
+        var page = await ctx.NewPageAsync();
+
+        try
+        {
+            var username = $"reconn_{Guid.NewGuid():N}"[..12];
+            var email = $"{username}@example.com";
+            const string password = "AppSecret123!";
+
+            await page.GotoAsync($"{baseUrl}/login");
+            await page.Locator(".mat-mdc-tab", new() { HasText = "Create Account" }).ClickAsync();
+            var registerForm = page.Locator("form[aria-label='Create account form']");
+            await registerForm.Locator("input[formcontrolname='username']").FillAsync(username);
+            await registerForm.Locator("input[formcontrolname='email']").FillAsync(email);
+            await registerForm.Locator("input[formcontrolname='password']").FillAsync(password);
+            await registerForm
+                .Locator("input[formcontrolname='confirmPassword']")
+                .FillAsync(password);
+            await registerForm.Locator("button[type='submit']").ClickAsync();
+            await Expect(page).ToHaveURLAsync(new Regex(".*/today.*"), new() { Timeout = 15000 });
+
+            using var apiHandler = new HttpClientHandler { AllowAutoRedirect = false };
+            using var ownerApi = new HttpClient(apiHandler) { BaseAddress = new Uri(baseUrl) };
+            var loginResp = await ownerApi.PostAsJsonAsync(
+                "/api/auth/login",
+                new LoginRequest(email, password)
+            );
+            loginResp.EnsureSuccessStatusCode();
+            var auth = (await loginResp.Content.ReadFromJsonAsync<AuthResponse>())!;
+            ownerApi.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                auth.Token
+            );
+
+            await ownerApi.PutAsJsonAsync(
+                "/api/preferences",
+                new UpdateCoachPreferencesRequest(TimeZoneId: "America/Denver")
+            );
+
+            var start = (
+                await (
+                    await ownerApi.PostAsJsonAsync("/api/calendar/google/start", new { })
+                ).Content.ReadFromJsonAsync<GoogleOAuthStartResponse>()
+            )!;
+            var startQuery = new Uri(start.AuthorizationUrl!).Query;
+            var state = Uri.UnescapeDataString(
+                startQuery.TrimStart('?').Split('&').First(p => p.StartsWith("state="))[
+                    "state=".Length..
+                ]
+            );
+            var cb = await ownerApi.GetAsync(
+                $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=initial-code"
+            );
+            Assert.AreEqual(HttpStatusCode.Redirect, cb.StatusCode);
+
+            var habit = (
+                await (
+                    await ownerApi.PostAsJsonAsync(
+                        "/api/habits",
+                        new UpsertHabitRequest(Title: "Evening Review", EstimatedMinutes: 30)
+                    )
+                ).Content.ReadFromJsonAsync<HabitDto>()
+            )!;
+            var block = (
+                await (
+                    await ownerApi.PostAsJsonAsync(
+                        "/api/schedule/blocks",
+                        new CreateOrUpdateBlockRequest(
+                            "Evening Review",
+                            blockStartUtc,
+                            blockEndUtc,
+                            HabitId: habit.Id
+                        )
+                    )
+                ).Content.ReadFromJsonAsync<ScheduledBlockDto>()
+            )!;
+            var confirmResp = await ownerApi.PostAsJsonAsync(
+                "/api/schedule/confirm",
+                new ConfirmScheduleBlocksRequest(BlockIds: [block.Id], SyncToGoogleCalendar: true)
+            );
+            confirmResp.EnsureSuccessStatusCode();
+
+            await page.GotoAsync($"{baseUrl}/schedule");
+            await Expect(page.Locator("body")).ToContainTextAsync("Deleted Google Event");
+            await Expect(page.GetByTestId($"schedule-block-{block.Id}"))
+                .ToContainTextAsync("Synced");
+
+            // Simulate expired token + deleted Google event on Google's side
+            lock (stubLock)
+            {
+                failTokenRefresh = true;
+                includeDeletedEvent = false;
+            }
+
+            await page.RunAndWaitForResponseAsync(
+                async () => await page.GetByTestId("sync-calendars-btn").ClickAsync(),
+                r => r.Url.Contains("/api/calendar/sync") && r.Status == 200
+            );
+
+            var snackbar = page.Locator(".mat-mdc-snack-bar-container");
+            await Expect(snackbar).ToContainTextAsync("invalid_grant");
+            await Expect(page.Locator("body")).ToContainTextAsync("Deleted Google Event");
+
+            await snackbar.Locator("button", new() { HasText = "Settings" }).ClickAsync();
+            await Expect(page).ToHaveURLAsync(new Regex(".*/settings\\?tab=calendar.*"));
+
+            await Expect(page.GetByTestId("google-connection-status-badge"))
+                .ToContainTextAsync("Needs attention");
+            await Expect(page.GetByTestId("google-sync-error")).ToContainTextAsync("invalid_grant");
+            await Expect(page.GetByTestId("reconnect-google-calendar-btn")).ToBeVisibleAsync();
+
+            await page.WaitForTimeoutAsync(150);
+            await CaptureVisualQaAsync("cal-settings-error-1440-light", targetPage: page);
+
+            async Task AssertSettingsGeometryAsync(string stage)
+            {
+                var geom = await page.EvaluateAsync<JsonElement>(
+                    @"() => {
+                        const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+                        const iconBtns = Array.from(document.querySelectorAll('app-calendar-settings-panel button.mat-mdc-icon-button'))
+                            .filter(el => el.offsetParent !== null)
+                            .map(el => {
+                                const r = el.getBoundingClientRect();
+                                return { aria: el.getAttribute('aria-label'), w: r.width, h: r.height, diff: Math.abs(r.width - r.height) };
+                            });
+                        const reconnect = document.querySelector('[data-testid=""reconnect-google-calendar-btn""]');
+                        const rect = reconnect ? reconnect.getBoundingClientRect() : null;
+                        return {
+                            overflow,
+                            ovalBtns: iconBtns.filter(b => b.diff > 1.5),
+                            reconnectVisible: !!rect && rect.width > 0 && rect.height > 0,
+                        };
+                    }"
+                );
+                Assert.IsFalse(
+                    geom.GetProperty("overflow").GetBoolean(),
+                    $"Overflowed horizontally at {stage}."
+                );
+                Assert.AreEqual(
+                    0,
+                    geom.GetProperty("ovalBtns").GetArrayLength(),
+                    $"Non-square icon buttons at {stage}: {geom.GetProperty("ovalBtns")}"
+                );
+                Assert.IsTrue(
+                    geom.GetProperty("reconnectVisible").GetBoolean(),
+                    $"Reconnect button missing/collapsed at {stage}."
+                );
+            }
+
+            await AssertSettingsGeometryAsync("1440-light");
+
+            // Dark theme + 360px mobile QA
+            await page.Locator("button[aria-label*='Theme:']").First.ClickAsync();
+            await page.Locator("button[role='menuitem']", new() { HasText = "Dark" }).ClickAsync();
+            await page.WaitForTimeoutAsync(150);
+            await CaptureVisualQaAsync("cal-settings-error-1440-dark", targetPage: page);
+            await AssertSettingsGeometryAsync("1440-dark");
+
+            await page.SetViewportSizeAsync(360, 800);
+            await page.WaitForTimeoutAsync(200);
+            await CaptureVisualQaAsync("cal-settings-error-360-dark", targetPage: page);
+            await AssertSettingsGeometryAsync("360-dark");
+
+            await page.Locator("button[aria-label*='Theme:']").First.ClickAsync();
+            await page.Locator("button[role='menuitem']", new() { HasText = "Light" }).ClickAsync();
+            await page.WaitForTimeoutAsync(150);
+            await CaptureVisualQaAsync("cal-settings-error-360-light", targetPage: page);
+            await AssertSettingsGeometryAsync("360-light");
+
+            await page.SetViewportSizeAsync(1440, 900);
+
+            // Restore stub token exchange and intercept browser redirect to Google OAuth
+            lock (stubLock)
+            {
+                failTokenRefresh = false;
+            }
+
+            await page.RouteAsync(
+                "https://accounts.google.com/o/oauth2/v2/auth**",
+                async route =>
+                {
+                    var query = new Uri(route.Request.Url).Query.TrimStart('?').Split('&');
+                    string ReadParam(string name) =>
+                        Uri.UnescapeDataString(
+                            query
+                                .FirstOrDefault(p =>
+                                    p.StartsWith($"{name}=", StringComparison.Ordinal)
+                                )
+                                ?.Substring(name.Length + 1)
+                                ?? string.Empty
+                        );
+
+                    var redirectUri = ReadParam("redirect_uri");
+                    var oauthState = ReadParam("state");
+                    var callbackUrl =
+                        $"{redirectUri}?state={Uri.EscapeDataString(oauthState)}&code=reconnected-code";
+
+                    await route.FulfillAsync(
+                        new RouteFulfillOptions
+                        {
+                            Status = 200,
+                            ContentType = "text/html",
+                            Body =
+                                $"<html><body><script>window.location.replace({JsonSerializer.Serialize(callbackUrl)});</script></body></html>",
+                        }
+                    );
+                }
+            );
+
+            await page.GetByTestId("reconnect-google-calendar-btn").ClickAsync();
+            await Expect(page)
+                .ToHaveURLAsync(
+                    new Regex(".*/settings\\?tab=calendar&connected=true.*"),
+                    new() { Timeout = 15000 }
+                );
+
+            await Expect(page.GetByTestId("google-connection-status-badge"))
+                .ToContainTextAsync("Connected");
+            await Expect(page.GetByTestId("google-sync-error")).ToHaveCountAsync(0);
+
+            // Verify Schedule no longer shows the deleted Google event and preserved Synced block
+            await page.GotoAsync($"{baseUrl}/schedule");
+            await Expect(page.Locator("body")).Not.ToContainTextAsync("Deleted Google Event");
+            await Expect(page.GetByTestId($"schedule-block-{block.Id}"))
+                .ToContainTextAsync("Synced");
+        }
+        finally
+        {
+            try
+            {
+                await page.UnrouteAllAsync();
+            }
+            catch
+            {
+                // Best-effort cleanup
+            }
+            await stubCts.CancelAsync();
+            googleListener.Stop();
+            try
+            {
+                await stubTask;
+            }
+            catch
+            {
+                // Expected on listener shutdown
+            }
+        }
+    }
+
     private static async Task ServeGoogleStubLoopAsync(
         TcpListener listener,
         Func<string, string, string, (int StatusCode, string JsonBody)> handleRequest,
@@ -1678,6 +2139,7 @@ public sealed class CoachScheduleE2ETests : E2ETestBase
                         {
                             200 => "OK",
                             204 => "No Content",
+                            400 => "Bad Request",
                             404 => "Not Found",
                             _ => "OK",
                         };

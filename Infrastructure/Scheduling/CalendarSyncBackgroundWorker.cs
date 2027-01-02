@@ -45,7 +45,7 @@ public sealed class CalendarSyncBackgroundWorker(
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Calendar background sync pass failed.");
+                logger.LogError(ex, "Calendar background sync pass failed.");
             }
 
             try
@@ -82,7 +82,7 @@ public sealed class CalendarSyncBackgroundWorker(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogWarning(ex, "Background calendar sync failed for user {UserId}.", userId);
+                logger.LogError(ex, "Background calendar sync failed for user {UserId}.", userId);
             }
         }
     }
