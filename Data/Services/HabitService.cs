@@ -141,9 +141,18 @@ public sealed class HabitService(
             cancellationToken: cancellationToken
         );
         await ValidateUpsertAsync(userId, null, request, cancellationToken);
+        var (targetCalendarId, targetCalendarName) =
+            await calendarEventSyncer.ValidateAndResolveTargetCalendarAsync(
+                userId,
+                request.TargetCalendarId,
+                allowExplicitDefaultCoachCalendar: request.GoalId.HasValue,
+                cancellationToken: cancellationToken
+            );
 
         var entity = new Habit { Id = Guid.NewGuid(), UserId = userId };
         ApplyRequest(entity, request, defaultStartDate: today);
+        entity.TargetCalendarId = targetCalendarId;
+        entity.TargetCalendarName = targetCalendarName;
         entity.SharingMode = request.SharingMode ?? HabitSharingMode.Independent;
 
         dbContext.Habits.Add(entity);
@@ -193,11 +202,27 @@ public sealed class HabitService(
         var previousReminderMinutes = entity.CalendarReminderMinutes;
         var previousGoalId = entity.GoalId;
         var previousRoutineStackId = entity.RoutineStackId;
+        var previousTargetCalendarId = entity.TargetCalendarId;
+        var targetCalendarChanged = false;
 
         if (isOwner)
         {
             await ValidateUpsertAsync(userId, habitId, request, cancellationToken);
+            var (resolvedCalId, resolvedCalName) =
+                await calendarEventSyncer.ValidateAndResolveTargetCalendarAsync(
+                    userId,
+                    request.TargetCalendarId,
+                    allowExplicitDefaultCoachCalendar: request.GoalId.HasValue,
+                    cancellationToken: cancellationToken
+                );
             ApplyRequest(entity, request, defaultStartDate: entity.StartDate);
+            entity.TargetCalendarId = resolvedCalId;
+            entity.TargetCalendarName = resolvedCalName;
+            targetCalendarChanged = !string.Equals(
+                previousTargetCalendarId,
+                entity.TargetCalendarId,
+                StringComparison.Ordinal
+            );
             if (request.SharingMode.HasValue)
             {
                 entity.SharingMode = request.SharingMode.Value;
@@ -206,7 +231,26 @@ public sealed class HabitService(
         else
         {
             ValidateSharedFields(request);
+            var collabShare = entity.Shares.First(s =>
+                s.UserId == userId
+                && s.Status == ShareStatus.Accepted
+                && s.Role == ShareRole.Collaborator
+            );
+            var (resolvedCalId, resolvedCalName) =
+                await calendarEventSyncer.ValidateAndResolveTargetCalendarAsync(
+                    userId,
+                    request.TargetCalendarId,
+                    allowExplicitDefaultCoachCalendar: entity.GoalId.HasValue,
+                    cancellationToken: cancellationToken
+                );
+            targetCalendarChanged = !string.Equals(
+                collabShare.TargetCalendarId,
+                resolvedCalId,
+                StringComparison.Ordinal
+            );
             ApplySharedFields(entity, request, defaultStartDate: entity.StartDate);
+            collabShare.TargetCalendarId = resolvedCalId;
+            collabShare.TargetCalendarName = resolvedCalName;
         }
 
         var routineChanged = isOwner && previousRoutineStackId != entity.RoutineStackId;
@@ -228,7 +272,7 @@ public sealed class HabitService(
         );
 
         var blocksToSync = new List<ScheduledBlock>(renamedBlocks);
-        if (isOwner && (reminderChanged || routineChanged || goalChanged))
+        if (isOwner && (reminderChanged || routineChanged || goalChanged || targetCalendarChanged))
         {
             var routineIdsToSync = new HashSet<Guid>();
             if (entity.RoutineStackId.HasValue)
@@ -248,7 +292,10 @@ public sealed class HabitService(
                     && b.Status != ScheduledBlockStatus.Completed
                     && b.Status != ScheduledBlockStatus.Skipped
                     && (
-                        ((reminderChanged || goalChanged) && b.HabitId == entity.Id)
+                        (
+                            (reminderChanged || goalChanged || targetCalendarChanged)
+                            && b.HabitId == entity.Id
+                        )
                         || (
                             b.RoutineStackId != null
                             && routineIdsToSync.Contains(b.RoutineStackId.Value)
@@ -267,12 +314,36 @@ public sealed class HabitService(
             }
         }
 
+        List<ScheduledBlock> collaboratorBlocksToSync = [];
+        if (!isOwner && targetCalendarChanged)
+        {
+            collaboratorBlocksToSync = await dbContext
+                .ScheduledBlocks.Where(b =>
+                    b.UserId == userId
+                    && b.HabitId == entity.Id
+                    && b.ExternalGoogleEventId != null
+                    && b.ExternalGoogleEventId != ""
+                    && b.Status != ScheduledBlockStatus.Completed
+                    && b.Status != ScheduledBlockStatus.Skipped
+                )
+                .ToListAsync(cancellationToken);
+        }
+
         // Save first so BlockCalendarReminderLoader (AsNoTracking) observes the updated Habit settings.
         await dbContext.SaveChangesAsync(cancellationToken);
 
         if (isOwner && blocksToSync.Count > 0)
         {
             await calendarEventSyncer.SyncBlocksAsync(userId, blocksToSync, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        else if (!isOwner && collaboratorBlocksToSync.Count > 0)
+        {
+            await calendarEventSyncer.SyncBlocksAsync(
+                userId,
+                collaboratorBlocksToSync,
+                cancellationToken
+            );
             await dbContext.SaveChangesAsync(cancellationToken);
         }
 
@@ -284,14 +355,16 @@ public sealed class HabitService(
             cancellationToken
         );
 
-        if (renamedBlocks.Count > 0 || reminderChanged)
+        if (renamedBlocks.Count > 0 || reminderChanged || goalChanged || targetCalendarChanged)
         {
             await realtimeNotifier.NotifyUsersAsync(
                 recipients,
                 CoachRealtimeEvents.ScheduleUpdated,
                 new
                 {
-                    Reason = renamedBlocks.Count > 0 ? "HabitRenamed" : "HabitReminderUpdated",
+                    Reason = targetCalendarChanged ? "HabitTargetCalendarUpdated"
+                    : renamedBlocks.Count > 0 ? "HabitRenamed"
+                    : "HabitReminderUpdated",
                     HabitId = entity.Id,
                 },
                 cancellationToken
@@ -1743,6 +1816,18 @@ public sealed class HabitService(
                         .ToList();
                 }
 
+                var userShare = h.Shares.FirstOrDefault(s =>
+                    s.UserId == userId && s.Status == ShareStatus.Accepted
+                );
+                var targetCalendarId =
+                    isOwner ? h.TargetCalendarId
+                    : accessRole == ShareAccessRole.Collaborator ? userShare?.TargetCalendarId
+                    : null;
+                var targetCalendarName =
+                    isOwner ? h.TargetCalendarName
+                    : accessRole == ShareAccessRole.Collaborator ? userShare?.TargetCalendarName
+                    : null;
+
                 return CoachServiceHelpers.MapHabitDto(
                     h,
                     selectedLogs,
@@ -1752,7 +1837,9 @@ public sealed class HabitService(
                     h.User?.Username,
                     visibleMembers,
                     participantStatuses,
-                    hideGoalLink
+                    hideGoalLink,
+                    targetCalendarId,
+                    targetCalendarName
                 );
             })
             .ToList();

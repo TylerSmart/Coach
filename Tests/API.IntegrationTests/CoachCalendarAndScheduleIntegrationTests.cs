@@ -3314,6 +3314,312 @@ public sealed class CoachCalendarAndScheduleIntegrationTests
         Assert.IsNotNull(ownerAuth);
     }
 
+    [TestMethod]
+    public async Task CustomHabitTargetCalendar_StandaloneOverrideMigrationAndSharedPrivacy()
+    {
+        await RegisterAndAuthorizeAsync(_client, "habitcal_owner@example.com", "habitcalowner");
+        using var collabClient = _factory.CreateClient();
+        var collabAuth = await RegisterAndAuthorizeAsync(
+            collabClient,
+            "habitcal_collab@example.com",
+            "habitcalcollab"
+        );
+
+        var sharedCal = new GoogleCalendarListItemDto(
+            "shared-habit-cal@group.calendar.google.com",
+            "Shared Accountability",
+            "#7ae7bf",
+            IsPrimary: false,
+            IsCoachCalendar: false,
+            AccessRole: "writer"
+        );
+        var goalCal = new GoogleCalendarListItemDto(
+            "goal-custom-cal@group.calendar.google.com",
+            "Fitness Goal Cal",
+            "#a4bdfc",
+            IsPrimary: false,
+            IsCoachCalendar: false,
+            AccessRole: "owner"
+        );
+        var readOnlyCal = new GoogleCalendarListItemDto(
+            "readonly-cal@group.calendar.google.com",
+            "Read Only",
+            "#9fe1e7",
+            IsPrimary: false,
+            IsCoachCalendar: false,
+            AccessRole: "reader"
+        );
+
+        _factory.FakeGoogleClient.Calendars =
+        [
+            new("primary", "Personal", "#4285f4", true, false, "owner"),
+            new("coach-sub-cal-123", "Coach", "#33b679", false, true, "owner"),
+            sharedCal,
+            goalCal,
+            readOnlyCal,
+        ];
+
+        async Task ConnectGoogleAsync(HttpClient http)
+        {
+            var start = await http.PostAsJsonAsync("/api/calendar/google/start", new { });
+            var startDto = (await start.Content.ReadFromJsonAsync<GoogleOAuthStartResponse>())!;
+            var query = new Uri(startDto.AuthorizationUrl!).Query;
+            var state = Uri.UnescapeDataString(
+                query.TrimStart('?').Split('&').First(p => p.StartsWith("state="))[
+                    "state=".Length..
+                ]
+            );
+            using var noRedirectClient = _factory.CreateClient(
+                new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+                {
+                    AllowAutoRedirect = false,
+                }
+            );
+            var cb = await noRedirectClient.GetAsync(
+                $"/api/calendar/google/callback?state={Uri.EscapeDataString(state)}&code=hab-cal-code"
+            );
+            Assert.AreEqual(HttpStatusCode.Redirect, cb.StatusCode);
+        }
+
+        await ConnectGoogleAsync(_client);
+        await ConnectGoogleAsync(collabClient);
+
+        // Reject primary & reader calendars on standalone habit create
+        foreach (var badId in new[] { "primary", "user@gmail.com", readOnlyCal.Id })
+        {
+            var badResp = await _client.PostAsJsonAsync(
+                "/api/habits",
+                new UpsertHabitRequest("Bad Target Habit", TargetCalendarId: badId)
+            );
+            Assert.AreEqual(HttpStatusCode.BadRequest, badResp.StatusCode);
+        }
+
+        // 1. Standalone habit assigned to existing shared writable calendar
+        var standaloneHabit = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/habits",
+                    new UpsertHabitRequest(
+                        "Evening Walk",
+                        EstimatedMinutes: 30,
+                        TargetCalendarId: sharedCal.Id
+                    )
+                )
+            ).Content.ReadFromJsonAsync<HabitDto>()
+        )!;
+        Assert.AreEqual(sharedCal.Id, standaloneHabit.TargetCalendarId);
+        Assert.AreEqual(sharedCal.Summary, standaloneHabit.TargetCalendarName);
+
+        var startUtc = DateTimeOffset.UtcNow.Date.AddHours(17);
+        var block = await CreateBlockAsync(
+            _client,
+            "Evening Walk",
+            startUtc,
+            startUtc.AddMinutes(30),
+            standaloneHabit.Id
+        );
+        Assert.AreEqual(sharedCal.Summary, block.TargetCalendarName);
+
+        var confirmResp = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest(BlockIds: [block.Id], SyncToGoogleCalendar: true)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, confirmResp.StatusCode);
+        var confirmedBlock = (
+            await confirmResp.Content.ReadFromJsonAsync<DayScheduleDto>()
+        )!.Blocks.First(b => b.Id == block.Id);
+        Assert.AreEqual(sharedCal.Id, confirmedBlock.ExternalGoogleCalendarId);
+        Assert.AreEqual(sharedCal.Summary, confirmedBlock.TargetCalendarName);
+
+        // Two-way sync moves standalone habit block on sharedCal
+        var movedStart = startUtc.AddHours(1);
+        _factory.FakeGoogleClient.EventsByCalendarId[sharedCal.Id] =
+        [
+            new GoogleExternalEventItem(
+                confirmedBlock.ExternalGoogleEventId!,
+                sharedCal.Id,
+                "Evening Walk",
+                movedStart,
+                movedStart.AddMinutes(30),
+                false,
+                ExternalEventBusyState.Busy
+            ),
+        ];
+        var syncResp = await _client.PostAsync("/api/calendar/sync", null);
+        Assert.AreEqual(HttpStatusCode.OK, syncResp.StatusCode);
+        var syncResult = (await syncResp.Content.ReadFromJsonAsync<CalendarSyncResultDto>())!;
+        Assert.AreEqual(1, syncResult.BlocksUpdatedFromGoogle);
+
+        // 2. Create custom calendar & switch standalone habit to it -> migrates block
+        var createdCal = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/calendar/google/calendars",
+                    new CreateCustomGoogleCalendarRequest(
+                        "Coach — Walking Buddy",
+                        ShareWithEmail: "buddy@example.com"
+                    )
+                )
+            ).Content.ReadFromJsonAsync<CreatedGoogleCalendarDto>()
+        )!;
+        var oldEventId = confirmedBlock.ExternalGoogleEventId!;
+        var updateHabitResp = await _client.PutAsJsonAsync(
+            $"/api/habits/{standaloneHabit.Id}",
+            new UpsertHabitRequest(
+                "Evening Walk",
+                EstimatedMinutes: 30,
+                TargetCalendarId: createdCal.Calendar.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateHabitResp.StatusCode);
+
+        var schedAfterSwitch = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={confirmedBlock.LocalDate:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        var migratedBlock = schedAfterSwitch.Blocks.First(b => b.Id == block.Id);
+        Assert.AreEqual(createdCal.Calendar.Id, migratedBlock.ExternalGoogleCalendarId);
+        Assert.AreNotEqual(oldEventId, migratedBlock.ExternalGoogleEventId);
+        Assert.IsTrue(
+            _factory.FakeGoogleClient.DeletedEvents.Any(d =>
+                d.CalendarId == sharedCal.Id && d.EventId == oldEventId
+            )
+        );
+
+        // Reset standalone habit back to default Coach (TargetCalendarId: null)
+        var resetResp = await _client.PutAsJsonAsync(
+            $"/api/habits/{standaloneHabit.Id}",
+            new UpsertHabitRequest("Evening Walk", EstimatedMinutes: 30, TargetCalendarId: null)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, resetResp.StatusCode);
+        var schedAfterReset = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={confirmedBlock.LocalDate:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.AreEqual(
+            "coach-sub-cal-123",
+            schedAfterReset.Blocks.First(b => b.Id == block.Id).ExternalGoogleCalendarId
+        );
+
+        // 3. Goal-linked habit can override Goal's custom calendar back to default Coach, and null re-inherits Goal
+        var customGoal = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/goals",
+                    new UpsertGoalRequest("Stay Fit", TargetCalendarId: goalCal.Id)
+                )
+            ).Content.ReadFromJsonAsync<GoalDto>()
+        )!;
+        var overrideHabit = (
+            await (
+                await _client.PostAsJsonAsync(
+                    "/api/habits",
+                    new UpsertHabitRequest(
+                        "Morning Mobility",
+                        GoalId: customGoal.Id,
+                        EstimatedMinutes: 20,
+                        TargetCalendarId: "coach-sub-cal-123"
+                    )
+                )
+            ).Content.ReadFromJsonAsync<HabitDto>()
+        )!;
+        Assert.AreEqual("coach-sub-cal-123", overrideHabit.TargetCalendarId);
+
+        var overrideBlock = await CreateBlockAsync(
+            _client,
+            "Morning Mobility",
+            startUtc.AddHours(3),
+            startUtc.AddHours(3).AddMinutes(20),
+            overrideHabit.Id
+        );
+        var overrideConfirm = await _client.PostAsJsonAsync(
+            "/api/schedule/confirm",
+            new ConfirmScheduleBlocksRequest(
+                BlockIds: [overrideBlock.Id],
+                SyncToGoogleCalendar: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, overrideConfirm.StatusCode);
+        var syncedOverride = (
+            await overrideConfirm.Content.ReadFromJsonAsync<DayScheduleDto>()
+        )!.Blocks.First(b => b.Id == overrideBlock.Id);
+        Assert.AreEqual("coach-sub-cal-123", syncedOverride.ExternalGoogleCalendarId);
+        Assert.IsNull(syncedOverride.TargetCalendarName);
+
+        // Clear habit override (null) -> re-inherits goalCal
+        await _client.PutAsJsonAsync(
+            $"/api/habits/{overrideHabit.Id}",
+            new UpsertHabitRequest(
+                "Morning Mobility",
+                GoalId: customGoal.Id,
+                EstimatedMinutes: 20,
+                TargetCalendarId: null
+            )
+        );
+        var schedAfterReinherit = (
+            await _client.GetFromJsonAsync<DayScheduleDto>(
+                $"/api/schedule?startDate={syncedOverride.LocalDate:yyyy-MM-dd}&days=1"
+            )
+        )!;
+        Assert.AreEqual(
+            goalCal.Id,
+            schedAfterReinherit.Blocks.First(b => b.Id == overrideBlock.Id).ExternalGoogleCalendarId
+        );
+
+        // 4. Shared habit privacy: owner and collaborator have independent custom calendars
+        var invite = (
+            await (
+                await _client.PostAsJsonAsync(
+                    $"/api/sharing/habits/{standaloneHabit.Id}/invite",
+                    new InviteShareMemberRequest(collabAuth.Username, ShareRole.Collaborator)
+                )
+            ).Content.ReadFromJsonAsync<SharedMemberDto>()
+        )!;
+        Assert.AreEqual(
+            HttpStatusCode.NoContent,
+            (
+                await collabClient.PostAsJsonAsync(
+                    $"/api/sharing/invitations/{invite.ShareId}/respond",
+                    new RespondToShareInvitationRequest(SharedItemType.Habit, true)
+                )
+            ).StatusCode
+        );
+
+        await _client.PutAsJsonAsync(
+            $"/api/habits/{standaloneHabit.Id}",
+            new UpsertHabitRequest(
+                "Evening Walk",
+                EstimatedMinutes: 30,
+                TargetCalendarId: createdCal.Calendar.Id
+            )
+        );
+        var collabBefore = (
+            await collabClient.GetFromJsonAsync<HabitDto>($"/api/habits/{standaloneHabit.Id}")
+        )!;
+        Assert.IsNull(collabBefore.TargetCalendarId);
+
+        var collabUpdate = await collabClient.PutAsJsonAsync(
+            $"/api/habits/{standaloneHabit.Id}",
+            new UpsertHabitRequest(
+                "Evening Walk",
+                EstimatedMinutes: 30,
+                TargetCalendarId: sharedCal.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, collabUpdate.StatusCode);
+
+        var collabAfter = (
+            await collabClient.GetFromJsonAsync<HabitDto>($"/api/habits/{standaloneHabit.Id}")
+        )!;
+        var ownerAfter = (
+            await _client.GetFromJsonAsync<HabitDto>($"/api/habits/{standaloneHabit.Id}")
+        )!;
+        Assert.AreEqual(sharedCal.Id, collabAfter.TargetCalendarId);
+        Assert.AreEqual(createdCal.Calendar.Id, ownerAfter.TargetCalendarId);
+    }
+
     private static async Task<ScheduledBlockDto> CreateBlockAsync(
         HttpClient client,
         string title,

@@ -86,6 +86,88 @@ internal static class BlockCalendarReminderLoader
             : collabShare.TargetCalendarName;
     }
 
+    public static string? ResolveHabitOwnTargetCalendarId(Habit? habit, Guid userId)
+    {
+        if (habit is null)
+        {
+            return null;
+        }
+
+        if (habit.UserId == userId)
+        {
+            return string.IsNullOrWhiteSpace(habit.TargetCalendarId)
+                ? null
+                : habit.TargetCalendarId.Trim();
+        }
+
+        var collabShare = habit.Shares.FirstOrDefault(s =>
+            s.UserId == userId
+            && s.Status == ShareStatus.Accepted
+            && s.Role == ShareRole.Collaborator
+        );
+        return string.IsNullOrWhiteSpace(collabShare?.TargetCalendarId)
+            ? null
+            : collabShare.TargetCalendarId.Trim();
+    }
+
+    public static string? ResolveHabitOwnTargetCalendarName(Habit? habit, Guid userId)
+    {
+        if (habit is null)
+        {
+            return null;
+        }
+
+        if (habit.UserId == userId)
+        {
+            return string.IsNullOrWhiteSpace(habit.TargetCalendarId)
+                ? null
+                : habit.TargetCalendarName;
+        }
+
+        var collabShare = habit.Shares.FirstOrDefault(s =>
+            s.UserId == userId
+            && s.Status == ShareStatus.Accepted
+            && s.Role == ShareRole.Collaborator
+        );
+        return string.IsNullOrWhiteSpace(collabShare?.TargetCalendarId)
+            ? null
+            : collabShare.TargetCalendarName;
+    }
+
+    public static string? ResolveEffectiveHabitTargetCalendarId(Habit? habit, Guid userId) =>
+        habit is null
+            ? null
+            : ResolveHabitOwnTargetCalendarId(habit, userId)
+                ?? ResolveGoalTargetCalendarId(habit.Goal, userId);
+
+    public static string? ResolveEffectiveHabitTargetCalendarName(
+        Habit? habit,
+        Guid userId,
+        string? defaultCoachCalendarId = null
+    )
+    {
+        if (habit is null)
+        {
+            return null;
+        }
+
+        var ownId = ResolveHabitOwnTargetCalendarId(habit, userId);
+        if (!string.IsNullOrWhiteSpace(ownId))
+        {
+            if (
+                !string.IsNullOrWhiteSpace(defaultCoachCalendarId)
+                && string.Equals(ownId, defaultCoachCalendarId, StringComparison.Ordinal)
+            )
+            {
+                return null;
+            }
+
+            return ResolveHabitOwnTargetCalendarName(habit, userId);
+        }
+
+        return ResolveGoalTargetCalendarName(habit.Goal, userId);
+    }
+
     private static async Task<Dictionary<Guid, BlockGoogleSyncSpec>> ResolveSyncSpecsCoreAsync(
         AppDbContext dbContext,
         Guid userId,
@@ -126,6 +208,7 @@ internal static class BlockCalendarReminderLoader
                 ? new Dictionary<Guid, Habit>()
                 : await dbContext
                     .Habits.AsNoTracking()
+                    .Include(h => h.Shares)
                     .Include(h => h.Goal)
                         .ThenInclude(g => g!.Shares)
                     .Where(h => habitIds.Contains(h.Id))
@@ -146,6 +229,7 @@ internal static class BlockCalendarReminderLoader
         {
             var routineMembers = await dbContext
                 .Habits.AsNoTracking()
+                .Include(h => h.Shares)
                 .Include(h => h.Goal)
                     .ThenInclude(g => g!.Shares)
                 .Where(h =>
@@ -185,7 +269,7 @@ internal static class BlockCalendarReminderLoader
                     isGoalOwner ? habit.Goal?.CalendarReminderMode : null,
                     isGoalOwner ? habit.Goal?.CalendarReminderMinutes : null
                 );
-                requestedCalId = ResolveGoalTargetCalendarId(habit.Goal, userId);
+                requestedCalId = ResolveEffectiveHabitTargetCalendarId(habit, userId);
             }
             else if (
                 block.GoalMilestoneId.HasValue
@@ -221,10 +305,22 @@ internal static class BlockCalendarReminderLoader
                 );
 
                 var distinctTargets = members
-                    .Select(m => ResolveGoalTargetCalendarId(m.Goal, userId))
+                    .Select(m =>
+                    {
+                        var eff = ResolveEffectiveHabitTargetCalendarId(m, userId);
+                        return string.IsNullOrWhiteSpace(eff) ? defaultCalendarId : eff;
+                    })
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
-                if (distinctTargets.Count == 1 && !string.IsNullOrWhiteSpace(distinctTargets[0]))
+                if (
+                    distinctTargets.Count == 1
+                    && !string.IsNullOrWhiteSpace(distinctTargets[0])
+                    && !string.Equals(
+                        distinctTargets[0],
+                        defaultCalendarId,
+                        StringComparison.Ordinal
+                    )
+                )
                 {
                     requestedCalId = distinctTargets[0];
                 }

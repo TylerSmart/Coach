@@ -43,9 +43,9 @@
   - `Missed` or `Slipped` resets the raw streak and immediately activates the **"Never Miss Twice"** recovery state on the next scheduled day.
   - `QuitAvoid` habits support an optional daily cap (`MaxAllowedValue`) alongside strict zero-tolerance (`null`). They default to **active evening confirmation**; per-habit `AutoCleanMode = true` counts days as clean passively unless a slip is logged.
   - **Progressive Ramp-Up:** Target increases or slump easing suggestions must emit a pending `CoachProposal` and **never** silently mutate a habit's target without user confirmation.
-- **Dedicated `"Coach"` & Per-Goal Custom Google Calendar Isolation:**
+- **Dedicated `"Coach"` & Per-Goal / Per-Habit Custom Google Calendar Isolation:**
   - Coach **never** creates, updates, or deletes events on a user's primary calendar (`IsPrimary` / `"primary"` / account email) or read-only calendars.
-  - Outbound writes default to the dedicated secondary Google Calendar (`CoachCalendarId`). Goal owners and accepted collaborators may independently route a specific goal's milestones, linked habits, and single-goal routine stacks to an existing writable secondary Google Calendar or a newly created/shared secondary Google Calendar (stored per user on `Goal` and `GoalShare`, never leaking across accounts).
+  - Outbound writes default to the dedicated secondary Google Calendar (`CoachCalendarId`). Goal and habit owners and accepted collaborators may independently route specific goals or individual/standalone habits to an existing writable secondary Google Calendar or a newly created/shared secondary Google Calendar (stored per user on `Goal`/`GoalShare` and `Habit`/`HabitShare`, never leaking across accounts).
   - Private `.ics` subscription URLs must pass SSRF validation (blocking loopback, link-local, RFC 1918 private networks by default, and non-HTTP/HTTPS schemes).
   - Scheduling uses a **Propose & Confirm** workflow—auto-generated plans stay `Proposed` inside Coach until the user explicitly confirms and syncs them to Google Calendar.
 - **Optional Local LLM, Concurrency & Zero-Silent-Mutation Invariants:**

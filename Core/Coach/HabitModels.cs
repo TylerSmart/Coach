@@ -105,7 +105,9 @@ public sealed record HabitDto(
     int? RecurrenceMonthOfYear = null,
     RecurrenceMonthlyPattern? RecurrenceMonthlyPattern = null,
     RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
-    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null,
+    string? TargetCalendarId = null,
+    string? TargetCalendarName = null
 );
 
 public sealed record UpsertHabitRequest(
@@ -153,7 +155,8 @@ public sealed record UpsertHabitRequest(
     [Range(1, 12)] int? RecurrenceMonthOfYear = null,
     RecurrenceMonthlyPattern? RecurrenceMonthlyPattern = null,
     RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
-    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null,
+    [MaxLength(512)] string? TargetCalendarId = null
 );
 
 public sealed record RecordHabitLogRequest(

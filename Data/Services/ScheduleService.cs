@@ -1765,6 +1765,8 @@ public sealed class ScheduleService(
         var blocks = await dbContext
             .ScheduledBlocks.AsNoTracking()
             .Include(b => b.Habit)
+                .ThenInclude(h => h!.Shares)
+            .Include(b => b.Habit)
                 .ThenInclude(h => h!.Goal)
                     .ThenInclude(g => g!.Shares)
             .Include(b => b.RoutineStack)
@@ -2385,6 +2387,8 @@ public sealed class ScheduleService(
 
         var blocks = await dbContext
             .ScheduledBlocks.AsNoTracking()
+            .Include(b => b.Habit)
+                .ThenInclude(h => h!.Shares)
             .Include(b => b.Habit)
                 .ThenInclude(h => h!.Goal)
                     .ThenInclude(g => g!.Shares)
@@ -3151,6 +3155,8 @@ public sealed class ScheduleService(
         var entity = await dbContext
             .ScheduledBlocks.AsNoTracking()
             .Include(b => b.Habit)
+                .ThenInclude(h => h!.Shares)
+            .Include(b => b.Habit)
                 .ThenInclude(h => h!.Goal)
                     .ThenInclude(g => g!.Shares)
             .Include(b => b.RoutineStack)
@@ -3520,6 +3526,7 @@ public sealed class ScheduleService(
         {
             var routineHabits = await dbContext
                 .Habits.AsNoTracking()
+                .Include(h => h.Shares)
                 .Include(h => h.Goal)
                     .ThenInclude(g => g!.Shares)
                 .Where(h =>
@@ -3532,24 +3539,35 @@ public sealed class ScheduleService(
 
             foreach (var group in routineHabits.GroupBy(h => h.RoutineStackId!.Value))
             {
+                var defaultCoachCalId = conn?.CoachCalendarId ?? string.Empty;
                 var distinctIds = group
                     .Select(h =>
-                        BlockCalendarReminderLoader.ResolveGoalTargetCalendarId(h.Goal, userId)
-                    )
+                    {
+                        var eff = BlockCalendarReminderLoader.ResolveEffectiveHabitTargetCalendarId(
+                            h,
+                            userId
+                        );
+                        return string.IsNullOrWhiteSpace(eff) ? defaultCoachCalId : eff;
+                    })
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
-                if (distinctIds.Count == 1 && !string.IsNullOrWhiteSpace(distinctIds[0]))
+                if (
+                    distinctIds.Count == 1
+                    && !string.IsNullOrWhiteSpace(distinctIds[0])
+                    && !string.Equals(distinctIds[0], defaultCoachCalId, StringComparison.Ordinal)
+                )
                 {
                     var name = group
                         .Select(h =>
-                            BlockCalendarReminderLoader.ResolveGoalTargetCalendarName(
-                                h.Goal,
-                                userId
+                            BlockCalendarReminderLoader.ResolveEffectiveHabitTargetCalendarName(
+                                h,
+                                userId,
+                                conn?.CoachCalendarId
                             )
                         )
                         .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
                     routineTargetNames[group.Key] =
-                        name ?? calendarNames.GetValueOrDefault(distinctIds[0]!);
+                        name ?? calendarNames.GetValueOrDefault(distinctIds[0]);
                 }
             }
         }
@@ -3575,18 +3593,28 @@ public sealed class ScheduleService(
                     {
                         targetName =
                             calendarNames.GetValueOrDefault(b.ExternalGoogleCalendarId)
-                            ?? BlockCalendarReminderLoader.ResolveGoalTargetCalendarName(
-                                b.Habit?.Goal ?? b.GoalMilestone?.Goal,
-                                userId
+                            ?? (
+                                b.Habit is not null
+                                    ? BlockCalendarReminderLoader.ResolveEffectiveHabitTargetCalendarName(
+                                        b.Habit,
+                                        userId,
+                                        conn?.CoachCalendarId
+                                    )
+                                    : BlockCalendarReminderLoader.ResolveGoalTargetCalendarName(
+                                        b.GoalMilestone?.Goal,
+                                        userId
+                                    )
                             );
                     }
                 }
-                else if (b.Habit?.Goal is not null)
+                else if (b.Habit is not null)
                 {
-                    targetName = BlockCalendarReminderLoader.ResolveGoalTargetCalendarName(
-                        b.Habit.Goal,
-                        userId
-                    );
+                    targetName =
+                        BlockCalendarReminderLoader.ResolveEffectiveHabitTargetCalendarName(
+                            b.Habit,
+                            userId,
+                            conn?.CoachCalendarId
+                        );
                 }
                 else if (b.GoalMilestone?.Goal is not null)
                 {

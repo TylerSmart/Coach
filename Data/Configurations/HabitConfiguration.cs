@@ -26,6 +26,8 @@ public sealed class HabitConfiguration : IEntityTypeConfiguration<Habit>
         builder.Property(h => h.PreferredWindowEndLocal).HasMaxLength(5);
         builder.Property(h => h.PreferredWindowsJson).HasMaxLength(1000);
         builder.Property(h => h.ConflictCalendarIdsJson).HasMaxLength(4000);
+        builder.Property(h => h.TargetCalendarId).HasMaxLength(512);
+        builder.Property(h => h.TargetCalendarName).HasMaxLength(120);
         builder.Property(h => h.RampStepDelta).HasPrecision(18, 4);
         builder.Property(h => h.RampMaxTarget).HasPrecision(18, 4);
         builder.Property(h => h.SharingMode).HasDefaultValue(HabitSharingMode.Independent);

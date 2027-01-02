@@ -20,6 +20,18 @@ public interface ICoachCalendarEventSyncer
     );
 
     /// <summary>
+    /// Validates and resolves a user's requested custom secondary Google Calendar ID.
+    /// Returns (null, null) when blank, or when equal to the user's default Coach calendar
+    /// unless <paramref name="allowExplicitDefaultCoachCalendar"/> is true (for habit-level overrides).
+    /// </summary>
+    Task<(string? CalendarId, string? CalendarName)> ValidateAndResolveTargetCalendarAsync(
+        Guid userId,
+        string? requestedCalendarId,
+        bool allowExplicitDefaultCoachCalendar,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Pushes updated titles, notes, times, or target-calendar migrations for already-linked scheduled blocks.
     /// </summary>
     Task SyncBlocksAsync(
@@ -45,12 +57,25 @@ public sealed class CoachCalendarEventSyncer(
     ILogger<CoachCalendarEventSyncer> logger
 ) : ICoachCalendarEventSyncer
 {
+    public Task<(string? CalendarId, string? CalendarName)> ValidateAndResolveTargetCalendarAsync(
+        Guid userId,
+        string? requestedCalendarId,
+        CancellationToken cancellationToken = default
+    ) =>
+        ValidateAndResolveTargetCalendarAsync(
+            userId,
+            requestedCalendarId,
+            allowExplicitDefaultCoachCalendar: false,
+            cancellationToken
+        );
+
     public async Task<(
         string? CalendarId,
         string? CalendarName
     )> ValidateAndResolveTargetCalendarAsync(
         Guid userId,
         string? requestedCalendarId,
+        bool allowExplicitDefaultCoachCalendar,
         CancellationToken cancellationToken = default
     )
     {
@@ -100,7 +125,9 @@ public sealed class CoachCalendarEventSyncer(
             && string.Equals(candidateId, conn.CoachCalendarId, StringComparison.Ordinal)
         )
         {
-            return (null, null);
+            return allowExplicitDefaultCoachCalendar
+                ? (conn.CoachCalendarId, conn.CoachCalendarName)
+                : (null, null);
         }
 
         var available = DeserializeCalendars(conn.AvailableCalendarsJson);
@@ -153,7 +180,7 @@ public sealed class CoachCalendarEventSyncer(
 
         if (match.IsCoachCalendar)
         {
-            return (null, null);
+            return allowExplicitDefaultCoachCalendar ? (match.Id, match.Summary) : (null, null);
         }
 
         if (

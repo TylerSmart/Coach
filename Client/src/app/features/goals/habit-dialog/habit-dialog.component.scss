@@ -202,6 +202,45 @@
   gap: 0.55rem;
 }
 
+.target-cal-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.create-calendar-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.2rem;
+  padding: 0.7rem 0.75rem;
+  border-radius: 0.7rem;
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
+}
+
+.share-member-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+
+  .checklist-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.inline-cal-error {
+  margin: 0;
+}
+
+.create-cal-submit-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .calendar-checklist {
   display: flex;
   flex-direction: column;

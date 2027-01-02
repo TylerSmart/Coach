@@ -50,9 +50,11 @@ import {
 import {
   AvailableCalendarSourceDto,
   CALENDAR_REMINDER_PRESETS,
+  CalendarConnectionDto,
   CalendarReminderMode,
   GoalCalendarScopeMode,
   GoalDto,
+  GoogleCalendarListItemDto,
   HabitCadenceType,
   HabitDto,
   HabitKind,
@@ -63,6 +65,7 @@ import {
   RecurrenceMonthlyOrdinal,
   RecurrenceMonthlyPattern,
   RoutineStackDto,
+  SharedMemberDto,
   UpsertHabitRequest,
 } from '../../../core/models/coach.models';
 import { CalendarService } from '../../../core/services/calendar/calendar.service';
@@ -155,6 +158,11 @@ export const HABIT_FIELD_HELP = {
     title: 'Push reminders & archiving',
     body: 'Mute push nudges just for this habit without turning off notifications globally. When editing, Archiving hides it from Today while keeping past Analytics history.',
   },
+  targetCalendar: {
+    title: 'Google Calendar destination',
+    body: 'Choose which secondary Google Calendar receives confirmed schedule blocks for this habit. Leave on Inherit when linked to a goal, or pick/create a custom or shared Google Calendar for standalone or shared habits. Your choice stays private to your Google account.',
+    example: 'Shared With Partner · Coach — Evening Walk',
+  },
   calendars: {
     title: 'Calendar conflict scoping',
     body: 'Leave on Inherit to follow the linked goal (or your default calendars for standalone habits), or override this habit to add extra calendars (like a partner calendar) or check a custom calendar subset.',
@@ -180,6 +188,7 @@ export interface HabitDialogData {
   defaultGoalId?: string | null;
   defaultLifeAreaId?: string | null;
   calendarSources?: AvailableCalendarSourceDto[];
+  calendarStatus?: CalendarConnectionDto | null;
 }
 
 @Component({
@@ -236,6 +245,15 @@ export class HabitDialogComponent implements OnInit {
   protected readonly calendarSources = signal<AvailableCalendarSourceDto[]>(
     this.data.calendarSources ?? [],
   );
+  protected readonly calendarStatus = signal<CalendarConnectionDto | null>(
+    this.data.calendarStatus ?? null,
+  );
+  protected readonly writableCalendars = signal<GoogleCalendarListItemDto[]>([]);
+  protected readonly isRefreshingCalendars = signal<boolean>(false);
+  protected readonly showCreateCalendarPanel = signal<boolean>(false);
+  protected readonly isCreatingCalendar = signal<boolean>(false);
+  protected readonly createCalendarError = signal<string | null>(null);
+  protected readonly calendarShareWarning = signal<string | null>(null);
 
   protected readonly form = this.fb.nonNullable.group({
     title: [this.data.habit?.title ?? '', [Validators.required, Validators.maxLength(200)]],
@@ -329,7 +347,54 @@ export class HabitDialogComponent implements OnInit {
       this.data.habit?.calendarReminderMode ?? ('Inherit' as 'Inherit' | CalendarReminderMode),
     ],
     calendarReminderMinutes: [this.data.habit?.calendarReminderMinutes ?? (null as number | null)],
+    targetCalendarId: [this.data.habit?.targetCalendarId ?? (null as string | null)],
     sharingMode: [this.data.habit?.sharingMode ?? ('Independent' as HabitSharingMode)],
+  });
+
+  protected readonly createCalendarForm = this.fb.nonNullable.group({
+    summary: ['', [Validators.required, Validators.maxLength(120)]],
+    shareWithEmail: ['', [Validators.maxLength(256)]],
+    shareRole: ['writer' as 'writer' | 'reader'],
+    includeInGoalOnlyConflicts: [true],
+  });
+
+  protected readonly isGoogleConnected = computed(() =>
+    Boolean(this.calendarStatus()?.isConnected),
+  );
+  protected readonly defaultCoachCalendarName = computed(
+    () => this.calendarStatus()?.coachCalendarName || 'Coach',
+  );
+  protected readonly defaultCoachCalendarId = computed(
+    () => this.calendarStatus()?.coachCalendarId || null,
+  );
+  protected readonly sharedMemberSuggestions = computed<SharedMemberDto[]>(() => {
+    const members = this.data.habit?.sharedMembers ?? [];
+    return members.filter((m) => m.status === 'Accepted' && Boolean(m.email));
+  });
+  protected readonly targetCalendarIdValue = toSignal(
+    this.form.controls.targetCalendarId.valueChanges,
+    { initialValue: this.form.controls.targetCalendarId.value },
+  );
+  protected readonly selectableTargetCalendars = computed<GoogleCalendarListItemDto[]>(() => {
+    const list = [...this.writableCalendars()];
+    const selectedId = this.targetCalendarIdValue();
+    const coachId = this.defaultCoachCalendarId();
+    if (
+      selectedId &&
+      selectedId !== coachId &&
+      !list.some((c) => c.id === selectedId) &&
+      this.data.habit?.targetCalendarId === selectedId
+    ) {
+      list.unshift({
+        id: selectedId,
+        summary: this.data.habit.targetCalendarName || selectedId,
+        backgroundColor: null,
+        isPrimary: false,
+        isCoachCalendar: false,
+        accessRole: 'writer',
+      });
+    }
+    return list;
   });
 
   protected readonly calendarConflictModeValue = toSignal(
@@ -526,7 +591,7 @@ export class HabitDialogComponent implements OnInit {
   );
 
   ngOnInit(): void {
-    if (this.data.calendarSources === undefined && this.calendarService) {
+    if (this.data.calendarSources === undefined && this.calendarService?.getConflictSources) {
       this.calendarService
         .getConflictSources()
         .pipe(
@@ -535,6 +600,165 @@ export class HabitDialogComponent implements OnInit {
         )
         .subscribe((sources) => this.calendarSources.set(sources));
     }
+
+    const initialStatus = this.data.calendarStatus;
+    if (initialStatus) {
+      this.applyCalendarStatus(initialStatus);
+    } else if (this.calendarService?.getStatus) {
+      this.calendarService
+        .getStatus()
+        .pipe(
+          catchError(() => of(null)),
+          takeUntilDestroyed(this.destroyRef),
+        )
+        .subscribe((status) => {
+          if (status) {
+            this.applyCalendarStatus(status);
+          }
+        });
+    }
+  }
+
+  private applyCalendarStatus(status: CalendarConnectionDto): void {
+    this.calendarStatus.set(status);
+    if (!status.isConnected) {
+      this.writableCalendars.set([]);
+      return;
+    }
+    const emailLower = status.accountEmail?.trim().toLowerCase() ?? null;
+    const writable = (status.availableCalendars ?? [])
+      .filter((c) => {
+        if (c.isPrimary || c.isCoachCalendar) {
+          return false;
+        }
+        const idLower = c.id.trim().toLowerCase();
+        if (idLower === 'primary' || (emailLower && idLower === emailLower)) {
+          return false;
+        }
+        const role = c.accessRole?.trim().toLowerCase();
+        return role === 'owner' || role === 'writer';
+      })
+      .sort((a, b) => a.summary.localeCompare(b.summary));
+    this.writableCalendars.set(writable);
+  }
+
+  protected refreshWritableCalendars(): void {
+    if (!this.calendarService?.getWritableGoogleCalendars || this.isRefreshingCalendars()) {
+      return;
+    }
+    this.isRefreshingCalendars.set(true);
+    this.calendarService
+      .getWritableGoogleCalendars(true)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (calendars) => {
+          this.writableCalendars.set(calendars);
+          this.isRefreshingCalendars.set(false);
+        },
+        error: () => {
+          this.isRefreshingCalendars.set(false);
+        },
+      });
+  }
+
+  protected toggleCreateCalendarPanel(): void {
+    const next = !this.showCreateCalendarPanel();
+    this.showCreateCalendarPanel.set(next);
+    this.createCalendarError.set(null);
+    if (next && !this.createCalendarForm.controls.summary.value.trim()) {
+      const title = this.form.controls.title.value.trim();
+      if (title) {
+        this.createCalendarForm.controls.summary.setValue(`Coach — ${title}`.slice(0, 120));
+      }
+    }
+  }
+
+  protected selectShareMemberEmail(email: string): void {
+    this.createCalendarForm.controls.shareWithEmail.setValue(email);
+    this.createCalendarForm.controls.shareWithEmail.markAsDirty();
+  }
+
+  protected createAndSelectCalendar(): void {
+    this.createCalendarError.set(null);
+    this.calendarShareWarning.set(null);
+    if (this.isCreatingCalendar() || !this.calendarService?.createCustomGoogleCalendar) {
+      return;
+    }
+
+    if (this.createCalendarForm.invalid) {
+      this.createCalendarForm.markAllAsTouched();
+      return;
+    }
+
+    const v = this.createCalendarForm.getRawValue();
+    const summary = v.summary.trim();
+    if (!summary) {
+      this.createCalendarError.set('Calendar name is required.');
+      return;
+    }
+
+    const includeConflicts = this.isOwner && v.includeInGoalOnlyConflicts;
+    this.isCreatingCalendar.set(true);
+    this.calendarService
+      .createCustomGoogleCalendar({
+        summary,
+        shareWithEmail: v.shareWithEmail.trim() || null,
+        shareRole: v.shareRole,
+        includeInGoalOnlyConflicts: includeConflicts,
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (created) => {
+          this.isCreatingCalendar.set(false);
+          this.writableCalendars.update((list) =>
+            list.some((c) => c.id === created.calendar.id)
+              ? list
+              : [...list, created.calendar].sort((a, b) => a.summary.localeCompare(b.summary)),
+          );
+          this.form.controls.targetCalendarId.setValue(created.calendar.id);
+
+          if (includeConflicts) {
+            const sourceKey = `google:${created.calendar.id}`;
+            this.calendarSources.update((sources) =>
+              sources.some((s) => s.key === sourceKey)
+                ? sources
+                : [
+                    ...sources,
+                    {
+                      key: sourceKey,
+                      label: created.calendar.summary,
+                      sourceType: 'Google',
+                      isDefaultConflictSource: false,
+                      isPrimary: false,
+                    },
+                  ],
+            );
+            this.toggleCalendarSelection(sourceKey, true);
+            const currMode = this.form.controls.calendarConflictMode.value;
+            if (!currMode || currMode === 'Default') {
+              this.form.controls.calendarConflictMode.setValue('DefaultPlusAdditional');
+            }
+          }
+
+          if (created.shareWarning) {
+            this.calendarShareWarning.set(created.shareWarning);
+          }
+
+          this.createCalendarForm.reset({
+            summary: '',
+            shareWithEmail: '',
+            shareRole: 'writer',
+            includeInGoalOnlyConflicts: true,
+          });
+          this.showCreateCalendarPanel.set(false);
+        },
+        error: (err) => {
+          this.isCreatingCalendar.set(false);
+          this.createCalendarError.set(
+            apiErrorMessage(err, 'Could not create Google Calendar. Please try again.'),
+          );
+        },
+      });
   }
 
   protected isCalendarSelected(key: string): boolean {
@@ -750,6 +974,7 @@ export class HabitDialogComponent implements OnInit {
         v.calendarReminderMinutes !== undefined
           ? Number(v.calendarReminderMinutes)
           : null,
+      targetCalendarId: v.targetCalendarId || null,
       sharingMode: this.isOwner ? v.sharingMode : undefined,
     };
 

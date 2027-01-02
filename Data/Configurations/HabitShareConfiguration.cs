@@ -11,6 +11,8 @@ public sealed class HabitShareConfiguration : IEntityTypeConfiguration<HabitShar
         builder.ToTable("HabitShares");
         builder.HasKey(s => s.Id);
 
+        builder.Property(s => s.TargetCalendarId).HasMaxLength(512);
+        builder.Property(s => s.TargetCalendarName).HasMaxLength(120);
         builder.Property(s => s.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(s => s.ModifiedBy).IsRequired().HasMaxLength(256);
 

@@ -329,7 +329,9 @@ internal static class CoachServiceHelpers
         string? ownerUsername = null,
         IReadOnlyList<SharedMemberDto>? sharedMembers = null,
         IReadOnlyList<HabitParticipantStatusDto>? participantStatuses = null,
-        bool hideGoalLink = false
+        bool hideGoalLink = false,
+        string? targetCalendarId = null,
+        string? targetCalendarName = null
     )
     {
         var adherence = EvaluateHabitSnapshot(habit, logs, passes, referenceDate);
@@ -404,7 +406,9 @@ internal static class CoachServiceHelpers
             habit.RecurrenceMonthOfYear,
             habit.RecurrenceMonthlyPattern,
             habit.RecurrenceMonthlyOrdinal,
-            habit.RecurrenceMonthlyDayType
+            habit.RecurrenceMonthlyDayType,
+            targetCalendarId,
+            targetCalendarName
         );
     }
 

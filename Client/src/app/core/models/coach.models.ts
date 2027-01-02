@@ -451,6 +451,8 @@ export interface HabitDto {
   recurrenceMonthlyPattern?: RecurrenceMonthlyPattern | null;
   recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
   recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
+  targetCalendarId?: string | null;
+  targetCalendarName?: string | null;
 }
 
 export interface UpsertHabitRequest {
@@ -499,6 +501,7 @@ export interface UpsertHabitRequest {
   recurrenceMonthlyPattern?: RecurrenceMonthlyPattern | null;
   recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
   recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
+  targetCalendarId?: string | null;
 }
 
 export interface RecordHabitLogRequest {

@@ -111,6 +111,56 @@ describe('GoalsWorkspaceComponent', () => {
     expect(badge?.textContent).toContain('Climbing Crew');
   });
 
+  it('renders custom target calendar badge on habit card when set', async () => {
+    component['habits'].set([
+      {
+        id: 'hab-custom-cal',
+        title: 'Evening Walk',
+        kind: 'Build',
+        cadenceType: 'Daily',
+        startDate: '2026-12-01',
+        bufferMinutes: 5,
+        autoScheduleEnabled: true,
+        rampEnabled: false,
+        isMutedForPush: false,
+        isArchived: false,
+        adherence: {
+          rolling30DayConsistency: 0,
+          rolling90DayConsistency: 0,
+          habitStrength: 0,
+          currentStreak: 0,
+          bestStreak: 0,
+          isNeverMissTwiceActive: false,
+          lastRecordedStatus: null,
+          lastCompletedDate: null,
+          weeklyCompletedCount: 0,
+          weeklyTargetCount: 7,
+          isScheduledToday: true,
+          isOnVacationToday: false,
+          totalFullCount: 0,
+          totalMinimumViableCount: 0,
+          totalPlannedSkipCount: 0,
+          totalSlipCount: 0,
+          todayLog: null,
+        },
+        createdAt: '2026-12-01T00:00:00Z',
+        modifiedAt: '2026-12-01T00:00:00Z',
+        targetCalendarId: 'shared-cal-1',
+        targetCalendarName: 'Walk Club',
+      } as never,
+    ]);
+    component['selectedTab'].set(1);
+    component['isLoading'].set(false);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    fixture.detectChanges();
+
+    const badge = fixture.nativeElement.querySelector(
+      '[data-testid="habit-target-calendar-badge-hab-custom-cal"]',
+    );
+    expect(badge?.textContent).toContain('Walk Club');
+  });
+
   it('hides filter bar on Areas & Rest Passes tab', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="goals-filter-bar"]')).not.toBeNull();
 

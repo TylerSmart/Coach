@@ -83,6 +83,10 @@ public sealed class Habit : IAuditable
 
     public int? CalendarReminderMinutes { get; set; }
 
+    public string? TargetCalendarId { get; set; }
+
+    public string? TargetCalendarName { get; set; }
+
     public bool AutoScheduleEnabled { get; set; }
 
     public bool RampEnabled { get; set; }

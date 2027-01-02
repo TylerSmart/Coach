@@ -487,6 +487,19 @@
                     @if (habit.isShared && habit.sharingMode === 'SharedCompletion') {
                       <span class="pill-chip">Shared completion</span>
                     }
+                    @if (
+                      habit.targetCalendarName &&
+                      (habit.targetCalendarId !== calendarStatus()?.coachCalendarId ||
+                        !!habit.goalId)
+                    ) {
+                      <span
+                        class="pill-chip"
+                        [attr.data-testid]="'habit-target-calendar-badge-' + habit.id"
+                      >
+                        <mat-icon aria-hidden="true">event_note</mat-icon>
+                        {{ habit.targetCalendarName }}
+                      </span>
+                    }
                     @if (habit.calendarConflictMode === 'DefaultPlusAdditional') {
                       <span
                         class="pill-chip"

@@ -108,9 +108,21 @@ public sealed class CoachAnalyticsE2ETests : E2ETestBase
         // 1. Seed a habit via Goals workspace + log a Full completion on Today Hub so Analytics has rich live signals
         await CreateHabitViaGoalsAsync("Morning Mobility");
 
-        await Page.Locator("app-habit-check-in-card button", new() { HasText = "Done" })
-            .First.ClickAsync();
-        await Page.WaitForTimeoutAsync(250);
+        await Page.RunAndWaitForResponseAsync(
+            async () =>
+            {
+                await Page.Locator("app-habit-check-in-card button", new() { HasText = "Done" })
+                    .First.ClickAsync();
+            },
+            response =>
+                response.Url.Contains("/logs", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(
+                    response.Request.Method,
+                    "POST",
+                    StringComparison.OrdinalIgnoreCase
+                )
+                && response.Ok
+        );
 
         // 2. Navigate to /analytics and verify KPIs, Timeframe-Synced Heatmap, Aligned Filter Row, Chart.js Trend Canvas, Breakdowns, Ramp-Up & Exports
         await Page.Locator("nav.desktop-nav a[routerlink='/analytics']").ClickAsync();

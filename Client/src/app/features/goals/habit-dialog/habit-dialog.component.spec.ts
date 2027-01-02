@@ -3,7 +3,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
 import { fromDateOnly, fromLocalTime } from '../../../core/api/iso-date';
-import type { HabitDto } from '../../../core/models/coach.models';
+import type { CalendarConnectionDto, HabitDto } from '../../../core/models/coach.models';
+import { CalendarService } from '../../../core/services/calendar/calendar.service';
 import { HabitsService } from '../../../core/services/habits/habits.service';
 import { HabitDialogComponent } from './habit-dialog.component';
 
@@ -479,5 +480,156 @@ describe('HabitDialogComponent', () => {
         recurrenceMonthlyPattern: 'LastDayOfMonth',
       }),
     );
+  });
+
+  it('allows standalone and shared habits to select or create custom Google Calendars', async () => {
+    const mockCalendarService = {
+      getStatus: vi.fn().mockReturnValue(
+        of({
+          id: 'conn-1',
+          provider: 'Google',
+          isConfiguredOnServer: true,
+          isConnected: true,
+          accountEmail: 'owner@example.com',
+          coachCalendarId: 'coach-cal',
+          coachCalendarName: 'Coach',
+          selectedReadCalendarIds: ['primary'],
+          availableCalendars: [
+            {
+              id: 'primary',
+              summary: 'Personal',
+              backgroundColor: null,
+              isPrimary: true,
+              isCoachCalendar: false,
+              accessRole: 'owner',
+            },
+            {
+              id: 'coach-cal',
+              summary: 'Coach',
+              backgroundColor: null,
+              isPrimary: false,
+              isCoachCalendar: true,
+              accessRole: 'owner',
+            },
+            {
+              id: 'shared-cal-1',
+              summary: 'Existing Shared',
+              backgroundColor: null,
+              isPrimary: false,
+              isCoachCalendar: false,
+              accessRole: 'writer',
+            },
+          ],
+          lastSyncedAtUtc: null,
+          lastError: null,
+        } satisfies CalendarConnectionDto),
+      ),
+      getConflictSources: vi.fn().mockReturnValue(of([])),
+      getWritableGoogleCalendars: vi.fn().mockReturnValue(of([])),
+      createCustomGoogleCalendar: vi.fn().mockReturnValue(
+        of({
+          calendar: {
+            id: 'new-habit-cal',
+            summary: 'Coach — Daily Walk',
+            backgroundColor: null,
+            isPrimary: false,
+            isCoachCalendar: false,
+            accessRole: 'owner',
+          },
+          wasShared: true,
+          sharedWithEmail: 'buddy@example.com',
+          shareWarning: null,
+        }),
+      ),
+    };
+
+    const sharedHabit = {
+      id: 'hab-shared',
+      title: 'Daily Walk',
+      cadenceType: 'Daily',
+      accessRole: 'Owner',
+      sharedMembers: [
+        {
+          shareId: 'hs-1',
+          userId: 'u-2',
+          username: 'alex',
+          email: 'buddy@example.com',
+          role: 'Collaborator',
+          status: 'Accepted',
+          invitedAt: '2026-12-01T00:00:00Z',
+          respondedAtUtc: '2026-12-01T01:00:00Z',
+        },
+      ],
+    } as HabitDto;
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [HabitDialogComponent],
+      providers: [
+        { provide: MatDialogRef, useValue: mockDialogRef },
+        { provide: MAT_DIALOG_DATA, useValue: { habit: sharedHabit } },
+        { provide: HabitsService, useValue: mockHabitsService },
+        { provide: CalendarService, useValue: mockCalendarService },
+      ],
+    }).compileComponents();
+
+    const localFixture = TestBed.createComponent(HabitDialogComponent);
+    const localComp = localFixture.componentInstance;
+    localFixture.detectChanges();
+
+    expect(localComp['writableCalendars']().map((c) => c.id)).toEqual(['shared-cal-1']);
+
+    localComp['toggleCreateCalendarPanel']();
+    expect(localComp['createCalendarForm'].controls.summary.value).toBe('Coach — Daily Walk');
+    localComp['selectShareMemberEmail']('buddy@example.com');
+    localComp['createAndSelectCalendar']();
+
+    expect(mockCalendarService.createCustomGoogleCalendar).toHaveBeenCalledWith({
+      summary: 'Coach — Daily Walk',
+      shareWithEmail: 'buddy@example.com',
+      shareRole: 'writer',
+      includeInGoalOnlyConflicts: true,
+    });
+    expect(localComp['form'].controls.targetCalendarId.value).toBe('new-habit-cal');
+    expect(localComp['form'].controls.calendarConflictMode.value).toBe('DefaultPlusAdditional');
+    expect(localComp['form'].controls.conflictCalendarIds.value).toContain('google:new-habit-cal');
+
+    localComp['submit']();
+    expect(mockHabitsService.updateHabit).toHaveBeenCalledWith(
+      'hab-shared',
+      expect.objectContaining({ targetCalendarId: 'new-habit-cal' }),
+    );
+  });
+
+  it('allows habit collaborators to view and set their private target calendar destination', async () => {
+    const collabHabit = {
+      id: 'hab-collab',
+      title: 'Shared Walk',
+      cadenceType: 'Daily',
+      accessRole: 'Collaborator',
+      ownerUsername: 'owneruser',
+    } as HabitDto;
+
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [HabitDialogComponent],
+      providers: [
+        { provide: MatDialogRef, useValue: mockDialogRef },
+        { provide: MAT_DIALOG_DATA, useValue: { habit: collabHabit } },
+        { provide: HabitsService, useValue: mockHabitsService },
+      ],
+    }).compileComponents();
+
+    const localFixture = TestBed.createComponent(HabitDialogComponent);
+    const localComp = localFixture.componentInstance;
+    localFixture.detectChanges();
+
+    expect(localComp['isOwner']).toBe(false);
+    expect(
+      localFixture.nativeElement.querySelector('[data-testid="habit-target-calendar-section"]'),
+    ).not.toBeNull();
+    expect(
+      localFixture.nativeElement.querySelector('[data-testid="habit-calendar-mode-select"]'),
+    ).toBeNull();
   });
 });

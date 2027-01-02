@@ -148,6 +148,10 @@ public sealed class CoachMcpTools(
             int? calendarReminderMinutes = null,
         [Description("Sharing mode for shared habits: Independent or SharedCompletion")]
             HabitSharingMode? sharingMode = null,
+        [Description(
+            "Optional secondary writable Google Calendar ID for this habit (pass 'default' or 'inherit' to clear back to inheriting/Coach; omit when updating to preserve the existing value)"
+        )]
+            string? targetCalendarId = null,
         ClaimsPrincipal? user = null,
         CancellationToken cancellationToken = default
     ) =>
@@ -163,9 +167,36 @@ public sealed class CoachMcpTools(
                     );
                 }
 
+                HabitDto? existing = null;
+                if (habitId.HasValue)
+                {
+                    existing =
+                        await habitService.GetHabitByIdAsync(
+                            CurrentUserId,
+                            habitId.Value,
+                            null,
+                            cancellationToken
+                        ) ?? throw new NotFoundException($"Habit '{habitId.Value}' was not found.");
+                }
+
                 var resolvedHabitReminderMode =
                     calendarReminderMode
                     ?? (calendarReminderMinutes.HasValue ? CalendarReminderMode.Custom : null);
+
+                var resolvedTargetCalendarId =
+                    targetCalendarId is null ? existing?.TargetCalendarId
+                    : string.Equals(
+                        targetCalendarId.Trim(),
+                        "default",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                    || string.Equals(
+                        targetCalendarId.Trim(),
+                        "inherit",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                        ? null
+                    : targetCalendarId.Trim();
 
                 var req = new UpsertHabitRequest(
                     Title: title.Trim(),
@@ -186,6 +217,8 @@ public sealed class CoachMcpTools(
                     WhyStatement: whyStatement,
                     EstimatedMinutes: estimatedMinutes,
                     PreferredWindows: preferredWindows,
+                    CalendarConflictMode: existing?.CalendarConflictMode,
+                    ConflictCalendarIds: existing?.ConflictCalendarIds,
                     CalendarReminderMode: resolvedHabitReminderMode,
                     CalendarReminderMinutes: calendarReminderMinutes,
                     SharingMode: sharingMode,
@@ -194,7 +227,8 @@ public sealed class CoachMcpTools(
                     RecurrenceMonthOfYear: recurrenceMonthOfYear,
                     RecurrenceMonthlyPattern: recurrenceMonthlyPattern,
                     RecurrenceMonthlyOrdinal: recurrenceMonthlyOrdinal,
-                    RecurrenceMonthlyDayType: recurrenceMonthlyDayType
+                    RecurrenceMonthlyDayType: recurrenceMonthlyDayType,
+                    TargetCalendarId: resolvedTargetCalendarId
                 );
 
                 if (habitId.HasValue)
